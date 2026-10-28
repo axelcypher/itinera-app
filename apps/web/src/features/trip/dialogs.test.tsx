@@ -1,0 +1,138 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { TripDetail } from '@itinera/shared';
+import { ToastProvider } from '../../components/ui/Toast';
+import { section, trip as makeTrip } from '../../test/fixtures';
+import { ExpenseDialog } from './ExpenseDialog';
+import { ReservationDialog } from './ReservationDialog';
+import type { TripActions } from './useTripActions';
+
+const wrap = (ui: ReactNode) =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ToastProvider>{ui}</ToastProvider>
+    </QueryClientProvider>,
+  );
+
+function fakeActions(trip: TripDetail, ok = true) {
+  const mutate = vi.fn(async (call: () => Promise<unknown>) => {
+    await call();
+    return ok ? { trip } : undefined;
+  });
+  return { actions: { mutate } as unknown as TripActions, mutate };
+}
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('ExpenseDialog', () => {
+  const trip = makeTrip({ sections: [section({ type: 'day', date: '2026-05-01', title: '' })] });
+
+  it('refuses an amount that is not a number and does not submit', async () => {
+    const { actions, mutate } = fakeActions(trip);
+    wrap(<ExpenseDialog trip={trip} actions={actions} expense={null} onClose={vi.fn()} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/Betrag/), 'zwölf');
+    await user.type(screen.getByLabelText('Wofür?'), 'Essen');
+    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Betrag bitte als Zahl angeben');
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it('sends German decimals, category and day, then closes', async () => {
+    const fetchMock = vi.fn(async () => json({ trip }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { actions } = fakeActions(trip);
+    const onClose = vi.fn();
+    wrap(<ExpenseDialog trip={trip} actions={actions} expense={null} onClose={onClose} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/Betrag/), '12,50');
+    await user.type(screen.getByLabelText('Wofür?'), 'Pastéis');
+    await user.click(screen.getByRole('button', { name: 'Essen & Trinken' }));
+    await user.selectOptions(screen.getByLabelText('Tag'), '2026-05-01');
+    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body).toMatchObject({ title: 'Pastéis', amount: 12.5, category: 'food', date: '2026-05-01', itemId: null });
+  });
+
+  it('stays open when saving fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ trip })),
+    );
+    const { actions } = fakeActions(trip, false);
+    const onClose = vi.fn();
+    wrap(<ExpenseDialog trip={trip} actions={actions} expense={null} onClose={onClose} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/Betrag/), '3');
+    await user.type(screen.getByLabelText('Wofür?'), 'Tram');
+    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Speichern' })).not.toBeDisabled());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReservationDialog', () => {
+  const trip = makeTrip({ startDate: '2026-05-01', endDate: '2026-05-03' });
+
+  it('refuses a check-out before the check-in', async () => {
+    const { actions, mutate } = fakeActions(trip);
+    wrap(<ReservationDialog trip={trip} actions={actions} reservation={null} type="lodging" onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Check-in'), { target: { value: '2026-05-03T15:00' } });
+    fireEvent.change(screen.getByLabelText('Check-out'), { target: { value: '2026-05-01T11:00' } });
+    // The browser's own min check would already stop this; the dialog's check is the second line of defence.
+    fireEvent.submit(document.getElementById('reservation-form')!);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Check-out liegt vor Check-in');
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
+  it('sends a flight with its details and cost', async () => {
+    const fetchMock = vi.fn(async () => json({ trip }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { actions } = fakeActions(trip);
+    const onClose = vi.fn();
+    wrap(<ReservationDialog trip={trip} actions={actions} reservation={null} type="flight" onClose={onClose} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Fluggesellschaft'), 'TAP');
+    await user.type(screen.getByLabelText('Flugnummer'), 'TP 571');
+    await user.type(screen.getByLabelText('Von'), 'FRA');
+    await user.type(screen.getByLabelText('Nach'), 'LIS');
+    await user.type(screen.getByLabelText(/Kosten/), '189,90');
+    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body).toMatchObject({
+      type: 'flight',
+      title: 'TAP',
+      cost: 189.9,
+      details: { flightNumber: 'TP 571', from: 'FRA', to: 'LIS' },
+    });
+    expect(body).not.toHaveProperty('placeId');
+  });
+
+  it('closes on Escape, but not when Escape only closes the open suggestion list', async () => {
+    const onClose = vi.fn();
+    const { actions } = fakeActions(trip);
+    wrap(<ReservationDialog trip={trip} actions={actions} reservation={null} type="lodging" onClose={onClose} />);
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json([{ placeId: 'mock_hotel_baixa', primaryText: 'Hotel Baixa', secondaryText: '', types: [] }])),
+    );
+    const search = screen.getByRole('combobox', { name: 'Hotel / Adresse suchen' });
+    await user.type(search, 'Hot');
+    expect(await screen.findByRole('option', { name: /Hotel Baixa/ })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText('Name'));
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

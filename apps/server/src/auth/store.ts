@@ -1,0 +1,80 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { User } from '@itinera/shared';
+import type { Db } from '../db/database';
+
+const DAY_MS = 86_400_000;
+
+interface UserRow {
+  id: string;
+  email: string;
+  name: string;
+  password_hash: string;
+}
+
+const toUser = (row: UserRow): User => ({ id: row.id, email: row.email, name: row.name });
+const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+export class AuthStore {
+  constructor(
+    private readonly db: Db,
+    private readonly sessionDays: number,
+  ) {}
+
+  countUsers(): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
+  }
+
+  createUser(email: string, name: string, passwordHash: string): User {
+    const id = randomUUID();
+    this.db
+      .prepare('INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, email, name, passwordHash, new Date().toISOString());
+    return { id, email, name };
+  }
+
+  findByEmail(email: string): (User & { passwordHash: string }) | undefined {
+    const row = this.db.prepare('SELECT * FROM users WHERE email = ?').get(email) as UserRow | undefined;
+    return row ? { ...toUser(row), passwordHash: row.password_hash } : undefined;
+  }
+
+  /** Returns the raw token for the cookie; only its hash is stored, so a leaked database holds no usable sessions. */
+  createSession(userId: string): { token: string; expiresAt: Date } {
+    const token = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + this.sessionDays * DAY_MS);
+    this.db
+      .prepare('INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+      .run(hashToken(token), userId, expiresAt.toISOString(), new Date().toISOString());
+    return { token, expiresAt };
+  }
+
+  /** Resolves a cookie token; renews sessions past half their lifetime (sliding expiry). */
+  resolveSession(token: string): { user: User; renewedUntil: Date | null } | null {
+    const id = hashToken(token);
+    const row = this.db
+      .prepare(
+        `SELECT s.expires_at, u.id, u.email, u.name, u.password_hash
+         FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
+      )
+      .get(id) as (UserRow & { expires_at: string }) | undefined;
+    if (!row) return null;
+    const expires = Date.parse(row.expires_at);
+    if (expires <= Date.now()) {
+      this.db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+      return null;
+    }
+    let renewedUntil: Date | null = null;
+    if (expires - Date.now() < (this.sessionDays * DAY_MS) / 2) {
+      renewedUntil = new Date(Date.now() + this.sessionDays * DAY_MS);
+      this.db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(renewedUntil.toISOString(), id);
+    }
+    return { user: toUser(row), renewedUntil };
+  }
+
+  deleteSession(token: string): void {
+    this.db.prepare('DELETE FROM sessions WHERE id = ?').run(hashToken(token));
+  }
+
+  pruneExpiredSessions(): number {
+    return this.db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOString()).changes;
+  }
+}

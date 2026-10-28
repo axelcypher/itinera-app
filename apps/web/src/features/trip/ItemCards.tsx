@@ -1,0 +1,377 @@
+import { useState, type HTMLAttributes, type ReactNode, type Ref } from 'react';
+import {
+  ArrowRightLeft,
+  Clock,
+  ExternalLink,
+  GripVertical,
+  MoreHorizontal,
+  StickyNote,
+  Star,
+  Trash2,
+  Wallet,
+} from 'lucide-react';
+import clsx from 'clsx';
+import type { Item, TripDetail } from '@itinera/shared';
+import { sectionAccepts } from '@itinera/shared';
+import { Button, IconButton } from '../../components/ui/Button';
+import { InlineText } from '../../components/ui/InlineText';
+import { Menu, type MenuItem } from '../../components/ui/Menu';
+import { PlacePhoto } from '../../components/ui/PlacePhoto';
+import { Popover } from '../../components/ui/Popover';
+import { formatCount, formatMoney, formatRating } from '../../lib/format';
+import { sectionLabel } from '../../lib/sections';
+import { PlaceDetailsPanel } from './PlaceDetailsPanel';
+import { anchorId, useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
+import type { TripActions } from './useTripActions';
+
+/** Props that make an element the drag handle (from dnd-kit's useSortable). */
+export type HandleProps = HTMLAttributes<HTMLElement> & { ref?: Ref<HTMLElement> };
+
+interface CardProps {
+  trip: TripDetail;
+  item: Item;
+  actions: TripActions;
+  handle: HandleProps;
+  color: string;
+  /** Number on the marker (places in a day); null shows a plain pin. */
+  number: number | null;
+  /** The day the place is planned for, so opening hours show that weekday. */
+  date?: string | null;
+  onAddExpense?: (item: Item) => void;
+}
+
+/**
+ * Hover-only controls stay reachable: they also show while the card holds keyboard focus, and always
+ * on touch screens, which have no hover.
+ */
+const REVEAL =
+  'opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100';
+
+/**
+ * Where focus goes when a card is removed: the next card's handle, else the previous one, else the
+ * section's input. Captured before the removal, applied right after it.
+ */
+function focusAfterRemoval(itemId: string): () => void {
+  const card = document.getElementById(anchorId('item', itemId));
+  const section = card?.closest('section');
+  const handles = [...(section?.querySelectorAll<HTMLElement>('[data-item-handle]') ?? [])];
+  const own = card?.querySelector<HTMLElement>('[data-item-handle]');
+  const index = own ? handles.indexOf(own) : -1;
+  const target = handles[index + 1] ?? handles[index - 1] ?? section?.querySelector<HTMLElement>('input, textarea');
+  return () => requestAnimationFrame(() => target?.focus());
+}
+
+function removeItem(actions: TripActions, item: Item, label: string) {
+  const refocus = focusAfterRemoval(item.id);
+  void actions.deleteItem(item.id, label);
+  refocus();
+}
+
+/** Ring around a card whose marker is hovered on the map. Its own component, so hovering re-renders only it. */
+function MapHoverRing({ itemId }: { itemId: string }) {
+  const hovered = useHoveredItem() === itemId;
+  return hovered ? <span aria-hidden className="pointer-events-none absolute inset-0 rounded-xl ring-2 ring-brand-300" /> : null;
+}
+
+export function Marker({ color, number, className }: { color: string; number: number | null; className?: string }) {
+  return (
+    <span
+      className={clsx(
+        'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-white shadow-card',
+        className,
+      )}
+      style={{ backgroundColor: color }}
+    >
+      {number ?? <span className="h-2 w-2 rounded-full bg-white" />}
+    </span>
+  );
+}
+
+function DragHandle({
+  handle,
+  children,
+  label,
+  onClick,
+}: {
+  handle: HandleProps;
+  children: ReactNode;
+  label: string;
+  onClick?: () => void;
+}) {
+  const { ref, ...rest } = handle;
+  return (
+    <button
+      ref={ref as Ref<HTMLButtonElement>}
+      {...(rest as HTMLAttributes<HTMLButtonElement>)}
+      data-item-handle
+      onClick={onClick}
+      aria-label={label}
+      className="group/handle relative flex cursor-grab touch-none items-start active:cursor-grabbing"
+    >
+      <GripVertical className={clsx('absolute -left-5 top-1.5 h-4 w-4 text-ink-soft transition-opacity', REVEAL)} aria-hidden />
+      {children}
+    </button>
+  );
+}
+
+function moveItems(trip: TripDetail, item: Item, actions: TripActions): MenuItem[] {
+  return trip.sections
+    .filter((s) => s.id !== item.sectionId && sectionAccepts(s.type, item.type))
+    .map((s) => ({
+      label: sectionLabel(trip, s),
+      icon: <ArrowRightLeft className="h-4 w-4" />,
+      onSelect: () => void actions.moveItem(trip, item.id, s.id),
+    }));
+}
+
+function TimeChip({ item, actions }: { item: Item; actions: TripActions }) {
+  const [start, setStart] = useState(item.startTime ?? '');
+  const [end, setEnd] = useState(item.endTime ?? '');
+  const label = item.startTime ? (item.endTime ? `${item.startTime}–${item.endTime}` : `ab ${item.startTime}`) : null;
+  return (
+    <Popover
+      label={`Uhrzeit für ${item.place?.name ?? 'Eintrag'}`}
+      trigger={({ toggle, triggerProps }) => (
+        <button
+          onClick={() => {
+            setStart(item.startTime ?? '');
+            setEnd(item.endTime ?? '');
+            toggle();
+          }}
+          {...triggerProps}
+          className={clsx(
+            'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold',
+            label ? 'bg-white text-ink shadow-card' : clsx('text-ink-muted hover:text-ink', REVEAL),
+          )}
+        >
+          <Clock className="h-3 w-3" />
+          {label ?? 'Zeit'}
+        </button>
+      )}
+    >
+      {(close) => (
+        <form
+          className="w-56 space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void actions.updateItem(item.id, { startTime: start || null, endTime: end || null });
+            close();
+          }}
+        >
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs font-semibold text-ink-muted">
+              Von
+              <input type="time" className="input mt-1 px-2" value={start} onChange={(e) => setStart(e.target.value)} />
+            </label>
+            <label className="text-xs font-semibold text-ink-muted">
+              Bis
+              <input type="time" className="input mt-1 px-2" value={end} min={start} onChange={(e) => setEnd(e.target.value)} />
+            </label>
+          </div>
+          <div className="flex justify-between">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                void actions.updateItem(item.id, { startTime: null, endTime: null });
+                close();
+              }}
+            >
+              Entfernen
+            </Button>
+            <Button type="submit" size="sm">
+              Speichern
+            </Button>
+          </div>
+        </form>
+      )}
+    </Popover>
+  );
+}
+
+export function PlaceCard({ trip, item, actions, handle, color, number, date, onAddExpense }: CardProps) {
+  const ui = useTripUi();
+  const setHovered = useSetHoveredItem();
+  const [expanded, setExpanded] = useState(false);
+  const place = item.place!;
+  const selected = ui.selectedItemId === item.id;
+  const cost = trip.expenses.filter((e) => e.itemId === item.id).reduce((sum, e) => sum + e.amount, 0);
+  const menu: (MenuItem | 'divider')[] = [
+    ...(onAddExpense
+      ? [{ label: 'Ausgabe hinzufügen', icon: <Wallet className="h-4 w-4" />, onSelect: () => onAddExpense(item) }]
+      : []),
+    ...(place.googleMapsUri
+      ? [
+          {
+            label: 'In Google Maps öffnen',
+            icon: <ExternalLink className="h-4 w-4" />,
+            onSelect: () => window.open(place.googleMapsUri!, '_blank', 'noopener'),
+          },
+        ]
+      : []),
+    'divider',
+    ...moveItems(trip, item, actions),
+    'divider',
+    {
+      label: 'Entfernen',
+      icon: <Trash2 className="h-4 w-4" />,
+      danger: true,
+      onSelect: () => removeItem(actions, item, place.name),
+    },
+  ];
+
+  return (
+    <div
+      id={anchorId('item', item.id)}
+      className="group/card flex gap-3"
+      onMouseEnter={() => setHovered(item.id)}
+      onMouseLeave={() => setHovered(null)}
+    >
+      {/* A click (not a drag: the sensor needs 6 px of movement) selects the place on the map. */}
+      <DragHandle handle={handle} label={`${place.name} verschieben`} onClick={() => ui.selectItem(item.id)}>
+        <Marker color={color} number={number} className="mt-3" />
+      </DragHandle>
+      <div
+        className={clsx(
+          'relative min-w-0 flex-1 rounded-xl bg-gray-50 p-3 transition-shadow',
+          selected ? 'ring-2 ring-brand-300' : 'hover:bg-gray-100/80',
+        )}
+      >
+        <div className="flex gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start gap-2">
+              <button
+                onClick={() => {
+                  setExpanded((v) => !v);
+                  ui.selectItem(item.id);
+                }}
+                className="min-w-0 flex-1 text-left"
+                aria-expanded={expanded}
+              >
+                <h4 className="truncate font-bold leading-snug">{place.name}</h4>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
+                  {place.category && <span>{place.category}</span>}
+                  {place.rating !== null && (
+                    <span className="inline-flex items-center gap-0.5">
+                      <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                      {formatRating(place.rating)}
+                      {place.ratingCount !== null && <span className="text-ink-soft">({formatCount(place.ratingCount)})</span>}
+                    </span>
+                  )}
+                </div>
+              </button>
+              <div className="flex shrink-0 items-center gap-1">
+                {cost > 0 && (
+                  <span
+                    className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-ink shadow-card"
+                    title="Verknüpfte Ausgaben"
+                  >
+                    {formatMoney(cost, trip.currency)}
+                  </span>
+                )}
+                <TimeChip item={item} actions={actions} />
+                <Menu
+                  items={menu}
+                  trigger={({ toggle, triggerProps }) => (
+                    <IconButton
+                      label={`Optionen für ${place.name}`}
+                      onClick={toggle}
+                      {...triggerProps}
+                      className={clsx('h-7 w-7', REVEAL)}
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </IconButton>
+                  )}
+                />
+              </div>
+            </div>
+            <InlineText
+              multiline
+              value={item.notes}
+              placeholder="Notizen, Links, Tipps …"
+              ariaLabel={`Notizen zu ${place.name}`}
+              maxLength={10_000}
+              onSave={(notes) => void actions.updateItem(item.id, { notes })}
+              className="mt-1.5 text-sm text-ink"
+            />
+          </div>
+          <PlacePhoto photoName={place.photoName} alt={place.name} width={200} className="h-20 w-20 shrink-0 rounded-lg" />
+        </div>
+        {expanded && <PlaceDetailsPanel place={place} date={date ?? null} />}
+        <MapHoverRing itemId={item.id} />
+      </div>
+    </div>
+  );
+}
+
+export function NoteCard({ trip, item, actions, handle }: Omit<CardProps, 'color' | 'number'>) {
+  return (
+    <div id={anchorId('item', item.id)} className="group/card flex gap-3">
+      <DragHandle handle={handle} label="Notiz verschieben">
+        <span className="mt-2 flex h-7 w-7 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+          <StickyNote className="h-3.5 w-3.5" />
+        </span>
+      </DragHandle>
+      <div className="flex min-w-0 flex-1 items-start gap-1 rounded-xl border border-amber-100 bg-amber-50/60 px-3 py-2">
+        <InlineText
+          multiline
+          required
+          value={item.text}
+          ariaLabel="Notiz"
+          maxLength={10_000}
+          onSave={(text) => void actions.updateItem(item.id, { text })}
+          className="flex-1 text-sm"
+        />
+        <Menu
+          items={[
+            ...moveItems(trip, item, actions),
+            'divider',
+            {
+              label: 'Löschen',
+              icon: <Trash2 className="h-4 w-4" />,
+              danger: true,
+              onSelect: () => removeItem(actions, item, 'Notiz'),
+            },
+          ]}
+          trigger={({ toggle, triggerProps }) => (
+            <IconButton label="Optionen für Notiz" onClick={toggle} {...triggerProps} className={clsx('h-7 w-7', REVEAL)}>
+              <MoreHorizontal className="h-4 w-4" />
+            </IconButton>
+          )}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function TodoRow({ item, actions, handle }: Omit<CardProps, 'color' | 'number' | 'trip'>) {
+  return (
+    <div id={anchorId('item', item.id)} className="group/card flex items-center gap-2 rounded-lg px-1 py-0.5 hover:bg-gray-50">
+      <DragHandle handle={handle} label="Aufgabe verschieben">
+        <GripVertical className="h-4 w-4 text-ink-soft" />
+      </DragHandle>
+      <input
+        type="checkbox"
+        checked={item.checked}
+        onChange={(e) => void actions.updateItem(item.id, { checked: e.target.checked })}
+        aria-label={item.text}
+        className="h-4 w-4 rounded border-gray-300 accent-brand-500"
+      />
+      <InlineText
+        required
+        value={item.text}
+        ariaLabel="Aufgabe"
+        maxLength={500}
+        onSave={(text) => void actions.updateItem(item.id, { text })}
+        className={clsx('flex-1 text-sm', item.checked && 'text-ink-soft line-through')}
+      />
+      <IconButton
+        label="Aufgabe löschen"
+        onClick={() => removeItem(actions, item, item.text)}
+        className={clsx('h-7 w-7', REVEAL)}
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </IconButton>
+    </div>
+  );
+}

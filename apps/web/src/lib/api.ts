@@ -1,0 +1,160 @@
+import type {
+  ApiErrorBody,
+  AppConfig,
+  AutocompleteSuggestion,
+  CreateExpenseInput,
+  CreateItemInput,
+  CreateReservationInput,
+  CreateSectionInput,
+  CreateTripInput,
+  PlaceDetails,
+  PlaceSnapshot,
+  RecommendationCategory,
+  ReorderItemsInput,
+  SectionRoute,
+  TravelMode,
+  TripDetail,
+  TripMutationResult,
+  TripSummary,
+  UpdateExpenseInput,
+  UpdateItemInput,
+  UpdateReservationInput,
+  UpdateSectionInput,
+  UpdateTripInput,
+  User,
+} from '@itinera/shared';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+let onUnauthorized: (() => void) | null = null;
+/** Called when any request finds the session gone, so the app can send the user to the login page. */
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  onUnauthorized = handler;
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+async function request<T>(path: string, { method = 'GET', body, signal }: RequestOptions = {}): Promise<T> {
+  const isForm = body instanceof FormData;
+  const response = await fetch(`/api${path}`, {
+    method,
+    credentials: 'same-origin',
+    signal,
+    headers: {
+      // The server rejects state-changing requests without this header (CSRF protection).
+      'X-Requested-With': 'itinera',
+      ...(body !== undefined && !isForm ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+  });
+  if (response.status === 204) return undefined as T;
+  const data = (await response.json().catch(() => null)) as unknown;
+  if (!response.ok) {
+    const error = (data ?? {}) as Partial<ApiErrorBody>;
+    if (response.status === 401 && !path.startsWith('/auth/')) onUnauthorized?.();
+    throw new ApiError(response.status, error.error ?? 'error', error.message ?? `Fehler ${response.status}`);
+  }
+  return data as T;
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error && error.name !== 'AbortError') return 'Keine Verbindung zum Server';
+  return 'Unbekannter Fehler';
+}
+
+const query = (params: Record<string, string | number | undefined>) => {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== undefined) search.set(key, String(value));
+  return search.toString();
+};
+
+export const photoUrl = (photoName: string, width = 400) => `/api/places/photo?${query({ name: photoName, w: width })}`;
+export const attachmentUrl = (tripId: string, attachmentId: string) => `/api/trips/${tripId}/attachments/${attachmentId}`;
+
+export const api = {
+  config: () => request<AppConfig>('/config'),
+  me: () => request<{ user: User }>('/auth/me').then((r) => r.user),
+  login: (email: string, password: string) =>
+    request<{ user: User }>('/auth/login', { method: 'POST', body: { email, password } }).then((r) => r.user),
+  register: (email: string, name: string, password: string, setupToken?: string) =>
+    request<{ user: User }>('/auth/register', { method: 'POST', body: { email, name, password, setupToken } }).then(
+      (r) => r.user,
+    ),
+  logout: () => request<void>('/auth/logout', { method: 'POST' }),
+
+  autocomplete: (
+    params: { q: string; session?: string; lat?: number; lng?: number; scope?: 'all' | 'regions' },
+    signal?: AbortSignal,
+  ) => request<AutocompleteSuggestion[]>(`/places/autocomplete?${query(params)}`, { signal }),
+  placeDetails: (placeId: string) => request<PlaceDetails>(`/places/${encodeURIComponent(placeId)}`),
+
+  trips: () => request<TripSummary[]>('/trips'),
+  trip: (id: string) => request<TripDetail>(`/trips/${id}`),
+  createTrip: (input: CreateTripInput) => request<TripMutationResult>('/trips', { method: 'POST', body: input }),
+  updateTrip: (id: string, patch: UpdateTripInput) =>
+    request<TripMutationResult>(`/trips/${id}`, { method: 'PATCH', body: patch }),
+  deleteTrip: (id: string) => request<void>(`/trips/${id}`, { method: 'DELETE' }),
+  recommendations: (id: string, category: RecommendationCategory) =>
+    request<PlaceSnapshot[]>(`/trips/${id}/recommendations?${query({ category })}`),
+
+  createSection: (tripId: string, input: CreateSectionInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/sections`, { method: 'POST', body: input }),
+  updateSection: (tripId: string, sectionId: string, patch: UpdateSectionInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/sections/${sectionId}`, { method: 'PATCH', body: patch }),
+  deleteSection: (tripId: string, sectionId: string) =>
+    request<TripMutationResult>(`/trips/${tripId}/sections/${sectionId}`, { method: 'DELETE' }),
+  optimizeSection: (tripId: string, sectionId: string, options: { fixStart: boolean; fixEnd: boolean }) =>
+    request<TripMutationResult>(`/trips/${tripId}/sections/${sectionId}/optimize`, { method: 'POST', body: options }),
+  /** Legs for the places in exactly this order (the client's current view, which may be ahead of the server). */
+  sectionRoute: (tripId: string, sectionId: string, placeItemIds: string[], legModes: (TravelMode | null)[]) =>
+    request<SectionRoute>(
+      `/trips/${tripId}/sections/${sectionId}/route?${query({ items: placeItemIds.join(','), modes: legModes.map((m) => m ?? '').join(',') })}`,
+    ),
+
+  createItem: (tripId: string, sectionId: string, input: CreateItemInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/sections/${sectionId}/items`, { method: 'POST', body: input }),
+  updateItem: (tripId: string, itemId: string, patch: UpdateItemInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/items/${itemId}`, { method: 'PATCH', body: patch }),
+  deleteItem: (tripId: string, itemId: string) =>
+    request<TripMutationResult>(`/trips/${tripId}/items/${itemId}`, { method: 'DELETE' }),
+  restoreItem: (tripId: string, itemId: string) =>
+    request<TripMutationResult>(`/trips/${tripId}/items/${itemId}/restore`, { method: 'POST' }),
+  reorderItems: (tripId: string, input: ReorderItemsInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/items/order`, { method: 'PUT', body: input }),
+
+  createReservation: (tripId: string, input: CreateReservationInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/reservations`, { method: 'POST', body: input }),
+  updateReservation: (tripId: string, id: string, patch: UpdateReservationInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/reservations/${id}`, { method: 'PATCH', body: patch }),
+  deleteReservation: (tripId: string, id: string) =>
+    request<TripMutationResult>(`/trips/${tripId}/reservations/${id}`, { method: 'DELETE' }),
+
+  createExpense: (tripId: string, input: CreateExpenseInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/expenses`, { method: 'POST', body: input }),
+  updateExpense: (tripId: string, id: string, patch: UpdateExpenseInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/expenses/${id}`, { method: 'PATCH', body: patch }),
+  deleteExpense: (tripId: string, id: string) =>
+    request<TripMutationResult>(`/trips/${tripId}/expenses/${id}`, { method: 'DELETE' }),
+
+  uploadAttachment: (tripId: string, file: File, reservationId?: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    const suffix = reservationId ? `?${query({ reservationId })}` : '';
+    return request<TripMutationResult>(`/trips/${tripId}/attachments${suffix}`, { method: 'POST', body: form });
+  },
+  deleteAttachment: (tripId: string, id: string) =>
+    request<TripMutationResult>(`/trips/${tripId}/attachments/${id}`, { method: 'DELETE' }),
+};

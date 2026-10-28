@@ -1,0 +1,227 @@
+import { z } from 'zod';
+import { MAX_TRIP_DAYS, isIsoDate, tripLength } from './dates';
+import { EXPENSE_CATEGORIES, RECOMMENDATION_CATEGORIES, RESERVATION_TYPES, TRAVEL_MODES } from './types';
+
+// Request bodies. The server validates with these; the client uses them for forms.
+
+export const isoDateSchema = z.string().refine(isIsoDate, 'Ungültiges Datum (erwartet JJJJ-MM-TT)');
+export const timeOfDaySchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Ungültige Uhrzeit (erwartet HH:MM)');
+export const localDateTimeSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/, 'Ungültiger Zeitpunkt (erwartet JJJJ-MM-TTTHH:MM)')
+  .refine((value) => isIsoDate(value.slice(0, 10)), 'Ungültiges Datum');
+
+/** Google place ids are URL-safe base64-ish tokens; this keeps anything else out of upstream URLs. */
+export const placeIdSchema = z.string().regex(/^[A-Za-z0-9_-]{10,300}$/, 'Ungültige Place-ID');
+/** Google photo resource name: places/{placeId}/photos/{photoId}. */
+export const photoNameSchema = z
+  .string()
+  .max(600)
+  .regex(/^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/, 'Ungültiger Foto-Name');
+export const sessionTokenSchema = z.string().uuid().optional();
+/** Ids are generated lower-case; accepting any case keeps hand-written requests from failing. */
+export const idSchema = z
+  .string()
+  .uuid()
+  .transform((id) => id.toLowerCase());
+export const travelModeSchema = z.enum(TRAVEL_MODES);
+export const currencySchema = z.string().regex(/^[A-Z]{3}$/, 'Währung als ISO-Code, z. B. EUR');
+const money = z.number().finite().min(0).max(100_000_000);
+const shortText = (max: number) => z.string().trim().max(max);
+
+export const registerSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+  name: z.string().trim().min(1).max(100),
+  password: z.string().min(8, 'Mindestens 8 Zeichen').max(200),
+  setupToken: z.string().max(200).optional(),
+});
+
+export const loginSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+  password: z.string().min(1).max(200),
+});
+
+const dateRange = <T extends { startDate?: string; endDate?: string }>(schema: z.ZodType<T>) =>
+  schema.superRefine((value, ctx) => {
+    // Zod still runs this refinement when a date already failed its own check.
+    if (!value.startDate || !value.endDate || !isIsoDate(value.startDate) || !isIsoDate(value.endDate)) return;
+    const length = tripLength(value.startDate, value.endDate);
+    if (length < 1) ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'Ende liegt vor dem Start' });
+    if (length > MAX_TRIP_DAYS) {
+      ctx.addIssue({ code: 'custom', path: ['endDate'], message: `Höchstens ${MAX_TRIP_DAYS} Tage` });
+    }
+  });
+
+export const createTripSchema = dateRange(
+  z.object({
+    destinationPlaceId: placeIdSchema,
+    sessionToken: sessionTokenSchema,
+    title: shortText(120).optional(),
+    startDate: isoDateSchema,
+    endDate: isoDateSchema,
+  }),
+);
+export type CreateTripInput = z.infer<typeof createTripSchema>;
+
+export const updateTripSchema = dateRange(
+  z
+    .object({
+      title: shortText(120).min(1),
+      startDate: isoDateSchema,
+      endDate: isoDateSchema,
+      notes: z.string().max(50_000),
+      budget: money.nullable(),
+      currency: currencySchema,
+      coverPhotoName: photoNameSchema.nullable(),
+    })
+    .partial()
+    .refine((v) => (v.startDate === undefined) === (v.endDate === undefined), {
+      message: 'Start und Ende nur gemeinsam ändern',
+      path: ['endDate'],
+    }),
+);
+export type UpdateTripInput = z.infer<typeof updateTripSchema>;
+
+export const createSectionSchema = z.object({
+  type: z.enum(['list', 'checklist']),
+  title: shortText(120).min(1),
+});
+export type CreateSectionInput = z.infer<typeof createSectionSchema>;
+
+export const updateSectionSchema = z
+  .object({
+    title: shortText(120),
+    subtitle: shortText(200),
+    travelMode: travelModeSchema,
+  })
+  .partial();
+export type UpdateSectionInput = z.infer<typeof updateSectionSchema>;
+
+export const createItemSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('place'),
+    placeId: placeIdSchema,
+    sessionToken: sessionTokenSchema,
+    notes: z.string().max(10_000).optional(),
+  }),
+  z.object({ type: z.literal('note'), text: z.string().trim().min(1).max(10_000) }),
+  z.object({ type: z.literal('todo'), text: shortText(500).min(1) }),
+]);
+export type CreateItemInput = z.infer<typeof createItemSchema>;
+
+export const updateItemSchema = z
+  .object({
+    text: z.string().max(10_000),
+    notes: z.string().max(10_000),
+    startTime: timeOfDaySchema.nullable(),
+    endTime: timeOfDaySchema.nullable(),
+    checked: z.boolean(),
+    legMode: travelModeSchema.nullable(),
+    /** The place the chosen leg mode is for (the next place as the client shows it). */
+    legTo: idSchema.nullable(),
+  })
+  .partial()
+  .refine((v) => !v.legMode || !!v.legTo, { message: 'Zielort der Etappe fehlt', path: ['legTo'] })
+  .refine((v) => v.legTo === undefined || v.legMode !== undefined, {
+    message: 'Zielort nur zusammen mit dem Verkehrsmittel ändern',
+    path: ['legTo'],
+  });
+export type UpdateItemInput = z.infer<typeof updateItemSchema>;
+
+export const reorderItemsSchema = z.object({
+  sections: z
+    .array(
+      z.object({
+        sectionId: idSchema,
+        itemIds: z.array(idSchema).max(500),
+      }),
+    )
+    .min(1)
+    .max(100),
+});
+export type ReorderItemsInput = z.infer<typeof reorderItemsSchema>;
+
+/** The place items of a day in the order the client shows them, so legs never lag behind an unsaved move. */
+const legModesSchema = z
+  .string()
+  .max(100 * 8)
+  .optional()
+  .transform((value) => (value === undefined ? undefined : value.split(',')))
+  .pipe(
+    z
+      .array(z.union([z.literal(''), travelModeSchema]))
+      .max(100)
+      .optional(),
+  );
+
+export const routeQuerySchema = z
+  .object({
+    /** Per place in `items`: the mode of the leg starting there as the client shows it ('' = day's mode). */
+    modes: legModesSchema,
+    items: z
+      .string()
+      .max(100 * 37)
+      .optional()
+      .transform((value) => (value ? value.split(',') : undefined))
+      .pipe(
+        z
+          .array(idSchema)
+          .max(100)
+          .refine((ids) => new Set(ids).size === ids.length, 'Ort mehrfach angegeben')
+          .optional(),
+      ),
+  })
+  .refine((q) => !q.modes || (q.items !== undefined && q.modes.length === q.items.length), {
+    message: 'Für jeden Ort ein Verkehrsmittel (oder leer) angeben',
+    path: ['modes'],
+  });
+
+export const optimizeSectionSchema = z.object({
+  fixStart: z.boolean().default(true),
+  fixEnd: z.boolean().default(false),
+});
+
+const reservationFields = {
+  type: z.enum(RESERVATION_TYPES),
+  title: shortText(200),
+  confirmationCode: shortText(100),
+  startAt: localDateTimeSchema.nullable(),
+  endAt: localDateTimeSchema.nullable(),
+  /** undefined keeps the current place, null removes it. */
+  placeId: placeIdSchema.nullable(),
+  sessionToken: sessionTokenSchema,
+  details: z.record(z.string().max(50), shortText(300)).refine((v) => Object.keys(v).length <= 20, 'Zu viele Felder'),
+  cost: money.nullable(),
+  notes: z.string().max(10_000),
+};
+
+export const createReservationSchema = z.object(reservationFields).partial().required({ type: true });
+export type CreateReservationInput = z.infer<typeof createReservationSchema>;
+export const updateReservationSchema = z.object(reservationFields).partial();
+export type UpdateReservationInput = z.infer<typeof updateReservationSchema>;
+
+const expenseFields = {
+  title: shortText(200).min(1),
+  amount: money,
+  category: z.enum(EXPENSE_CATEGORIES),
+  date: isoDateSchema.nullable(),
+  itemId: idSchema.nullable(),
+  notes: z.string().max(10_000),
+};
+export const createExpenseSchema = z.object(expenseFields).partial().required({ title: true, amount: true, category: true });
+export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
+export const updateExpenseSchema = z.object(expenseFields).partial();
+export type UpdateExpenseInput = z.infer<typeof updateExpenseSchema>;
+
+export const autocompleteQuerySchema = z.object({
+  q: z.string().trim().min(1).max(200),
+  session: z.string().uuid().optional(),
+  lat: z.coerce.number().min(-90).max(90).optional(),
+  lng: z.coerce.number().min(-180).max(180).optional(),
+  /** "regions" restricts suggestions to cities, countries and areas (trip destinations). */
+  scope: z.enum(['all', 'regions']).default('all'),
+});
+
+export const recommendationQuerySchema = z.object({
+  category: z.enum(RECOMMENDATION_CATEGORIES).default('attractions'),
+});

@@ -1,0 +1,169 @@
+import { useState, type UIEvent } from 'react';
+import { ArrowLeft, List, Map as MapIcon, Wallet } from 'lucide-react';
+import clsx from 'clsx';
+import { Link, useParams } from 'react-router-dom';
+import type { Expense, Item, Reservation, ReservationType, TripDetail } from '@itinera/shared';
+import { FullPageSpinner } from '../components/FullPageSpinner';
+import { Logo } from '../components/Logo';
+import { UserMenu } from '../components/UserMenu';
+import { ApiError } from '../lib/api';
+import { useTrip } from '../lib/queries';
+import { BudgetView } from '../features/trip/BudgetView';
+import { ExpenseDialog } from '../features/trip/ExpenseDialog';
+import { ExploreSection } from '../features/trip/ExploreSection';
+import { NotesSection } from '../features/trip/NotesSection';
+import { PlanBoard } from '../features/trip/PlanBoard';
+import { ReservationDialog } from '../features/trip/ReservationDialog';
+import { ReservationsSection } from '../features/trip/ReservationsSection';
+import { DatesDialog, TripHeader } from '../features/trip/TripHeader';
+import { TripMap } from '../features/trip/TripMap';
+import { TripSidebar } from '../features/trip/TripSidebar';
+import { TripUiProvider, useTripUi } from '../features/trip/TripUi';
+import { useTripActions } from '../features/trip/useTripActions';
+import { NotFoundPage } from './NotFoundPage';
+
+export function TripPage() {
+  const { tripId = '' } = useParams();
+  const trip = useTrip(tripId);
+  if (trip.isPending) return <FullPageSpinner />;
+  // A failed background refetch keeps the last data: keep planning, the toast already explained it.
+  if (trip.isError && !trip.data) {
+    const missing = trip.error instanceof ApiError && trip.error.status === 404;
+    return <NotFoundPage message={missing ? 'Diese Reise gibt es nicht (mehr).' : 'Die Reise konnte nicht geladen werden.'} />;
+  }
+  return (
+    <TripUiProvider key={tripId}>
+      <TripLayout trip={trip.data} />
+    </TripUiProvider>
+  );
+}
+
+type ReservationEdit = { reservation: Reservation | null; type: ReservationType };
+type ExpenseEdit = { expense: Expense | null; item: Item | null };
+
+function TripLayout({ trip }: { trip: TripDetail }) {
+  const ui = useTripUi();
+  const actions = useTripActions(trip.id);
+  const [datesOpen, setDatesOpen] = useState(false);
+  const [reservationEdit, setReservationEdit] = useState<ReservationEdit | null>(null);
+  const [expenseEdit, setExpenseEdit] = useState<ExpenseEdit | null>(null);
+
+  const openReservation = (reservation: Reservation) => setReservationEdit({ reservation, type: reservation.type });
+  const openReservationById = (id: string) => {
+    const reservation = trip.reservations.find((r) => r.id === id);
+    if (reservation) openReservation(reservation);
+  };
+
+  // Scroll spy for the left rail: "Reiseplan" is active once the itinerary heading reaches the top.
+  const onPlanScroll = (event: UIEvent<HTMLElement>) => {
+    const heading = document.getElementById('block-itinerary');
+    if (!heading) return;
+    const top = heading.getBoundingClientRect().top - event.currentTarget.getBoundingClientRect().top;
+    const block = top < 120 ? 'itinerary' : 'overview';
+    if (block !== ui.planBlock) ui.setPlanBlock(block);
+  };
+
+  return (
+    <div className="flex h-full flex-col">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-gray-200 bg-white px-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            to="/"
+            aria-label="Zurück zu meinen Reisen"
+            className="rounded-full p-1.5 text-ink-muted hover:bg-gray-100 hover:text-ink"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
+          <Logo className="hidden sm:flex" />
+          <span className="truncate text-sm font-semibold text-ink-muted sm:hidden">{trip.title}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => ui.setView(ui.view === 'budget' ? 'plan' : 'budget')}
+            className={clsx(
+              'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold xl:hidden',
+              ui.view === 'budget' ? 'bg-brand-50 text-brand-700' : 'text-ink-muted hover:bg-gray-100',
+            )}
+          >
+            <Wallet className="h-4 w-4" /> Budget
+          </button>
+          <UserMenu />
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        <div className="hidden xl:flex">
+          <TripSidebar trip={trip} />
+        </div>
+        <main
+          tabIndex={-1}
+          onScroll={onPlanScroll}
+          className={clsx(
+            'scrollbar-thin w-full shrink-0 overflow-y-auto lg:w-[540px] xl:w-[600px]',
+            ui.mobileMap ? 'hidden lg:block' : 'block',
+          )}
+        >
+          {ui.view === 'plan' ? (
+            <>
+              <TripHeader trip={trip} actions={actions} onEditDates={() => setDatesOpen(true)} />
+              <div className="px-4 pb-28 sm:px-6">
+                <ReservationsSection
+                  trip={trip}
+                  actions={actions}
+                  onOpen={(reservation, type) => setReservationEdit({ reservation, type })}
+                />
+                <NotesSection trip={trip} actions={actions} />
+                <ExploreSection trip={trip} actions={actions} />
+                <PlanBoard
+                  trip={trip}
+                  actions={actions}
+                  onEditDates={() => setDatesOpen(true)}
+                  onAddExpense={(item) => setExpenseEdit({ expense: null, item })}
+                  onOpenReservation={openReservation}
+                />
+              </div>
+            </>
+          ) : (
+            <BudgetView
+              trip={trip}
+              actions={actions}
+              onOpenExpense={(expense) => setExpenseEdit({ expense, item: null })}
+              onOpenReservation={openReservationById}
+            />
+          )}
+        </main>
+        <section className={clsx('min-w-0 flex-1 border-l border-gray-100', ui.mobileMap ? 'block' : 'hidden lg:block')}>
+          <TripMap trip={trip} actions={actions} onOpenReservation={openReservation} />
+        </section>
+      </div>
+
+      <button
+        onClick={() => ui.setMobileMap(!ui.mobileMap)}
+        className="fixed bottom-5 left-1/2 z-30 inline-flex -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-5 py-3 text-sm font-bold text-white shadow-pop lg:hidden"
+      >
+        {ui.mobileMap ? <List className="h-4 w-4" /> : <MapIcon className="h-4 w-4" />}
+        {ui.mobileMap ? 'Liste' : 'Karte'}
+      </button>
+
+      {datesOpen && <DatesDialog trip={trip} actions={actions} open onClose={() => setDatesOpen(false)} />}
+      {reservationEdit && (
+        <ReservationDialog
+          trip={trip}
+          actions={actions}
+          reservation={reservationEdit.reservation}
+          type={reservationEdit.type}
+          onClose={() => setReservationEdit(null)}
+        />
+      )}
+      {expenseEdit && (
+        <ExpenseDialog
+          trip={trip}
+          actions={actions}
+          expense={expenseEdit.expense}
+          item={expenseEdit.item}
+          onClose={() => setExpenseEdit(null)}
+        />
+      )}
+    </div>
+  );
+}

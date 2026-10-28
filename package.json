@@ -1,0 +1,40 @@
+{
+  "name": "itinera",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Persönlicher Reiseplaner im Stil von Wanderlog, mit Google-Maps-Anbindung",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c blue,magenta \"npm run dev -w @itinera/server\" \"npm run dev -w @itinera/web\"",
+    "build": "npm run build -w @itinera/web && npm run build -w @itinera/server",
+    "start": "npm run start -w @itinera/server",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.17.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "globals": "^15.14.0",
+    "prettier": "^3.9.10",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.19.1"
+  },
+  "overrides": {
+    "tsup": {
+      "esbuild": "^0.28.2"
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

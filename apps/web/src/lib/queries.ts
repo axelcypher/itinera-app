@@ -1,0 +1,144 @@
+import { useCallback, useMemo } from 'react';
+import { keepPreviousData, queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import {
+  effectiveLegMode,
+  type RecommendationCategory,
+  type Section,
+  type TripDetail,
+  type TripMutationResult,
+} from '@itinera/shared';
+import { useToast } from '../components/ui/Toast';
+import { api, errorMessage } from './api';
+
+export const keys = {
+  config: ['config'] as const,
+  me: ['me'] as const,
+  trips: ['trips'] as const,
+  trip: (id: string) => ['trip', id] as const,
+  place: (placeId: string) => ['place', placeId] as const,
+  route: (tripId: string, signature: string) => ['route', tripId, signature] as const,
+  recommendations: (tripId: string, category: RecommendationCategory) => ['recommendations', tripId, category] as const,
+};
+
+export const useConfig = () => useQuery({ queryKey: keys.config, queryFn: api.config, staleTime: Infinity });
+
+export const useTrip = (tripId: string) => useQuery({ queryKey: keys.trip(tripId), queryFn: () => api.trip(tripId) });
+
+export const usePlaceDetails = (placeId: string | null, enabled: boolean) =>
+  useQuery({
+    queryKey: keys.place(placeId ?? ''),
+    queryFn: () => api.placeDetails(placeId!),
+    enabled: enabled && !!placeId,
+    staleTime: 60 * 60 * 1000,
+  });
+
+const placesOf = (section: Section) => section.items.filter((i) => i.place);
+const placeIds = (section: Section) => placesOf(section).map((i) => i.id);
+/** The leg mode each place's leg has as the client shows it (null = day's mode). */
+const legModes = (section: Section) => placesOf(section).map((p, i, all) => effectiveLegMode(p, all[i + 1]?.id));
+
+/** Changes whenever the legs of a day would change: travel modes, or which places follow each other. */
+export function routeSignature(section: Section): string {
+  const modes = legModes(section);
+  const places = placesOf(section).map((p, i) => `${p.id}@${p.place!.lat},${p.place!.lng}:${modes[i] ?? ''}`);
+  return `${section.id}|${section.travelMode}|${places.join(';')}`;
+}
+
+/**
+ * Legs of a day as the client shows it. The place order travels with the request, so a route asked
+ * for right after an optimistic move never describes the order the server had a moment ago.
+ */
+export const routeQueryOptions = (tripId: string, section: Section) => {
+  const enabled = section.type === 'day' && placeIds(section).length > 1;
+  return queryOptions({
+    queryKey: keys.route(tripId, routeSignature(section)),
+    // Order and modes travel with the request, so the answer always matches this key.
+    queryFn: () => api.sectionRoute(tripId, section.id, placeIds(section), legModes(section)),
+    enabled,
+    // The server caches legs, and the key changes with every relevant edit.
+    staleTime: Infinity,
+    // Show the old legs until the new ones arrive (legsByItem drops pairs that no longer follow each
+    // other), so a mode change or a reorder does not make every leg of the day blink out. Not for a
+    // day that has no route any more (TanStack would keep the old data even for a disabled query).
+    placeholderData: enabled ? keepPreviousData : undefined,
+  });
+};
+
+export const useSectionRoute = (tripId: string, section: Section) => useQuery(routeQueryOptions(tripId, section));
+
+/** In-flight trip mutations per query client and trip, to keep their responses in order. */
+interface Sequencer {
+  pending: number;
+  /** A response was dropped while others were in flight; refetch once all settle. */
+  dirty: boolean;
+  /** A mutation failed; restore `base` once all settle. */
+  failed: boolean;
+  /** The last confirmed trip, taken before the first optimistic change of a batch. */
+  base?: TripDetail;
+}
+const sequencers = new WeakMap<QueryClient, Map<string, Sequencer>>();
+function sequencerFor(queryClient: QueryClient, tripId: string): Sequencer {
+  let byTrip = sequencers.get(queryClient);
+  if (!byTrip) sequencers.set(queryClient, (byTrip = new Map()));
+  let sequencer = byTrip.get(tripId);
+  if (!sequencer) byTrip.set(tripId, (sequencer = { pending: 0, dirty: false, failed: false }));
+  return sequencer;
+}
+
+/**
+ * Runs a trip mutation. Each answer carries the whole trip, but answers of overlapping mutations can
+ * arrive in any order: only an answer with nothing else in flight is written to the cache; otherwise
+ * the trip is refetched once everything has settled. A failure shows a toast, puts the last confirmed
+ * trip back (works offline, where a refetch would fail too) and then refetches.
+ */
+export function useTripMutation(tripId: string) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  return useCallback(
+    async (call: () => Promise<TripMutationResult>): Promise<TripMutationResult | undefined> => {
+      const sequencer = sequencerFor(queryClient, tripId);
+      sequencer.pending++;
+      // A refetch already on its way would land on top of this change with older data.
+      void queryClient.cancelQueries({ queryKey: keys.trip(tripId) });
+      try {
+        const result = await call();
+        if (sequencer.pending === 1 && !sequencer.dirty && !sequencer.failed) {
+          queryClient.setQueryData(keys.trip(tripId), result.trip);
+        } else {
+          sequencer.dirty = true;
+        }
+        return result;
+      } catch (error) {
+        toast.error(errorMessage(error));
+        sequencer.failed = true;
+        return undefined;
+      } finally {
+        sequencer.pending--;
+        if (sequencer.pending === 0) {
+          if (sequencer.failed && sequencer.base) queryClient.setQueryData(keys.trip(tripId), sequencer.base);
+          if (sequencer.failed || sequencer.dirty) void queryClient.invalidateQueries({ queryKey: keys.trip(tripId) });
+          sequencer.base = undefined;
+          sequencer.dirty = false;
+          sequencer.failed = false;
+        }
+        void queryClient.invalidateQueries({ queryKey: keys.trips });
+      }
+    },
+    [queryClient, toast, tripId],
+  );
+}
+
+/** Applies a change to the cached trip right away, before the server confirms it. */
+export function useOptimisticTrip(tripId: string) {
+  const queryClient = useQueryClient();
+  return useMemo(
+    () => (update: (trip: TripDetail) => TripDetail) => {
+      void queryClient.cancelQueries({ queryKey: keys.trip(tripId) });
+      const sequencer = sequencerFor(queryClient, tripId);
+      // Remember the confirmed state once per batch of overlapping changes, for the rollback.
+      sequencer.base ??= queryClient.getQueryData<TripDetail>(keys.trip(tripId));
+      queryClient.setQueryData<TripDetail>(keys.trip(tripId), (trip) => (trip ? update(trip) : trip));
+    },
+    [queryClient, tripId],
+  );
+}

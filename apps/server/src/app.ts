@@ -1,0 +1,214 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import cookie from '@fastify/cookie';
+import helmet from '@fastify/helmet';
+import multipart from '@fastify/multipart';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { AuthStore } from './auth/store';
+import type { Config } from './config';
+import type { AppContext } from './context';
+import { snapshotDatabase } from './db/backup';
+import { migrate, openDatabase, type Db } from './db/database';
+import { HttpError, registerErrorHandler } from './http/errors';
+import { GooglePlacesProvider } from './places/google';
+import { DisabledPlacesProvider, MockPlacesProvider } from './places/mock';
+import type { PlacesProvider } from './places/provider';
+import { PlacesService } from './places/service';
+import { authRoutes, SESSION_COOKIE, setSessionCookie } from './routes/auth';
+import { extrasRoutes } from './routes/extras';
+import { placesRoutes } from './routes/places';
+import { tripRoutes } from './routes/trips';
+import { TripExtrasStore } from './trips/extras-store';
+import { TripStore } from './trips/store';
+import { UploadStorage } from './uploads/storage';
+
+const HOUSEKEEPING_INTERVAL_MS = 60 * 60 * 1000;
+
+export const CSRF_HEADER = 'x-requested-with';
+export const CSRF_VALUE = 'itinera';
+
+export interface BuildOptions {
+  db?: Db;
+  provider?: PlacesProvider;
+}
+
+export function createProvider(config: Config): PlacesProvider {
+  switch (config.placesProvider) {
+    case 'google':
+      return new GooglePlacesProvider(config.googleApiKey!, config.placesLanguage);
+    case 'mock':
+      return new MockPlacesProvider();
+    case 'disabled':
+      return new DisabledPlacesProvider();
+  }
+}
+
+// Google Maps JS needs these origins (see Google's CSP guide for the Maps JavaScript API).
+const GOOGLE = ['https://*.googleapis.com', 'https://*.gstatic.com', 'https://*.google.com', 'https://*.ggpht.com'];
+
+export async function buildApp(config: Config, options: BuildOptions = {}): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger:
+      config.env === 'test'
+        ? false
+        : {
+            level: config.logLevel,
+            redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+            // Query strings carry place searches; the path is enough to follow a request.
+            serializers: {
+              req: (req: { method: string; url: string; ip?: string }) => ({
+                method: req.method,
+                url: req.url.split('?')[0],
+                remoteAddress: req.ip,
+              }),
+            },
+            ...(config.env === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
+          },
+    // A hop count becomes "trust the n nearest proxies" (proxy-addr semantics).
+    trustProxy:
+      typeof config.trustProxy === 'number'
+        ? (_address: string, hop: number) => hop < (config.trustProxy as number)
+        : config.trustProxy,
+    bodyLimit: 1024 * 1024,
+  });
+
+  const db = options.db ?? openDatabase(config.databasePath);
+  migrate(db);
+  const ctx: AppContext = {
+    config,
+    db,
+    auth: new AuthStore(db, config.sessionDays),
+    trips: new TripStore(db),
+    extras: new TripExtrasStore(db),
+    places: new PlacesService(db, options.provider ?? createProvider(config), config.placesLanguage, app.log),
+    uploads: new UploadStorage(config.uploadsDir),
+  };
+  const housekeeping = async () => {
+    try {
+      ctx.auth.pruneExpiredSessions();
+      ctx.places.pruneCache();
+      ctx.trips.purgeDeletedItems();
+      await snapshotDatabase(db, config.backupDir, config.backupKeepDays, app.log);
+    } catch (error) {
+      app.log.error({ err: error }, 'housekeeping failed');
+    }
+  };
+  await housekeeping();
+  const housekeepingTimer = setInterval(() => void housekeeping(), HOUSEKEEPING_INTERVAL_MS);
+  housekeepingTimer.unref();
+  // Only at start-up: nothing is uploading yet, so every file without a row is a leftover.
+  await ctx.uploads.sweepOrphans(ctx.extras.storageKeys(), app.log);
+  app.addHook('onClose', async () => {
+    clearInterval(housekeepingTimer);
+    if (!options.db) db.close();
+  });
+
+  registerErrorHandler(app);
+
+  // An empty body with a JSON content type (DELETE/POST from some clients) means "no body", not an error.
+  // Everything else still goes through Fastify's parser with its prototype-poisoning protection.
+  const parseJson = app.getDefaultJsonParser('error', 'error');
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) =>
+    body === '' ? done(null, undefined) : parseJson(request, body as string, done),
+  );
+
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        // 'unsafe-eval' is required by the Maps JavaScript API; the app's own bundle needs neither it nor inline scripts.
+        scriptSrc: ["'self'", "'unsafe-eval'", 'blob:', ...GOOGLE],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        imgSrc: ["'self'", 'data:', 'blob:', ...GOOGLE, 'https://*.googleusercontent.com'],
+        connectSrc: ["'self'", 'data:', 'blob:', ...GOOGLE],
+        fontSrc: ["'self'", 'data:', 'https://fonts.gstatic.com'],
+        workerSrc: ["'self'", 'blob:'],
+        frameSrc: ['https://*.google.com'],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'none'"],
+        upgradeInsecureRequests: config.cookieSecure ? [] : null,
+      },
+    },
+    // HSTS only makes sense behind TLS; on plain http://localhost it would just be noise.
+    strictTransportSecurity: config.cookieSecure ? { maxAge: 31536000, includeSubDomains: true } : false,
+    // Google's map tiles and photos are cross-origin images without CORP headers.
+    crossOriginEmbedderPolicy: false,
+    crossOriginResourcePolicy: { policy: 'same-origin' },
+  });
+  await app.register(cookie);
+  await app.register(rateLimit, { global: false });
+  await app.register(multipart, { limits: { fileSize: config.maxUploadBytes, files: 1, fields: 5 } });
+
+  app.decorateRequest('user', null);
+  app.addHook('onRequest', async (request, reply) => {
+    // The matched route decides, not the raw URL: "/%61pi/…" reaches the same handlers as "/api/…".
+    const route = request.routeOptions.url;
+    if (!route?.startsWith('/api/')) return;
+    // A custom header cannot be set cross-site without a CORS preflight, which this API never grants;
+    // together with SameSite=Lax cookies that blocks CSRF on every state-changing call.
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && request.headers[CSRF_HEADER] !== CSRF_VALUE) {
+      throw new HttpError(403, 'csrf', 'Fehlender Anfrage-Header');
+    }
+    const token = request.cookies[SESSION_COOKIE];
+    if (!token) return;
+    const session = ctx.auth.resolveSession(token);
+    if (!session) {
+      void reply.clearCookie(SESSION_COOKIE, { path: '/' });
+      return;
+    }
+    request.user = session.user;
+    if (session.renewedUntil) setSessionCookie(ctx, reply, token, session.renewedUntil);
+  });
+
+  // Docker polls this every 30 s; logging each poll would bury real requests.
+  app.get('/api/health', { logLevel: 'warn' }, async () => {
+    db.prepare('SELECT 1').get();
+    return { status: 'ok' };
+  });
+
+  await app.register(async (api) => {
+    await authRoutes(api, ctx);
+    await placesRoutes(api, ctx);
+    await tripRoutes(api, ctx);
+    await extrasRoutes(api, ctx);
+  });
+
+  const webDist = config.webDist;
+  const indexHtml = webDist ? path.join(webDist, 'index.html') : null;
+  if (webDist && indexHtml && fs.existsSync(indexHtml)) {
+    await app.register(fastifyStatic, {
+      root: webDist,
+      wildcard: false,
+      // Vite puts content hashes into asset names, so they can be cached for good.
+      setHeaders: (res, filePath) => {
+        const immutable = filePath.includes(`${path.sep}assets${path.sep}`);
+        void res.header('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    });
+  }
+
+  app.setNotFoundHandler(async (request, reply) => {
+    let pathname = request.url.split('?')[0]!;
+    try {
+      pathname = decodeURIComponent(pathname);
+    } catch {
+      // Malformed escapes: treat the raw path as is.
+    }
+    // Files (hashed assets of an older build, favicon, …) get a real 404: an HTML page in their place
+    // would only produce a confusing MIME error in the browser.
+    const isFile = pathname.startsWith('/assets/') || /\.[a-z0-9]{1,8}$/i.test(pathname);
+    const isPageRequest = (request.method === 'GET' || request.method === 'HEAD') && !pathname.startsWith('/api/') && !isFile;
+    if (isPageRequest && indexHtml && fs.existsSync(indexHtml)) {
+      // Client-side routes: every unknown page path gets the SPA shell.
+      return reply.header('Cache-Control', 'no-cache').type('text/html').sendFile('index.html');
+    }
+    return reply.status(404).send({ error: 'not_found', message: 'Nicht gefunden' });
+  });
+
+  return app;
+}

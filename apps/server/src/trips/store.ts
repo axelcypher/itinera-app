@@ -1,0 +1,436 @@
+import { randomUUID } from 'node:crypto';
+import {
+  eachDate,
+  sectionAccepts,
+  type Destination,
+  type Item,
+  type ItemType,
+  type PlaceSnapshot,
+  type ReorderItemsInput,
+  type Section,
+  type SectionType,
+  type Trip,
+  type TripDetail,
+  type TripSummary,
+  type UpdateItemInput,
+  type UpdateSectionInput,
+  type UpdateTripInput,
+} from '@itinera/shared';
+import type { Db } from '../db/database';
+import { updateColumns } from '../db/update';
+import { StoreError } from './errors';
+import {
+  toAttachment,
+  toExpense,
+  toItem,
+  toReservation,
+  toSection,
+  toTrip,
+  type AttachmentRow,
+  type ExpenseRow,
+  type ItemRow,
+  type ReservationRow,
+  type SectionRow,
+  type TripRow,
+} from './mappers';
+
+export const DEFAULT_LIST_TITLE = 'Orte zum Besuchen';
+
+// Lists and checklists first (by position), then the days in calendar order.
+const SECTION_ORDER = `ORDER BY CASE type WHEN 'day' THEN 1 ELSE 0 END, date, position`;
+/** Soft-deleted items wait this long for "Rückgängig" before housekeeping purges them. */
+export const DELETED_ITEM_RETENTION_MS = 24 * 60 * 60 * 1000;
+
+const now = () => new Date().toISOString();
+
+export class TripStore {
+  constructor(private readonly db: Db) {}
+
+  // ---------------------------------------------------------------- trips
+
+  listTrips(ownerId: string): TripSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT t.*, (SELECT COUNT(*) FROM items i WHERE i.trip_id = t.id AND i.type = 'place' AND i.deleted_at IS NULL) AS place_count
+         FROM trips t WHERE t.owner_id = ? ORDER BY t.start_date DESC, t.created_at DESC`,
+      )
+      .all(ownerId) as (TripRow & { place_count: number })[];
+    return rows.map((row) => ({ ...toTrip(row), placeCount: row.place_count }));
+  }
+
+  /** The trip if it exists and belongs to the user. Unknown and foreign trips look the same (404), by design. */
+  findTrip(ownerId: string, tripId: string): Trip | undefined {
+    const row = this.db.prepare('SELECT * FROM trips WHERE id = ? AND owner_id = ?').get(tripId, ownerId) as TripRow | undefined;
+    return row ? toTrip(row) : undefined;
+  }
+
+  getTripDetail(tripId: string): TripDetail {
+    const row = this.db.prepare('SELECT * FROM trips WHERE id = ?').get(tripId) as TripRow | undefined;
+    if (!row) throw new StoreError('not_found', 'Reise nicht gefunden');
+    const itemsBySection = new Map<string, Item[]>();
+    const itemRows = this.db
+      .prepare('SELECT * FROM items WHERE trip_id = ? AND deleted_at IS NULL ORDER BY position, created_at')
+      .all(tripId) as ItemRow[];
+    for (const itemRow of itemRows) {
+      const list = itemsBySection.get(itemRow.section_id) ?? [];
+      list.push(toItem(itemRow));
+      itemsBySection.set(itemRow.section_id, list);
+    }
+    const sections = (
+      this.db.prepare(`SELECT * FROM sections WHERE trip_id = ? ${SECTION_ORDER}`).all(tripId) as SectionRow[]
+    ).map((s) => toSection(s, itemsBySection.get(s.id) ?? []));
+    const reservations = (
+      this.db
+        .prepare('SELECT * FROM reservations WHERE trip_id = ? ORDER BY start_at IS NULL, start_at, created_at')
+        .all(tripId) as ReservationRow[]
+    ).map(toReservation);
+    const expenses = (
+      this.db
+        .prepare('SELECT * FROM expenses WHERE trip_id = ? ORDER BY date IS NULL, date, created_at')
+        .all(tripId) as ExpenseRow[]
+    ).map(toExpense);
+    const attachments = (
+      this.db.prepare('SELECT * FROM attachments WHERE trip_id = ? ORDER BY created_at').all(tripId) as AttachmentRow[]
+    ).map(toAttachment);
+    return { ...toTrip(row), sections, reservations, expenses, attachments };
+  }
+
+  createTrip(input: {
+    ownerId: string;
+    title: string;
+    destination: Destination;
+    startDate: string;
+    endDate: string;
+    coverPhotoName: string | null;
+  }): string {
+    const id = randomUUID();
+    const timestamp = now();
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO trips (id, owner_id, title, destination_name, destination_place_id, destination_lat, destination_lng,
+             start_date, end_date, cover_photo_name, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          input.ownerId,
+          input.title,
+          input.destination.name,
+          input.destination.placeId,
+          input.destination.lat,
+          input.destination.lng,
+          input.startDate,
+          input.endDate,
+          input.coverPhotoName,
+          timestamp,
+          timestamp,
+        );
+      this.insertSection(id, 'list', DEFAULT_LIST_TITLE, null, 0);
+      eachDate(input.startDate, input.endDate).forEach((date, i) => this.insertSection(id, 'day', '', date, i));
+    })();
+    return id;
+  }
+
+  updateTrip(tripId: string, patch: UpdateTripInput): void {
+    this.db.transaction(() => {
+      if (patch.startDate && patch.endDate) this.syncDays(tripId, patch.startDate, patch.endDate);
+      updateColumns(this.db, 'trips', tripId, {
+        title: patch.title,
+        start_date: patch.startDate,
+        end_date: patch.endDate,
+        notes: patch.notes,
+        budget: patch.budget,
+        currency: patch.currency,
+        cover_photo_name: patch.coverPhotoName,
+        updated_at: now(),
+      });
+    })();
+  }
+
+  /**
+   * Fits the day sections to a new date range without losing anything:
+   * - Ranges that overlap keep every plan on its calendar date (trimming or extending at either end);
+   *   new dates get empty days.
+   * - A range that does not overlap at all is a moved trip: the days keep their order and are re-dated
+   *   from the new start, so "the same trip a month later" keeps its plan.
+   * Items of days that no longer exist go to the first list.
+   */
+  private syncDays(tripId: string, startDate: string, endDate: string): void {
+    const trip = this.db.prepare('SELECT start_date, end_date FROM trips WHERE id = ?').get(tripId) as {
+      start_date: string;
+      end_date: string;
+    };
+    const days = this.db
+      .prepare(`SELECT * FROM sections WHERE trip_id = ? AND type = 'day' ORDER BY date, position`)
+      .all(tripId) as SectionRow[];
+    const dates = eachDate(startDate, endDate);
+    const overlaps = startDate <= trip.end_date && endDate >= trip.start_date;
+
+    const assigned = new Map<string, string>(); // date -> section id
+    const removed: SectionRow[] = [];
+    if (overlaps) {
+      for (const day of days) {
+        if (day.date && dates.includes(day.date) && !assigned.has(day.date)) assigned.set(day.date, day.id);
+        else removed.push(day);
+      }
+    } else {
+      days.forEach((day, i) => (i < dates.length ? assigned.set(dates[i]!, day.id) : removed.push(day)));
+    }
+
+    const redate = this.db.prepare('UPDATE sections SET date = ?, position = ? WHERE id = ?');
+    dates.forEach((date, position) => {
+      const id = assigned.get(date);
+      if (id) redate.run(date, position, id);
+      else this.insertSection(tripId, 'day', '', date, position);
+    });
+
+    if (removed.length > 0) {
+      const target = this.firstListOrCreate(tripId);
+      let position = this.nextItemPosition(target);
+      const move = this.db.prepare('UPDATE items SET section_id = ?, position = ? WHERE id = ?');
+      for (const day of removed) {
+        // Live items first, so the moved ones get consecutive positions; soft-deleted ones go behind them.
+        const items = this.db
+          .prepare('SELECT id FROM items WHERE section_id = ? ORDER BY deleted_at IS NOT NULL, position')
+          .all(day.id) as { id: string }[];
+        for (const item of items) move.run(target, position++, item.id);
+        this.db.prepare('DELETE FROM sections WHERE id = ?').run(day.id);
+      }
+    }
+  }
+
+  private firstListOrCreate(tripId: string): string {
+    const list = this.db
+      .prepare(`SELECT id FROM sections WHERE trip_id = ? AND type = 'list' ORDER BY position LIMIT 1`)
+      .get(tripId) as { id: string } | undefined;
+    return list?.id ?? this.insertSection(tripId, 'list', DEFAULT_LIST_TITLE, null, 0);
+  }
+
+  /** Returns storage keys of the trip's attachments so the caller can remove the files. */
+  deleteTrip(tripId: string): string[] {
+    const keys = (
+      this.db.prepare('SELECT storage_key FROM attachments WHERE trip_id = ?').all(tripId) as {
+        storage_key: string;
+      }[]
+    ).map((r) => r.storage_key);
+    this.db.prepare('DELETE FROM trips WHERE id = ?').run(tripId);
+    return keys;
+  }
+
+  touch(tripId: string): void {
+    this.db.prepare('UPDATE trips SET updated_at = ? WHERE id = ?').run(now(), tripId);
+  }
+
+  // ------------------------------------------------------------- sections
+
+  private insertSection(tripId: string, type: SectionType, title: string, date: string | null, position: number): string {
+    const id = randomUUID();
+    this.db
+      .prepare('INSERT INTO sections (id, trip_id, type, title, date, position) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(id, tripId, type, title, date, position);
+    return id;
+  }
+
+  findSection(tripId: string, sectionId: string): Section | undefined {
+    const row = this.db.prepare('SELECT * FROM sections WHERE id = ? AND trip_id = ?').get(sectionId, tripId) as
+      SectionRow | undefined;
+    if (!row) return undefined;
+    const items = (
+      this.db
+        .prepare('SELECT * FROM items WHERE section_id = ? AND deleted_at IS NULL ORDER BY position, created_at')
+        .all(row.id) as ItemRow[]
+    ).map(toItem);
+    return toSection(row, items);
+  }
+
+  createSection(tripId: string, type: 'list' | 'checklist', title: string): string {
+    const { next } = this.db
+      .prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS next FROM sections WHERE trip_id = ? AND type != 'day'`)
+      .get(tripId) as { next: number };
+    return this.insertSection(tripId, type, title, null, next);
+  }
+
+  updateSection(sectionId: string, patch: UpdateSectionInput): void {
+    updateColumns(this.db, 'sections', sectionId, {
+      title: patch.title,
+      subtitle: patch.subtitle,
+      travel_mode: patch.travelMode,
+    });
+  }
+
+  deleteSection(sectionId: string): void {
+    this.db.prepare('DELETE FROM sections WHERE id = ?').run(sectionId);
+  }
+
+  // ---------------------------------------------------------------- items
+
+  private nextItemPosition(sectionId: string): number {
+    return (
+      this.db
+        .prepare('SELECT COALESCE(MAX(position), -1) + 1 AS next FROM items WHERE section_id = ? AND deleted_at IS NULL')
+        .get(sectionId) as { next: number }
+    ).next;
+  }
+
+  createItem(
+    tripId: string,
+    sectionId: string,
+    input: { type: ItemType; text?: string; notes?: string; place?: PlaceSnapshot },
+  ): Item {
+    const id = randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO items (id, trip_id, section_id, type, position, text, notes, place_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        tripId,
+        sectionId,
+        input.type,
+        this.nextItemPosition(sectionId),
+        input.text ?? '',
+        input.notes ?? '',
+        input.place ? JSON.stringify(input.place) : null,
+        now(),
+      );
+    return this.getItem(id);
+  }
+
+  private getItem(itemId: string): Item {
+    return toItem(this.db.prepare('SELECT * FROM items WHERE id = ?').get(itemId) as ItemRow);
+  }
+
+  findItem(tripId: string, itemId: string): Item | undefined {
+    const row = this.db.prepare('SELECT * FROM items WHERE id = ? AND trip_id = ? AND deleted_at IS NULL').get(itemId, tripId) as
+      ItemRow | undefined;
+    return row ? toItem(row) : undefined;
+  }
+
+  /** Live place items of the trip in the given order; throws if any id is not one. */
+  placesInOrder(tripId: string, itemIds: string[]): (Item & { place: PlaceSnapshot })[] {
+    if (itemIds.length === 0) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM items WHERE trip_id = ? AND type = 'place' AND deleted_at IS NULL AND id IN (${itemIds.map(() => '?').join(',')})`,
+      )
+      .all(tripId, ...itemIds) as ItemRow[];
+    const byId = new Map(rows.map((row) => [row.id, toItem(row)]));
+    return itemIds.map((id) => {
+      const item = byId.get(id);
+      if (!item?.place) throw new StoreError('not_found', 'Ort nicht gefunden');
+      return item as Item & { place: PlaceSnapshot };
+    });
+  }
+
+  updateItem(itemId: string, patch: UpdateItemInput): Item {
+    updateColumns(this.db, 'items', itemId, {
+      text: patch.text,
+      notes: patch.notes,
+      start_time: patch.startTime,
+      end_time: patch.endTime,
+      checked: patch.checked === undefined ? undefined : patch.checked ? 1 : 0,
+      leg_mode: patch.legMode,
+      // Clearing the mode clears its target; setting one always comes with the target (schema).
+      leg_to: patch.legMode === null ? null : patch.legTo,
+    });
+    return this.getItem(itemId);
+  }
+
+  /**
+   * Hides the item; restoreItem brings it back until housekeeping purges it. The remaining items are
+   * renumbered, so the hidden item's position stays its index among the items around it, which keeps
+   * several undos in a row in the right order.
+   */
+  deleteItem(itemId: string): void {
+    this.db.transaction(() => {
+      const row = this.db.prepare('SELECT section_id FROM items WHERE id = ?').get(itemId) as { section_id: string } | undefined;
+      this.db.prepare('UPDATE items SET deleted_at = ? WHERE id = ?').run(now(), itemId);
+      if (row) this.renumber(row.section_id);
+    })();
+  }
+
+  private renumber(sectionId: string): void {
+    const ids = this.db
+      .prepare('SELECT id FROM items WHERE section_id = ? AND deleted_at IS NULL ORDER BY position, created_at')
+      .all(sectionId) as { id: string }[];
+    const update = this.db.prepare('UPDATE items SET position = ? WHERE id = ?');
+    ids.forEach((row, position) => update.run(position, row.id));
+  }
+
+  /** Puts a soft-deleted item back at its old index in its section (which may have changed meanwhile). */
+  restoreItem(tripId: string, itemId: string): void {
+    this.db.transaction(() => {
+      const row = this.db
+        .prepare('SELECT * FROM items WHERE id = ? AND trip_id = ? AND deleted_at IS NOT NULL')
+        .get(itemId, tripId) as ItemRow | undefined;
+      if (!row) throw new StoreError('not_found', 'Eintrag kann nicht wiederhergestellt werden');
+      const live = (
+        this.db
+          .prepare('SELECT id FROM items WHERE section_id = ? AND deleted_at IS NULL ORDER BY position, created_at')
+          .all(row.section_id) as { id: string }[]
+      ).map((r) => r.id);
+      live.splice(Math.min(row.position, live.length), 0, row.id);
+      const place = this.db.prepare('UPDATE items SET position = ?, deleted_at = NULL WHERE id = ?');
+      live.forEach((id, position) => place.run(position, id));
+    })();
+  }
+
+  purgeDeletedItems(olderThanMs = DELETED_ITEM_RETENTION_MS): number {
+    const cutoff = new Date(Date.now() - olderThanMs).toISOString();
+    return this.db.prepare('DELETE FROM items WHERE deleted_at IS NOT NULL AND deleted_at < ?').run(cutoff).changes;
+  }
+
+  /**
+   * Applies a drag-and-drop result: each listed section gets the given items in the given order.
+   * Ids must belong to the listed sections, so a stale or forged request cannot pull items in from
+   * elsewhere; live items it does not mention (added meanwhile) are kept after the ordered ones, so
+   * nothing is ever dropped. Leg modes need no care here: they are bound to their target place
+   * (effectiveLegMode), so a new order simply makes other pairs use the day's mode.
+   */
+  reorderItems(tripId: string, input: ReorderItemsInput): void {
+    this.db.transaction(() => {
+      const sectionIds = input.sections.map((s) => s.sectionId);
+      if (new Set(sectionIds).size !== sectionIds.length) throw new StoreError('invalid', 'Abschnitt mehrfach angegeben');
+      const placeholders = sectionIds.map(() => '?').join(',');
+      const sections = this.db
+        .prepare(`SELECT id, type FROM sections WHERE trip_id = ? AND id IN (${placeholders})`)
+        .all(tripId, ...sectionIds) as { id: string; type: SectionType }[];
+      if (sections.length !== sectionIds.length) throw new StoreError('not_found', 'Abschnitt nicht gefunden');
+      const sectionType = new Map(sections.map((s) => [s.id, s.type]));
+
+      const current = this.db
+        .prepare(`SELECT id, type FROM items WHERE trip_id = ? AND deleted_at IS NULL AND section_id IN (${placeholders})`)
+        .all(tripId, ...sectionIds) as { id: string; type: ItemType }[];
+      const itemType = new Map(current.map((i) => [i.id, i.type]));
+      const requested = input.sections.flatMap((s) => s.itemIds);
+      if (new Set(requested).size !== requested.length) throw new StoreError('invalid', 'Eintrag mehrfach angegeben');
+      if (requested.some((id) => !itemType.has(id))) {
+        throw new StoreError('conflict', 'Die Reihenfolge ist veraltet, bitte neu laden');
+      }
+      const update = this.db.prepare('UPDATE items SET section_id = ?, position = ? WHERE id = ?');
+      for (const section of input.sections) {
+        const type = sectionType.get(section.sectionId)!;
+        section.itemIds.forEach((itemId, position) => {
+          if (!sectionAccepts(type, itemType.get(itemId)!)) {
+            throw new StoreError('invalid', 'Dieser Eintrag passt nicht in diesen Abschnitt');
+          }
+          update.run(section.sectionId, position, itemId);
+        });
+      }
+      // Items the client did not know yet (added while it was dragging) stay where they are, after the
+      // ordered ones, instead of failing the whole drop as stale.
+      const listed = new Set(requested);
+      for (const sectionId of sectionIds) {
+        const unlisted = (
+          this.db
+            .prepare('SELECT id FROM items WHERE section_id = ? AND deleted_at IS NULL ORDER BY position, created_at')
+            .all(sectionId) as { id: string }[]
+        ).filter((row) => !listed.has(row.id));
+        const offset = input.sections.find((s) => s.sectionId === sectionId)!.itemIds.length;
+        unlisted.forEach((row, i) => update.run(sectionId, offset + i, row.id));
+      }
+    })();
+  }
+}

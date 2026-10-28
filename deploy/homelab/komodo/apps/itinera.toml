@@ -1,0 +1,27 @@
+[[stack]]
+name="itinera"
+# Not production-ready yet: no auto-deploy. When it is, switch to tags=["auto-deploy","production","travel"] and deploy=true.
+tags=["development","travel"]
+deploy=false
+after=["vaultagent-02"]
+
+[stack.config]
+server="vm-docker-02"
+ignore_services=["init"]
+
+git_provider="github.com"
+git_account="axelcypher"
+repo="axelcypher/gitops-homelab"
+branch="main"
+
+# The GHCR package stays private (same as waybound): Komodo pulls with this account.
+registry_provider="ghcr.io"
+registry_account="axelcypher"
+
+run_directory="apps/docker/itinera"
+file_paths=["compose.yaml"]
+project_name="itinera"
+pre_deploy={command="docker exec vault-agent vault-sync render itinera \"$(git rev-parse HEAD)\"",shell_mode=true}
+
+environment=""
+additional_env_files=[{path="prod.env",track=true}]

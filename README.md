@@ -1,0 +1,98 @@
+# Itinera
+
+Persönlicher Reiseplaner im Stil von [Wanderlog](https://wanderlog.com): Reise anlegen, Orte über Google sammeln,
+Tage per Drag & Drop planen, Fahrzeiten und Routen auf der Karte sehen, Reservierungen, Anhänge und Budget an einem Ort.
+
+## Funktionen
+
+| Bereich | Was es kann |
+| --- | --- |
+| **Reisen** | Reiseziel per Google-Suche, Zeitraum (bis 90 Tage), Titelbild vom Ziel, Übersicht anstehender/vergangener Reisen |
+| **Planer** | Listen („Orte zum Besuchen", eigene Listen), Checklisten, ein Abschnitt pro Tag mit Untertitel |
+| **Orte** | Google-Autovervollständigung (am Ziel gewichtet), Details (Fotos, Öffnungszeiten, Website, Telefon, Bewertung), Notizen, Uhrzeiten |
+| **Drag & Drop** | Orte und Notizen innerhalb und zwischen Listen/Tagen verschieben (Maus und Tastatur, deutsche Screenreader-Ansagen), „Verschieben nach …"-Menü, „Nach Uhrzeit sortieren" |
+| **Rückgängig** | Gelöschte Einträge verschwinden sofort und lassen sich per Toast wiederherstellen (serverseitig 24 h aufbewahrt) |
+| **Routen** | Fahrzeit/Distanz zwischen aufeinanderfolgenden Orten (Google Routes API; Auto, zu Fuß, Rad, ÖPNV – pro Tag und pro Etappe wählbar), Link zur Google-Navigation, Tagessumme |
+| **Route optimieren** | Reihenfolge eines Tages verkürzen (Nearest Neighbour + 2-opt), Start bzw. Start und Ende bleiben fix, Notizen behalten ihren Platz |
+| **Karte** | Google Maps, nummerierte Marker in Tagesfarben, Routenlinien, Tagesfilter, Hover/Klick-Kopplung in beide Richtungen, Unterkünfte als eigene Marker, Google-POIs anklicken und direkt hinzufügen |
+| **Entdecken** | Google-Empfehlungen am Ziel (Sehenswürdigkeiten, Restaurants, Cafés, Bars, Museen, Natur), mit einem Klick in Liste oder Tag |
+| **Reservierungen** | Flug, Unterkunft, Mietwagen, Restaurant, Zug/Bus, Aktivität, Sonstiges – mit Ort, Zeiten, Buchungsnummer, Kosten, Anhängen; erscheinen im jeweiligen Tag (Abflug, Check-in/-out, „Übernachtung") |
+| **Budget** | Budget und Währung, Ausgaben nach Kategorie, Reservierungskosten fließen automatisch ein |
+| **Datumsänderung** | Überlappende Zeiträume behalten jeden Plan auf seinem Datum (vorne/hinten kürzen oder verlängern); ein komplett verschobener Zeitraum nimmt den Plan mit. Einträge wegfallender Tage landen in der ersten Liste |
+
+## Aufbau
+
+```
+apps/server     Fastify-API, SQLite (better-sqlite3), Google Places/Routes-Proxy, liefert die Web-App aus
+apps/web        React 18 + Vite + Tailwind, TanStack Query, dnd-kit, @vis.gl/react-google-maps
+packages/shared Typen, zod-Schemas (Validierung für beide Seiten), Routenoptimierung, Datums-Helfer
+deploy/homelab  Vorlagen für gitops-homelab (Komodo-Stack, Compose mit Traefik, Vault-Template)
+```
+
+- **Ein Container**, eine SQLite-Datei und ein Upload-Ordner unter `/data`.
+- **Google-Schlüssel bleibt auf dem Server**: Ortssuche, Details, Fotos und Routen laufen über `/api/places/*`.
+  Nur der (per HTTP-Referrer beschränkte) Browser-Schlüssel für die Karte geht an angemeldete Nutzer.
+- **Kosten**: Gespeicherte Orte nutzen eine schlanke Field-Mask, volle Details (Öffnungszeiten, Website, …) erst beim
+  Aufklappen. Details und Suchen werden 7 Tage, Routen 30 Tage, „keine Route" 1 Tag gecacht; Autocomplete nutzt
+  Session-Tokens; abgelaufene Foto-Namen werden über die Place-ID erneuert.
+- **Sicherheit**: scrypt-Passwörter, Session-Cookie (`HttpOnly`, `SameSite=Lax`, Token nur gehasht gespeichert),
+  CSRF-Header-Pflicht für alle schreibenden Requests, Rate-Limits für Login und alle Google-Pfade, CSP, Uploads unter
+  Zufallsnamen und riskante Typen nur als Download, jede Reise nur für ihre Besitzerin/ihren Besitzer sichtbar,
+  optionaler `SETUP_TOKEN` für die Registrierung, Google-Fehlertexte nur im Log.
+- **Betrieb**: Migrationen beim Start, stündliches Housekeeping (Sessions, Cache, gelöschte Einträge), täglicher
+  konsistenter SQLite-Snapshot in `/data/backups`, Suchbegriffe aus Query-Strings landen nicht im Log.
+
+## Google Maps Platform einrichten
+
+In der [Google Cloud Console](https://console.cloud.google.com/google/maps-apis) aktivieren:
+
+1. **Places API (New)** und **Routes API** → Server-Schlüssel (`GOOGLE_MAPS_API_KEY`), auf diese beiden APIs beschränken.
+2. **Maps JavaScript API** → Browser-Schlüssel (`GOOGLE_MAPS_BROWSER_KEY`), per HTTP-Referrer beschränken
+   (`http://localhost:8420/*` für Docker, `http://localhost:5173/*` für `npm run dev`, `https://itinera.<domain>/*`).
+3. Optional eine **Map ID** (Map Management, Typ JavaScript/Vektor) → `GOOGLE_MAPS_MAP_ID`. Ohne sie wird `DEMO_MAP_ID` genutzt.
+4. Ein **Budget mit Alarm** im Abrechnungskonto anlegen und bei Bedarf Tageskontingente für die APIs begrenzen.
+
+Ohne Schlüssel läuft die App mit `PLACES_PROVIDER=mock` auf Offline-Testdaten (Lissabon, Porto, Rom) – ohne Karte.
+
+## Lokal mit Docker
+
+```bash
+cp .env.example .env    # Schlüssel eintragen oder PLACES_PROVIDER=mock setzen
+docker compose up --build -d
+```
+
+Dann <http://localhost:8420> öffnen (Port über `ITINERA_PORT`) und das erste Konto anlegen (danach ist die
+Registrierung zu, außer `ALLOW_REGISTRATION=true`). Daten liegen im Volume `itinera_itinera-data`;
+`docker compose down -v` setzt alles zurück.
+
+## Entwicklung
+
+```bash
+npm install
+npm run dev        # API auf :8080 (tsx watch), Web auf :5173 mit Proxy auf /api
+npm run check      # Prettier-Check, ESLint, TypeScript, alle Tests
+npm run format     # Prettier auf alles anwenden
+npm run build      # web/dist und server/dist
+```
+
+Tests: `packages/shared` (Routenoptimierung, Polyline, Datumslogik), `apps/server` (API über `fastify.inject` mit
+In-Memory-SQLite und Mock-Provider: Auth, Rechte, CSRF, Tage-Sync, Reorder, Uploads, Google-Mapping mit Fake-fetch),
+`apps/web` (Formatierung, Drag-and-Drop-Logik, Budget, Ortssuche, Inline-Editing mit Testing Library).
+
+## Konfiguration
+
+Alle Variablen stehen mit Erklärung in [.env.example](.env.example). Wichtig für den Betrieb hinter Traefik:
+`TRUST_PROXY=1` (genau ein Proxy davor; setzt auch `Secure`-Cookies und HSTS).
+
+## Deployment (Komodo)
+
+Vorbereitet, aber **noch nicht aktiv** – nichts davon liegt bisher in `gitops-homelab`:
+
+- [.github/workflows/container-image.yml](.github/workflows/container-image.yml) – Format-Check, Lint, Typecheck, Tests und
+  `npm audit`, dann Image bauen, **im Container smoke-testen** (Health, SPA, Config, Nicht-Root), erst danach nach
+  `ghcr.io/axelcypher/itinera-app` pushen (Tags `sha-…`, `latest`, Semver) und – bei öffentlichem Repository – attestieren. Der Job, der den Tag im
+  GitOps-Repo hochsetzt, bleibt aus, bis `ITINERA_DEPLOY_REPOSITORY` gesetzt ist.
+- [.github/dependabot.yml](.github/dependabot.yml) – hält gepinnte Actions, das per Digest gepinnte Basis-Image und npm aktuell.
+- [deploy/homelab](deploy/homelab) – Vorlagen im Layout von `gitops-homelab` (Bind-Mount unter `DATA_ROOT` für das
+  restic-Backup, Init-Chown wie bei closeby, Vault-Template, Komodo-Stack mit `deploy=false`). Die Reihenfolge der
+  Aktivierung (Vault zuerst!) steht in [deploy/homelab/apps/docker/itinera/README.md](deploy/homelab/apps/docker/itinera/README.md).

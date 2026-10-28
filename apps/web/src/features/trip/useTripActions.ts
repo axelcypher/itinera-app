@@ -1,0 +1,63 @@
+import { useMemo } from 'react';
+import type { CreateItemInput, TripDetail, UpdateItemInput, UpdateSectionInput, UpdateTripInput } from '@itinera/shared';
+import { useToast } from '../../components/ui/Toast';
+import { api } from '../../lib/api';
+import { useOptimisticTrip, useTripMutation } from '../../lib/queries';
+import { applyContainers, changedSections, moveToSection, sortByTime, toContainers, type Containers } from './order';
+
+/** The trip edits used across the planner, each applied optimistically where that is safe. */
+export function useTripActions(tripId: string) {
+  const mutate = useTripMutation(tripId);
+  const optimistic = useOptimisticTrip(tripId);
+  const toast = useToast();
+
+  return useMemo(() => {
+    const applyOrder = (current: TripDetail, next: Containers) => {
+      const sections = changedSections(current, next);
+      if (sections.length === 0) return Promise.resolve(undefined);
+      optimistic((t) => applyContainers(t, next));
+      return mutate(() => api.reorderItems(tripId, { sections }));
+    };
+
+    return {
+      mutate,
+      updateTrip: (patch: UpdateTripInput) => mutate(() => api.updateTrip(tripId, patch)),
+      updateSection: (sectionId: string, patch: UpdateSectionInput) => mutate(() => api.updateSection(tripId, sectionId, patch)),
+      deleteSection: (sectionId: string) => mutate(() => api.deleteSection(tripId, sectionId)),
+      addItem: (sectionId: string, input: CreateItemInput) => mutate(() => api.createItem(tripId, sectionId, input)),
+      updateItem: (itemId: string, patch: UpdateItemInput) => {
+        optimistic((t) => ({
+          ...t,
+          sections: t.sections.map((s) => ({ ...s, items: s.items.map((i) => (i.id === itemId ? { ...i, ...patch } : i)) })),
+        }));
+        return mutate(() => api.updateItem(tripId, itemId, patch));
+      },
+      /** Removes at once; the server keeps the item for a day, so the toast can bring it back. */
+      deleteItem: async (itemId: string, label: string) => {
+        optimistic((t) => ({ ...t, sections: t.sections.map((s) => ({ ...s, items: s.items.filter((i) => i.id !== itemId) })) }));
+        const result = await mutate(() => api.deleteItem(tripId, itemId));
+        if (result) {
+          // Only the latest deletion can be undone: restoring an older one first would put it at an
+          // index computed after the newer deletion.
+          toast.info(
+            `„${label}" entfernt`,
+            { label: 'Rückgängig', onClick: () => void mutate(() => api.restoreItem(tripId, itemId)) },
+            'undo-delete',
+          );
+        }
+        return result;
+      },
+      applyOrder,
+      moveItem: (current: TripDetail, itemId: string, targetSectionId: string) =>
+        applyOrder(current, moveToSection(current, itemId, targetSectionId)),
+      sortDayByTime: (current: TripDetail, sectionId: string) => {
+        const containers = toContainers(current);
+        const section = current.sections.find((s) => s.id === sectionId);
+        if (!section) return Promise.resolve(undefined);
+        return applyOrder(current, { ...containers, [sectionId]: sortByTime(section.items).map((i) => i.id) });
+      },
+    };
+  }, [mutate, optimistic, toast, tripId]);
+}
+
+export type TripActions = ReturnType<typeof useTripActions>;

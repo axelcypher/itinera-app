@@ -1,0 +1,103 @@
+import type { ReactNode } from 'react';
+import { CalendarRange, LayoutList, Wallet } from 'lucide-react';
+import clsx from 'clsx';
+import type { TripDetail } from '@itinera/shared';
+import { formatDayShort } from '../../lib/format';
+import { sectionColor } from '../../lib/sections';
+import { anchorId, useTripUi } from './TripUi';
+
+function NavGroup({
+  icon,
+  label,
+  active,
+  onClick,
+  children,
+}: {
+  icon: ReactNode;
+  label: string;
+  active: boolean;
+  onClick: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="mb-4">
+      <button
+        onClick={onClick}
+        aria-current={active ? 'true' : undefined}
+        className={clsx(
+          'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-bold',
+          active ? 'bg-brand-50 text-brand-700' : 'text-ink hover:bg-gray-100',
+        )}
+      >
+        {icon}
+        {label}
+      </button>
+      {children && <div className="mt-1 space-y-0.5 pl-3">{children}</div>}
+    </div>
+  );
+}
+
+function NavLink({ children, onClick, color }: { children: ReactNode; onClick: () => void; color?: string }) {
+  return (
+    <button
+      onClick={onClick}
+      className="flex w-full items-center gap-2 truncate rounded-md px-2 py-1 text-left text-sm text-ink-muted hover:bg-gray-100 hover:text-ink"
+    >
+      {color && <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />}
+      <span className="truncate">{children}</span>
+    </button>
+  );
+}
+
+/** Wanderlog's left rail: overview anchors, one entry per day, and the budget. */
+export function TripSidebar({ trip }: { trip: TripDetail }) {
+  const ui = useTripUi();
+  const go = (id: string) => {
+    ui.setView('plan');
+    ui.scrollToAnchor(id);
+  };
+  const lists = trip.sections.filter((s) => s.type !== 'day');
+  const days = trip.sections.filter((s) => s.type === 'day');
+
+  return (
+    <nav
+      aria-label="Reise-Navigation"
+      className="scrollbar-thin flex w-56 shrink-0 flex-col overflow-y-auto border-r border-gray-100 px-3 py-5"
+    >
+      <NavGroup
+        icon={<LayoutList className="h-4 w-4" />}
+        label="Übersicht"
+        active={ui.view === 'plan' && ui.planBlock === 'overview'}
+        onClick={() => go('block-reservations')}
+      >
+        <NavLink onClick={() => go('block-reservations')}>Reservierungen</NavLink>
+        <NavLink onClick={() => go('block-notes')}>Notizen</NavLink>
+        <NavLink onClick={() => go('block-explore')}>Entdecken</NavLink>
+        {lists.map((s) => (
+          <NavLink key={s.id} onClick={() => go(anchorId('section', s.id))} color={sectionColor(trip, s)}>
+            {s.title}
+          </NavLink>
+        ))}
+      </NavGroup>
+      <NavGroup
+        icon={<CalendarRange className="h-4 w-4" />}
+        label="Reiseplan"
+        active={ui.view === 'plan' && ui.planBlock === 'itinerary'}
+        onClick={() => go('block-itinerary')}
+      >
+        {days.map((s) => (
+          <NavLink key={s.id} onClick={() => go(anchorId('section', s.id))} color={sectionColor(trip, s)}>
+            {formatDayShort(s.date!)}
+            {s.subtitle && <span className="text-ink-soft"> · {s.subtitle}</span>}
+          </NavLink>
+        ))}
+      </NavGroup>
+      <NavGroup
+        icon={<Wallet className="h-4 w-4" />}
+        label="Budget"
+        active={ui.view === 'budget'}
+        onClick={() => ui.setView('budget')}
+      />
+    </nav>
+  );
+}

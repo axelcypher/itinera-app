@@ -1,0 +1,137 @@
+# Itinera / Docker
+
+Itinera is a personal trip planner in the style of Wanderlog: lists of places, one section per
+travel day with drag and drop, travel times and routes from Google, reservations with attachments,
+and a budget. One container serves the API and the web app; data is a SQLite file plus uploaded
+files. Source: `axelcypher/itinera-app`.
+
+## Stack Components
+
+| Service | Purpose | Image or source |
+| --- | --- | --- |
+| `init` | Creates `${DATA_ROOT}/itinera/data` owned by `1000:4096` (mode `0750`), then exits | `busybox:${BUSYBOX_IMAGE_VERSION}` |
+| `itinera` | API, web app, Google Places/Routes proxy, daily SQLite snapshots | `ghcr.io/axelcypher/itinera-app:${ITINERA_IMAGE_VERSION}` |
+
+Traefik publishes the app as `itinera.${ITINERA_FRONTEND_DOMAIN}` on the `https` entrypoint.
+The app trusts exactly one proxy hop (`TRUST_PROXY=1`), which also turns on `Secure` cookies and HSTS.
+
+## Contents
+
+- [`compose.yaml`](./compose.yaml) - services, Traefik route, data bind mount
+- [`prod.env`](./prod.env) - image tags, hostname, app settings
+- [`secrets.ctmpl`](./secrets.ctmpl) - Vault-rendered Google keys and setup token
+
+## Requirements
+
+- External Docker network `proxy` and Traefik `https` entrypoint
+- Google Cloud project with **Places API (New)**, **Routes API** and **Maps JavaScript API** enabled,
+  billing account with a budget alert (Places/Routes are pay-per-request; the app caches details 7 days,
+  routes 30 days)
+- Komodo registry account `axelcypher` for `ghcr.io` (the package is private)
+
+## Secrets
+
+Vault path `kv/docker-secrets/itinera`:
+
+| Key | Required | Content |
+| --- | --- | --- |
+| `GOOGLE_MAPS_API_KEY` | yes | Server key, restricted to Places API (New) + Routes API |
+| `GOOGLE_MAPS_BROWSER_KEY` | for the map | Browser key, Maps JavaScript API only, HTTP referrer `https://itinera.<domain>/*`. Without it the map stays off (the server key is never sent to browsers in production) |
+| `GOOGLE_MAPS_MAP_ID` | no | Map ID (vector map) for advanced markers; Google's demo ID otherwise |
+| `SETUP_TOKEN` | recommended | Code asked for at registration, at least 12 characters, e.g. `openssl rand -hex 16` |
+
+vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys are rendered with
+`index`, so leaving them out does not fail the render.
+
+## Environment Variables
+
+| VARIABLE | CONTENT | DEFAULT VALUE | REQUIRED? |
+| --- | --- | --- | --- |
+| `ITINERA_IMAGE_VERSION` | App image tag (`sha-<commit>`), set by the itinera-app CI | none | required |
+| `BUSYBOX_IMAGE_VERSION` | Image of the `init` service | none | required |
+| `ITINERA_FRONTEND_DOMAIN` | Domain below which `itinera.` is published | none | required |
+| `PLACES_PROVIDER` | `google` (or `mock` for offline fixtures) | `google` with a key | optional |
+| `PLACES_LANGUAGE` | Language of Google results | `de` | optional |
+| `ALLOW_REGISTRATION` | Allow accounts after the first one | `false` | optional |
+| `SESSION_DAYS` | Session lifetime, renewed while in use | `30` | optional |
+| `MAX_UPLOAD_MB` | Largest attachment | `20` | optional |
+| `BACKUP_KEEP_DAYS` | Daily SQLite snapshots kept in `data/backups` (`0` = off) | `7` | optional |
+| `LOG_LEVEL` | `info`, `warn`, `debug`, … | `info` | optional |
+| `DATA_ROOT` | Host root for persistent data | `/data/persistent` | optional |
+
+## Deployment (activation, in this order)
+
+1. **Vault first**: create `kv/docker-secrets/itinera` with at least `GOOGLE_MAPS_API_KEY`.
+   vaultagent renders templates of every stack on `vm-docker-02`, also of stacks with `deploy=false`;
+   a template whose Vault path does not exist fails each cycle and turns `vault-agent` unhealthy.
+2. **Image**: push `axelcypher/itinera-app` to GitHub so the workflow publishes
+   `ghcr.io/axelcypher/itinera-app:sha-<commit>`; put that tag into `ITINERA_IMAGE_VERSION` in `prod.env`.
+3. **Copy** `apps/docker/itinera/` and `komodo/apps/itinera.toml` into `gitops-homelab` and commit.
+4. **Deploy** the stack once by hand in Komodo, then register right away (with the setup token).
+5. **Check**: `curl -fsS https://itinera.oxygen.axlc.de/api/health` answers `{"status":"ok"}`; the
+   container has a healthcheck on the same endpoint; Komodo ignores the exited `init` service.
+6. **Automate** when it is production-ready:
+   - in `itinera.toml`: `tags=["auto-deploy","production","travel"]`, `deploy=true`
+   - in the app repository: variable `ITINERA_DEPLOY_REPOSITORY=axelcypher/gitops-homelab` and secret
+     `ITINERA_DEPLOY_TOKEN` (fine-grained PAT, *Contents: read and write* on `gitops-homelab` only). The
+     workflow then bumps `ITINERA_IMAGE_VERSION` in `prod.env` after every build of `main`.
+
+## Persistent Data and Backups
+
+| Host path | Container path | Content |
+| --- | --- | --- |
+| `${DATA_ROOT}/itinera/data` | `/data` | `itinera.db` (+ WAL files), `uploads/`, `backups/itinera-YYYY-MM-DD.db` |
+
+The app runs as `1000:4096` like the other bind-mounted stacks; the `init` service fixes the
+ownership of the directory on every deploy, and files are created `0640` (umask `027`). Once a
+day the app writes a consistent snapshot with SQLite's online backup API and keeps
+`BACKUP_KEEP_DAYS` of them. The path is inside `DATA_ROOT` and therefore covered by `backup-02`
+(restic, running as root), snapshots and uploads included.
+
+Restore:
+
+1. Stop the stack in Komodo.
+2. Pick a snapshot from `data/backups/`, or get one (and the uploads) back from restic into a scratch
+   directory first, e.g.:
+   ```bash
+   docker exec backup restic restore latest --target /tmp/itinera-restore --include /data/itinera/data
+   docker cp backup:/tmp/itinera-restore/data/itinera/data /tmp/itinera-restore
+   ```
+3. Copy it over `itinera.db` keeping the app's ownership, and drop the old WAL files:
+   ```bash
+   cd /data/persistent/itinera/data
+   install -o 1000 -g 4096 -m 0640 backups/itinera-2026-06-15.db itinera.db
+   # or, from the restic copy:
+   # install -o 1000 -g 4096 -m 0640 /tmp/itinera-restore/backups/itinera-2026-06-15.db itinera.db
+   rm -f itinera.db-wal itinera.db-shm
+   ```
+4. When restoring from restic, bring the uploads back too, then remove the copies (they hold boarding
+   passes and ID scans):
+   ```bash
+   cp -a /tmp/itinera-restore/uploads/. uploads/
+   chown -R 1000:4096 uploads && chmod -R u=rwX,g=rX,o= uploads
+   rm -rf /tmp/itinera-restore && docker exec backup rm -rf /tmp/itinera-restore
+   ```
+5. Start the stack; migrations run on start-up.
+
+Attachments are files in `uploads/`; restore them from restic together with the database, or
+attachments added after the snapshot are lost and ones deleted after it show up without a file.
+
+## Updates
+
+The itinera-app CI runs a format check, lint, typecheck, tests and `npm audit`, builds the image, smoke-tests it as
+`1000:4096` on a bind mount and only then pushes it. Builds of `main` write the new `sha-<commit>`
+tag into `prod.env` (once the deploy variables are set). Base images and actions are pinned and
+updated through Dependabot in the app repository; `BUSYBOX_IMAGE_VERSION` through Renovate here.
+
+## Important Notes
+
+- The first account can always be created. Register right after the first deploy, or set
+  `SETUP_TOKEN` so nobody else can.
+- The browser key must allow the exact page origin as HTTP referrer, otherwise the map shows
+  "Google hat den Kartenschlüssel abgelehnt".
+- `TRUST_PROXY=1` trusts the nearest hop. Every container on the shared `proxy` network could
+  reach the app directly and forge `X-Forwarded-For` (fresh login rate-limit buckets); acceptable
+  in the homelab. To pin it, set `TRUST_PROXY` to Traefik's address or the `proxy` subnet.
+- Google photo names expire; the app refreshes them on demand and stores the new name, so a few
+  photo lookups after a long break are expected.

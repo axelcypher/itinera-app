@@ -1,0 +1,67 @@
+import type { Item, PlaceSnapshot, Section, TripDetail } from '@itinera/shared';
+
+let counter = 0;
+const uuid = () => `00000000-0000-4000-8000-${String(++counter).padStart(12, '0')}`;
+
+export const place = (name: string, lat = 38.7, lng = -9.1): PlaceSnapshot => ({
+  placeId: `mock_${name.toLowerCase().replace(/\W/g, '_')}`,
+  name,
+  address: `${name}, Lissabon`,
+  lat,
+  lng,
+  rating: 4.5,
+  ratingCount: 1200,
+  photoName: null,
+  category: 'Sehenswürdigkeit',
+  googleMapsUri: null,
+});
+
+export const item = (sectionId: string, overrides: Partial<Item> = {}): Item => ({
+  id: uuid(),
+  sectionId,
+  type: 'place',
+  position: 0,
+  text: '',
+  notes: '',
+  startTime: null,
+  endTime: null,
+  checked: false,
+  place: place('Ort'),
+  legMode: null,
+  legTo: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  ...overrides,
+});
+
+export const section = (overrides: Partial<Section> = {}): Section => ({
+  id: uuid(),
+  type: 'list',
+  title: 'Orte zum Besuchen',
+  subtitle: '',
+  date: null,
+  position: 0,
+  travelMode: 'DRIVE',
+  items: [],
+  ...overrides,
+});
+
+export function trip(overrides: Partial<TripDetail> = {}): TripDetail {
+  return {
+    id: uuid(),
+    title: 'Reise nach Lissabon',
+    destination: { name: 'Lissabon', placeId: 'mock_lisbon_city', lat: 38.72, lng: -9.14 },
+    startDate: '2026-05-01',
+    endDate: '2026-05-02',
+    notes: '',
+    coverPhotoName: null,
+    budget: null,
+    currency: 'EUR',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    sections: [],
+    reservations: [],
+    expenses: [],
+    attachments: [],
+    ...overrides,
+  };
+}

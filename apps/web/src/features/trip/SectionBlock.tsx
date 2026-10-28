@@ -1,0 +1,317 @@
+import { Fragment, useState, type ReactNode } from 'react';
+import { useDroppable } from '@dnd-kit/core';
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { ArrowDownWideNarrow, ChevronDown, Map as MapIcon, MoreHorizontal, Route, Sparkles, Trash2 } from 'lucide-react';
+import clsx from 'clsx';
+import { effectiveLegMode, TRAVEL_MODES, type Item, type Reservation, type Section, type TripDetail } from '@itinera/shared';
+import { IconButton } from '../../components/ui/Button';
+import { InlineText } from '../../components/ui/InlineText';
+import { Menu } from '../../components/ui/Menu';
+import { useToast } from '../../components/ui/Toast';
+import { api } from '../../lib/api';
+import { formatDayHeader, formatDistance, formatDuration } from '../../lib/format';
+import { useSectionRoute } from '../../lib/queries';
+import { dayIndex, sectionColor } from '../../lib/sections';
+import { AddItemBar } from './AddItemBar';
+import { dayReservations, dayTimeline, type DayReservation, type TimelineRow } from './dayReservations';
+import { NoteCard, PlaceCard, TodoRow, type HandleProps } from './ItemCards';
+import { sectionDropId } from './order';
+import { RESERVATION_INFO } from './reservationTypes';
+import { legsByItem, routeTotals, TRAVEL_MODE_INFO, TravelLeg } from './travel';
+import { anchorId, useTripUi } from './TripUi';
+import type { TripActions } from './useTripActions';
+
+interface SectionBlockProps {
+  trip: TripDetail;
+  section: Section;
+  /** Current order while dragging; differs from section.items during a drag. */
+  items: Item[];
+  dragging: boolean;
+  actions: TripActions;
+  onAddExpense: (item: Item) => void;
+  onOpenReservation: (reservation: Reservation) => void;
+}
+
+function SortableItem({ id, children }: { id: string; children: (handle: HandleProps) => ReactNode }) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={clsx(isDragging && 'opacity-30')}
+    >
+      {children({ ref: setActivatorNodeRef, ...attributes, ...listeners })}
+    </div>
+  );
+}
+
+/** A reservation in the day's timeline: departure, check-in, the night's lodging, … Opens the reservation. */
+function ReservationRow({ entry, onOpen }: { entry: DayReservation; onOpen: (r: Reservation) => void }) {
+  const Icon = RESERVATION_INFO[entry.reservation.type].icon;
+  return (
+    <button
+      onClick={() => onOpen(entry.reservation)}
+      className={clsx(
+        'ml-10 flex w-[calc(100%-2.5rem)] items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm hover:shadow-card',
+        entry.moment === 'stay' ? 'border-dashed border-gray-300 bg-white text-ink-muted' : 'border-gray-200 bg-white',
+      )}
+    >
+      <Icon className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
+      <span className="font-semibold">
+        {entry.label}
+        {entry.time && ` ${entry.time}`}
+      </span>
+      <span className="truncate text-ink-muted">{entry.detail}</span>
+    </button>
+  );
+}
+
+export function SectionBlock({ trip, section, items, dragging, actions, onAddExpense, onOpenReservation }: SectionBlockProps) {
+  const ui = useTripUi();
+  const toast = useToast();
+  const [collapsed, setCollapsed] = useState(false);
+  const { setNodeRef, isOver } = useDroppable({ id: sectionDropId(section.id) });
+  const color = sectionColor(trip, section);
+  const isDay = section.type === 'day';
+  const route = useSectionRoute(trip.id, section);
+  // Legs stay visible while dragging: legsByItem keeps only pairs that are still neighbours.
+  const legs = legsByItem(items, route.data?.segments ?? []);
+  const segments = [...legs.values()];
+  const placeCount = items.filter((i) => i.place).length;
+  const totals = routeTotals(segments);
+  const hasTimes = items.some((i) => i.startTime);
+  // Reservations of the day sit in the timeline by time (also while dragging, so nothing jumps).
+  const entries = isDay && section.date ? dayReservations(trip, section.date) : [];
+  const timeline: TimelineRow[] = dayTimeline(items, entries);
+
+  const optimize = async (fixEnd: boolean) => {
+    const result = await actions.mutate(() => api.optimizeSection(trip.id, section.id, { fixStart: true, fixEnd }));
+    if (result) toast.success('Route optimiert');
+  };
+
+  let placeNumber = 0;
+  const title = isDay && section.date ? formatDayHeader(section.date) : section.title;
+  const checked = items.filter((i) => i.checked).length;
+  const bodyId = `${anchorId('section', section.id)}-body`;
+
+  return (
+    <section
+      ref={setNodeRef}
+      id={anchorId('section', section.id)}
+      aria-label={isDay ? `Tag ${dayIndex(trip, section) + 1}, ${title}` : section.title}
+      className={clsx(
+        'scroll-mt-4 rounded-2xl border-b border-gray-100 py-5 transition-colors',
+        isOver && dragging && 'bg-brand-50/50',
+      )}
+    >
+      <header className="group/header flex items-start gap-2">
+        <IconButton
+          label={collapsed ? 'Aufklappen' : 'Zuklappen'}
+          aria-expanded={!collapsed}
+          aria-controls={collapsed ? undefined : bodyId}
+          onClick={() => setCollapsed((v) => !v)}
+          className="-ml-2 mt-0.5"
+        >
+          <ChevronDown className={clsx('h-5 w-5 transition-transform', collapsed && '-rotate-90')} />
+        </IconButton>
+        <div className="min-w-0 flex-1">
+          {isDay ? (
+            <>
+              <h3 className="flex items-center gap-2 text-xl font-extrabold">
+                <span className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} aria-hidden />
+                {title}
+              </h3>
+              <InlineText
+                value={section.subtitle}
+                placeholder="Titel hinzufügen (z. B. Altstadt & Hafen)"
+                ariaLabel={`Titel für Tag ${dayIndex(trip, section) + 1}`}
+                maxLength={200}
+                onSave={(subtitle) => actions.updateSection(section.id, { subtitle })}
+                className="mt-0.5 text-sm font-medium text-ink-muted"
+              />
+            </>
+          ) : (
+            <InlineText
+              required
+              value={section.title}
+              ariaLabel="Name der Liste"
+              maxLength={120}
+              onSave={(value) => actions.updateSection(section.id, { title: value })}
+              className="text-xl font-extrabold"
+            />
+          )}
+          {isDay && placeCount > 0 && (
+            <p className="mt-1 text-xs text-ink-muted">
+              {placeCount === 1 ? '1 Ort' : `${placeCount} Orte`}
+              {segments.length > 0 && (
+                <>
+                  {' · '}
+                  {segments.some((s) => s.estimated) && 'ca. '}
+                  {formatDuration(totals.seconds)}
+                  {/* The mode word only fits when every leg uses the same one. */}
+                  {segments.every((s) => s.mode === section.travelMode) &&
+                    ` ${TRAVEL_MODE_INFO[section.travelMode].label.toLowerCase()}`}
+                  {' · '}
+                  {formatDistance(totals.meters)}
+                </>
+              )}
+            </p>
+          )}
+          {isDay && route.isError && !route.data && (
+            <p className="mt-1 text-xs text-ink-muted" role="status">
+              Fahrzeiten gerade nicht verfügbar
+            </p>
+          )}
+          {section.type === 'checklist' && items.length > 0 && (
+            <p className="mt-1 text-xs text-ink-muted">
+              {checked} von {items.length} erledigt
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          {isDay && (
+            <Menu
+              header="Unterwegs mit"
+              items={TRAVEL_MODES.map((mode) => {
+                const Icon = TRAVEL_MODE_INFO[mode].icon;
+                return {
+                  label: TRAVEL_MODE_INFO[mode].label,
+                  checked: mode === section.travelMode,
+                  icon: <Icon className="h-4 w-4" />,
+                  onSelect: () => void actions.updateSection(section.id, { travelMode: mode }),
+                };
+              })}
+              trigger={({ toggle, triggerProps }) => {
+                const Icon = TRAVEL_MODE_INFO[section.travelMode].icon;
+                return (
+                  <IconButton
+                    label={`Verkehrsmittel: ${TRAVEL_MODE_INFO[section.travelMode].label}`}
+                    onClick={toggle}
+                    {...triggerProps}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </IconButton>
+                );
+              }}
+            />
+          )}
+          <Menu
+            items={
+              isDay
+                ? [
+                    {
+                      label: 'Route optimieren',
+                      icon: <Sparkles className="h-4 w-4" />,
+                      disabled: placeCount < 3,
+                      onSelect: () => void optimize(false),
+                    },
+                    {
+                      label: 'Optimieren, letzten Ort behalten',
+                      icon: <Route className="h-4 w-4" />,
+                      disabled: placeCount < 4,
+                      onSelect: () => void optimize(true),
+                    },
+                    {
+                      label: 'Nach Uhrzeit sortieren',
+                      icon: <ArrowDownWideNarrow className="h-4 w-4" />,
+                      disabled: !hasTimes,
+                      onSelect: () => void actions.sortDayByTime(trip, section.id),
+                    },
+                    'divider',
+                    {
+                      label: ui.mapSectionId === section.id ? 'Alle Tage auf der Karte' : 'Nur diesen Tag auf der Karte',
+                      icon: <MapIcon className="h-4 w-4" />,
+                      onSelect: () => ui.setMapSectionId(ui.mapSectionId === section.id ? null : section.id),
+                    },
+                  ]
+                : [
+                    {
+                      label: section.type === 'checklist' ? 'Checkliste löschen' : 'Liste löschen',
+                      icon: <Trash2 className="h-4 w-4" />,
+                      danger: true,
+                      onSelect: () => {
+                        if (items.length === 0 || window.confirm(`„${section.title}" mit ${items.length} Einträgen löschen?`)) {
+                          // Focus moves to the neighbouring section, not to <body>.
+                          const own = document.getElementById(anchorId('section', section.id));
+                          // With no other list left, the "Neue Liste" button is the natural next step.
+                          const next =
+                            (own?.nextElementSibling ?? own?.previousElementSibling)?.querySelector<HTMLElement>('button') ??
+                            document.getElementById('add-list');
+                          void actions.deleteSection(section.id).then(() => requestAnimationFrame(() => next?.focus()));
+                        }
+                      },
+                    },
+                  ]
+            }
+            trigger={({ toggle, triggerProps }) => (
+              <IconButton label="Abschnitt-Optionen" onClick={toggle} {...triggerProps}>
+                <MoreHorizontal className="h-4 w-4" />
+              </IconButton>
+            )}
+          />
+        </div>
+      </header>
+
+      {!collapsed && (
+        <div id={bodyId} className="mt-3">
+          <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
+            <div className={clsx('min-h-2', section.type === 'checklist' ? 'space-y-0.5' : 'space-y-2')}>
+              {timeline.map((row) => {
+                if (row.kind === 'reservation') {
+                  return <ReservationRow key={row.entry.key} entry={row.entry} onOpen={onOpenReservation} />;
+                }
+                const item = row.item;
+                const segment = legs.get(item.id);
+                const next = segment && items.find((i) => i.id === segment.toItemId);
+                const number = isDay && item.place ? ++placeNumber : null;
+                return (
+                  <Fragment key={item.id}>
+                    <SortableItem id={item.id}>
+                      {(handle) =>
+                        item.type === 'place' && item.place ? (
+                          <PlaceCard
+                            trip={trip}
+                            item={item}
+                            date={section.date}
+                            actions={actions}
+                            handle={handle}
+                            color={color}
+                            number={number}
+                            onAddExpense={onAddExpense}
+                          />
+                        ) : item.type === 'todo' ? (
+                          <TodoRow item={item} actions={actions} handle={handle} />
+                        ) : (
+                          <NoteCard trip={trip} item={item} actions={actions} handle={handle} />
+                        )
+                      }
+                    </SortableItem>
+                    {segment && item.place && next?.place && (
+                      <TravelLeg
+                        segment={segment}
+                        from={item.place}
+                        to={next.place}
+                        dayMode={section.travelMode}
+                        legMode={effectiveLegMode(item, next.id)}
+                        onChangeMode={(legMode) => void actions.updateItem(item.id, { legMode, legTo: legMode ? next.id : null })}
+                      />
+                    )}
+                  </Fragment>
+                );
+              })}
+              {items.length === 0 && section.type !== 'checklist' && (
+                <p className="rounded-xl border border-dashed border-gray-200 px-4 py-3 text-center text-sm text-ink-muted">
+                  {isDay
+                    ? 'Noch nichts geplant – Orte hierher ziehen oder unten suchen.'
+                    : 'Füge Orte hinzu, die du sehen möchtest.'}
+                </p>
+              )}
+            </div>
+          </SortableContext>
+          <AddItemBar trip={trip} section={section} actions={actions} />
+        </div>
+      )}
+    </section>
+  );
+}

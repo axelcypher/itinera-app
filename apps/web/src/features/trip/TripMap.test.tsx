@@ -1,0 +1,178 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Reservation, TripDetail } from '@itinera/shared';
+import { ToastProvider } from '../../components/ui/Toast';
+import { keys } from '../../lib/queries';
+import { item, place, section, trip as makeTrip } from '../../test/fixtures';
+import { TripMap } from './TripMap';
+import { TripUiProvider, useTripUi } from './TripUi';
+import type { TripActions } from './useTripActions';
+
+// A stand-in for Google Maps: markers become buttons, the map exposes a POI click.
+const fakeMap = {
+  fitBounds: vi.fn(),
+  setCenter: vi.fn(),
+  setZoom: vi.fn(),
+  panTo: vi.fn(),
+  getBounds: vi.fn((): { contains: (p: unknown) => boolean } | undefined => ({ contains: () => true })),
+};
+vi.mock('@vis.gl/react-google-maps', () => ({
+  APIProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  Map: ({ children, onClick }: { children: ReactNode; onClick: (e: unknown) => void }) => (
+    <div>
+      <button onClick={() => onClick({ detail: { placeId: 'mock_pasteis_belem' }, stop: vi.fn() })}>POI anklicken</button>
+      {children}
+    </div>
+  ),
+  AdvancedMarker: ({ title, onClick, children }: { title: string; onClick?: () => void; children: ReactNode }) => (
+    <button aria-label={`Marker ${title}`} onClick={onClick}>
+      {children}
+    </button>
+  ),
+  useMap: () => fakeMap,
+}));
+
+class FakeBounds {
+  extend() {}
+}
+class FakePolyline {
+  setMap() {}
+  setOptions() {}
+}
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+
+function buildTrip(): TripDetail {
+  const day = section({ type: 'day', date: '2026-05-01', title: '' });
+  day.items = [item(day.id, { place: place('Castelo', 38.71, -9.13) }), item(day.id, { place: place('Alfama', 38.712, -9.13) })];
+  const hotel: Reservation = {
+    id: 'hotel',
+    type: 'lodging',
+    title: 'Hotel Baixa',
+    confirmationCode: '',
+    startAt: null,
+    endAt: null,
+    place: place('Hotel Baixa', 38.7105, -9.1376),
+    details: {},
+    cost: null,
+    notes: '',
+    createdAt: '',
+  };
+  return makeTrip({ sections: [section({ type: 'list' }), day], reservations: [hotel] });
+}
+
+let ui!: ReturnType<typeof useTripUi>;
+function UiProbe() {
+  ui = useTripUi();
+  return null;
+}
+
+function renderMap(
+  trip: TripDetail,
+  overrides: Partial<{ addItem: TripActions['addItem']; onOpenReservation: (r: Reservation) => void }> = {},
+) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(keys.config, {
+    placesProvider: 'mock',
+    mapsApiKey: 'browser-key',
+    mapId: null,
+    registrationOpen: false,
+    setupTokenRequired: false,
+  });
+  const addItem = overrides.addItem ?? vi.fn(async () => ({ trip }));
+  const onOpenReservation = overrides.onOpenReservation ?? vi.fn();
+  const actions = { addItem } as unknown as TripActions;
+  const ui = (t: TripDetail) => (
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <TripUiProvider>
+          <UiProbe />
+          <TripMap trip={t} actions={actions} onOpenReservation={onOpenReservation} />
+        </TripUiProvider>
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+  const view = render(ui(trip));
+  return { addItem, onOpenReservation, rerender: (t: TripDetail) => view.rerender(ui(t)) };
+}
+
+describe('TripMap', () => {
+  beforeEach(() => {
+    vi.stubGlobal('google', { maps: { LatLngBounds: FakeBounds, Polyline: FakePolyline } });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/route')) return json({ sectionId: '', mode: 'DRIVE', segments: [] });
+        if (url.includes('/places/mock_pasteis_belem'))
+          return json({ ...place('Pastéis de Belém'), placeId: 'mock_pasteis_belem', photos: [], openingHours: [] });
+        return json({});
+      }),
+    );
+    Object.values(fakeMap).forEach((fn) => fn.mockClear());
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows numbered markers for the day and opens the lodging from its marker', async () => {
+    const trip = buildTrip();
+    const { onOpenReservation } = renderMap(trip);
+    expect(screen.getByRole('button', { name: 'Marker Castelo' })).toHaveTextContent('1');
+    expect(screen.getByRole('button', { name: 'Marker Alfama' })).toHaveTextContent('2');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Marker Unterkunft: Hotel Baixa' }));
+    expect(onOpenReservation).toHaveBeenCalledWith(trip.reservations[0]);
+  });
+
+  it('adds a clicked Google place to a chosen day', async () => {
+    const trip = buildTrip();
+    const { addItem } = renderMap(trip);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'POI anklicken' }));
+    expect(await screen.findByText('Pastéis de Belém')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Hinzufügen/ }));
+    await user.click(screen.getByRole('menuitem', { name: /Tag 1/ }));
+    expect(addItem).toHaveBeenCalledWith(trip.sections[1]!.id, { type: 'place', placeId: 'mock_pasteis_belem' });
+    expect(await screen.findByText(/hinzugefügt/)).toBeInTheDocument();
+  });
+
+  it('on a phone: refits when the map is shown and a marker tap keeps the map open', async () => {
+    const trip = buildTrip();
+    renderMap(trip);
+    await waitFor(() => expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1));
+    act(() => ui.setMobileMap(true));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Marker Castelo' }));
+    expect(ui.mobileMap).toBe(true);
+    expect(ui.selectedItemId).toBe(trip.sections[1]!.items[0]!.id);
+    expect(await screen.findByRole('button', { name: 'Im Plan zeigen' })).toBeInTheDocument();
+  });
+
+  it('fits the view once, keeps the user’s view on edits and refits when the day filter changes', async () => {
+    const trip = buildTrip();
+    const { rerender } = renderMap(trip);
+    await waitFor(() => expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1));
+
+    // A reorder inside the visible area keeps pan and zoom.
+    const day = trip.sections[1]!;
+    const reordered = { ...trip, sections: [trip.sections[0]!, { ...day, items: [...day.items].reverse() }] };
+    act(() => rerender(reordered));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+
+    // A new place outside the view triggers a refit.
+    fakeMap.getBounds.mockReturnValue({ contains: () => false });
+    const added = {
+      ...reordered,
+      sections: [
+        reordered.sections[0]!,
+        { ...day, items: [...day.items, item(day.id, { place: place('Porto', 41.15, -8.61) })] },
+      ],
+    };
+    act(() => rerender(added));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Tag 1' }));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(3);
+  });
+});

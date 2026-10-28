@@ -1,0 +1,212 @@
+// Data shapes exchanged between server and web client.
+
+export const TRAVEL_MODES = ['DRIVE', 'WALK', 'BICYCLE', 'TRANSIT'] as const;
+export type TravelMode = (typeof TRAVEL_MODES)[number];
+
+export const SECTION_TYPES = ['list', 'day', 'checklist'] as const;
+export type SectionType = (typeof SECTION_TYPES)[number];
+
+export const ITEM_TYPES = ['place', 'note', 'todo'] as const;
+export type ItemType = (typeof ITEM_TYPES)[number];
+
+export const RESERVATION_TYPES = ['flight', 'lodging', 'rental_car', 'restaurant', 'transport', 'activity', 'other'] as const;
+export type ReservationType = (typeof RESERVATION_TYPES)[number];
+
+export const EXPENSE_CATEGORIES = [
+  'flights',
+  'lodging',
+  'transport',
+  'food',
+  'activities',
+  'sightseeing',
+  'shopping',
+  'other',
+] as const;
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+export const PLACES_PROVIDERS = ['google', 'mock', 'disabled'] as const;
+export type PlacesProviderName = (typeof PLACES_PROVIDERS)[number];
+
+export const RECOMMENDATION_CATEGORIES = ['attractions', 'restaurants', 'cafes', 'bars', 'museums', 'nature'] as const;
+export type RecommendationCategory = (typeof RECOMMENDATION_CATEGORIES)[number];
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+}
+
+/** What an item or reservation remembers about a Google place, so lists and the map render without refetching. */
+export interface PlaceSnapshot {
+  placeId: string | null;
+  name: string;
+  address: string | null;
+  lat: number;
+  lng: number;
+  rating: number | null;
+  ratingCount: number | null;
+  photoName: string | null;
+  category: string | null;
+  googleMapsUri: string | null;
+}
+
+export interface PlaceDetails extends PlaceSnapshot {
+  website: string | null;
+  phone: string | null;
+  openingHours: string[];
+  summary: string | null;
+  photos: PlacePhoto[];
+  priceLevel: number | null;
+  types: string[];
+}
+
+export interface PlacePhoto {
+  name: string;
+  attributions: { name: string; uri: string | null }[];
+}
+
+export interface AutocompleteSuggestion {
+  placeId: string;
+  primaryText: string;
+  secondaryText: string;
+  types: string[];
+}
+
+export interface Item {
+  id: string;
+  sectionId: string;
+  type: ItemType;
+  position: number;
+  text: string;
+  notes: string;
+  startTime: string | null;
+  endTime: string | null;
+  checked: boolean;
+  place: PlaceSnapshot | null;
+  /**
+   * Travel mode chosen for the leg from this place to `legTo`. It only applies while `legTo` is the
+   * place that actually follows (see effectiveLegMode); otherwise the day's mode is used.
+   */
+  legMode: TravelMode | null;
+  legTo: string | null;
+  createdAt: string;
+}
+
+export interface Section {
+  id: string;
+  type: SectionType;
+  title: string;
+  subtitle: string;
+  /** ISO date (YYYY-MM-DD), only for day sections. */
+  date: string | null;
+  position: number;
+  travelMode: TravelMode;
+  items: Item[];
+}
+
+export interface Destination {
+  name: string;
+  placeId: string | null;
+  lat: number;
+  lng: number;
+}
+
+export interface Trip {
+  id: string;
+  title: string;
+  destination: Destination;
+  startDate: string;
+  endDate: string;
+  notes: string;
+  coverPhotoName: string | null;
+  budget: number | null;
+  currency: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TripSummary extends Trip {
+  placeCount: number;
+}
+
+export interface Reservation {
+  id: string;
+  type: ReservationType;
+  title: string;
+  confirmationCode: string;
+  /** Local date-time (YYYY-MM-DDTHH:mm) at the place of the reservation. */
+  startAt: string | null;
+  endAt: string | null;
+  place: PlaceSnapshot | null;
+  details: Record<string, string>;
+  cost: number | null;
+  notes: string;
+  createdAt: string;
+}
+
+export interface Expense {
+  id: string;
+  title: string;
+  amount: number;
+  category: ExpenseCategory;
+  date: string | null;
+  itemId: string | null;
+  notes: string;
+  createdAt: string;
+}
+
+export interface Attachment {
+  id: string;
+  reservationId: string | null;
+  filename: string;
+  mimeType: string;
+  size: number;
+  createdAt: string;
+}
+
+export interface TripDetail extends Trip {
+  sections: Section[];
+  reservations: Reservation[];
+  expenses: Expense[];
+  attachments: Attachment[];
+}
+
+/** Every change inside a trip answers with the whole updated trip; creations also name the new record. */
+export interface TripMutationResult {
+  trip: TripDetail;
+  id?: string;
+}
+
+export interface RouteSegment {
+  fromItemId: string;
+  toItemId: string;
+  mode: TravelMode;
+  durationSeconds: number;
+  distanceMeters: number;
+  /** Google encoded polyline, null when the leg is only estimated. */
+  polyline: string | null;
+  /** True when the leg comes from a straight-line estimate instead of the Routes API. */
+  estimated: boolean;
+}
+
+export interface SectionRoute {
+  sectionId: string;
+  mode: TravelMode;
+  segments: RouteSegment[];
+}
+
+export interface AppConfig {
+  placesProvider: PlacesProviderName;
+  /** Browser key for the Maps JavaScript API; null disables the map. */
+  mapsApiKey: string | null;
+  mapId: string | null;
+  registrationOpen: boolean;
+  /** Registration asks for the server's SETUP_TOKEN. */
+  setupTokenRequired: boolean;
+}
+
+export interface ApiErrorBody {
+  error: string;
+  message: string;
+  details?: unknown;
+}

@@ -1,0 +1,163 @@
+import { randomUUID } from 'node:crypto';
+import type {
+  Attachment,
+  CreateExpenseInput,
+  Expense,
+  PlaceSnapshot,
+  Reservation,
+  ReservationType,
+  UpdateExpenseInput,
+} from '@itinera/shared';
+import type { Db } from '../db/database';
+import { updateColumns } from '../db/update';
+import { StoreError } from './errors';
+import { toAttachment, toExpense, toReservation, type AttachmentRow, type ExpenseRow, type ReservationRow } from './mappers';
+
+const now = () => new Date().toISOString();
+
+export interface ReservationValues {
+  type?: ReservationType;
+  title?: string;
+  confirmationCode?: string;
+  startAt?: string | null;
+  endAt?: string | null;
+  /** undefined keeps the current place, null removes it. */
+  place?: PlaceSnapshot | null;
+  details?: Record<string, string>;
+  cost?: number | null;
+  notes?: string;
+}
+
+/** Reservations, expenses and attachments: everything of a trip that is not part of the day plan. */
+export class TripExtrasStore {
+  constructor(private readonly db: Db) {}
+
+  // --------------------------------------------------------- reservations
+
+  findReservation(tripId: string, id: string): Reservation | undefined {
+    const row = this.db.prepare('SELECT * FROM reservations WHERE id = ? AND trip_id = ?').get(id, tripId) as
+      ReservationRow | undefined;
+    return row ? toReservation(row) : undefined;
+  }
+
+  createReservation(tripId: string, values: ReservationValues & { type: ReservationType }): Reservation {
+    const id = randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO reservations (id, trip_id, type, title, confirmation_code, start_at, end_at, place_json, details_json, cost, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        tripId,
+        values.type,
+        values.title ?? '',
+        values.confirmationCode ?? '',
+        values.startAt ?? null,
+        values.endAt ?? null,
+        values.place ? JSON.stringify(values.place) : null,
+        JSON.stringify(values.details ?? {}),
+        values.cost ?? null,
+        values.notes ?? '',
+        now(),
+      );
+    return this.findReservation(tripId, id)!;
+  }
+
+  updateReservation(tripId: string, id: string, values: ReservationValues): Reservation {
+    const changed = updateColumns(this.db, 'reservations', id, {
+      type: values.type,
+      title: values.title,
+      confirmation_code: values.confirmationCode,
+      start_at: values.startAt,
+      end_at: values.endAt,
+      place_json: values.place === undefined ? undefined : values.place ? JSON.stringify(values.place) : null,
+      details_json: values.details === undefined ? undefined : JSON.stringify(values.details),
+      cost: values.cost,
+      notes: values.notes,
+    });
+    const reservation = this.findReservation(tripId, id);
+    // Deleted meanwhile (e.g. in another tab while this request waited for Google).
+    if (changed === 0 || !reservation) throw new StoreError('not_found', 'Reservierung nicht gefunden');
+    return reservation;
+  }
+
+  deleteReservation(id: string): void {
+    this.db.prepare('DELETE FROM reservations WHERE id = ?').run(id);
+  }
+
+  // ------------------------------------------------------------- expenses
+
+  findExpense(tripId: string, id: string): Expense | undefined {
+    const row = this.db.prepare('SELECT * FROM expenses WHERE id = ? AND trip_id = ?').get(id, tripId) as ExpenseRow | undefined;
+    return row ? toExpense(row) : undefined;
+  }
+
+  createExpense(tripId: string, input: CreateExpenseInput): Expense {
+    const id = randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO expenses (id, trip_id, title, amount, category, date, item_id, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        tripId,
+        input.title,
+        input.amount,
+        input.category,
+        input.date ?? null,
+        input.itemId ?? null,
+        input.notes ?? '',
+        now(),
+      );
+    return this.findExpense(tripId, id)!;
+  }
+
+  updateExpense(tripId: string, id: string, input: UpdateExpenseInput): Expense {
+    updateColumns(this.db, 'expenses', id, {
+      title: input.title,
+      amount: input.amount,
+      category: input.category,
+      date: input.date,
+      item_id: input.itemId,
+      notes: input.notes,
+    });
+    return this.findExpense(tripId, id)!;
+  }
+
+  deleteExpense(id: string): void {
+    this.db.prepare('DELETE FROM expenses WHERE id = ?').run(id);
+  }
+
+  // ---------------------------------------------------------- attachments
+
+  findAttachment(tripId: string, id: string): (Attachment & { storageKey: string }) | undefined {
+    const row = this.db.prepare('SELECT * FROM attachments WHERE id = ? AND trip_id = ?').get(id, tripId) as
+      AttachmentRow | undefined;
+    return row ? { ...toAttachment(row), storageKey: row.storage_key } : undefined;
+  }
+
+  createAttachment(
+    tripId: string,
+    input: { reservationId: string | null; filename: string; mimeType: string; size: number; storageKey: string },
+  ): Attachment {
+    const id = randomUUID();
+    this.db
+      .prepare(
+        `INSERT INTO attachments (id, trip_id, reservation_id, filename, mime_type, size, storage_key, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, tripId, input.reservationId, input.filename, input.mimeType, input.size, input.storageKey, now());
+    return this.findAttachment(tripId, id)!;
+  }
+
+  storageKeys(): Set<string> {
+    const rows = this.db.prepare('SELECT storage_key FROM attachments').all() as { storage_key: string }[];
+    return new Set(rows.map((r) => r.storage_key));
+  }
+
+  deleteAttachment(id: string): void {
+    this.db.prepare('DELETE FROM attachments WHERE id = ?').run(id);
+  }
+}

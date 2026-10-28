@@ -1,0 +1,89 @@
+---
+### ----------------------------------------------- ###
+### configuration variables ####################### ###
+### ----------------------------------------------- ###
+## secrets file, provided by vaultagent
+x-secrets-file: &secrets-file ${SECRETS_ROOT:-/etc/komodo/secrets}/itinera/secrets
+
+## default container settings
+x-defaults: &defaults
+  init: true
+  restart: unless-stopped
+  dns:
+    - 1.1.1.1
+    - 1.0.0.1
+  env_file:
+    - path: *secrets-file
+      required: true
+    - ./prod.env
+  networks:
+    - proxy
+
+## default traefik configuration
+x-traefik-defaults: &traefik-defaults
+  traefik.enable: true
+  traefik.docker.network: proxy
+x-label-defaults: &label-defaults
+  axlc.managed.by: komodo
+
+## network definition
+networks:
+  proxy:
+    name: proxy
+    external: true
+
+### ----------------------------------------------- ###
+### definition of services ######################## ###
+### ----------------------------------------------- ###
+services:
+  ## prepares the bind mount for the non-root app, then exits
+  init:
+    image: busybox:${BUSYBOX_IMAGE_VERSION:?}
+    container_name: itinera-init
+    restart: 'no'
+    command: ['sh', '-c', 'mkdir -p /persistent/data && chown 1000:4096 /persistent/data && chmod 0750 /persistent/data']
+    volumes:
+      - ${DATA_ROOT:-/data/persistent}/itinera:/persistent
+    labels:
+      <<: *label-defaults
+
+  ## ITINERA trip planner: API + web app in one container
+  itinera:
+    image: ghcr.io/axelcypher/itinera-app:${ITINERA_IMAGE_VERSION:?}
+    container_name: itinera
+    <<: *defaults
+    # same identity as the other bind-mounted stacks on this host
+    user: '1000:4096'
+    # The app needs no Linux capabilities and never escalates.
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+    environment:
+      DATA_DIR: /data
+      # Exactly one proxy (Traefik) in front: trust its X-Forwarded-*, nobody else's. Also turns on Secure cookies and HSTS.
+      TRUST_PROXY: '1'
+      # GOOGLE_MAPS_API_KEY, GOOGLE_MAPS_BROWSER_KEY, GOOGLE_MAPS_MAP_ID and SETUP_TOKEN come from the secrets file
+
+    volumes:
+      # SQLite, uploads and daily snapshots (backups/); inside DATA_ROOT for the restic backup
+      - ${DATA_ROOT:-/data/persistent}/itinera/data:/data
+
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+    labels:
+      <<: [*traefik-defaults, *label-defaults]
+
+      traefik.http.routers.itinera.rule: Host(`itinera.${ITINERA_FRONTEND_DOMAIN:?}`)
+      traefik.http.routers.itinera.entrypoints: https
+      traefik.http.routers.itinera.service: itinera
+      traefik.http.services.itinera.loadbalancer.server.port: 8080
+      homepage.group: Travel
+      homepage.weight: 9999
+      homepage.name: Itinera
+      homepage.description: trip planner
+      homepage.icon: mdi-map-marker-path
+      homepage.href: https://itinera.${ITINERA_FRONTEND_DOMAIN:?}
+
+### EOF

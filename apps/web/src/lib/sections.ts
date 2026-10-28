@@ -1,0 +1,41 @@
+import type { Section, TripDetail } from '@itinera/shared';
+import { formatDayHeader } from './format';
+
+// One colour per day, in the spirit of Wanderlog's map: distinct, readable on map tiles, white text on top.
+export const DAY_COLORS = [
+  '#f75940',
+  '#2f80ed',
+  '#27ae60',
+  '#9b51e0',
+  '#f2994a',
+  '#e0457b',
+  '#00a3a3',
+  '#5b6ee1',
+  '#b5832a',
+  '#d64545',
+];
+const LIST_COLORS = ['#475569', '#0f766e', '#7c3aed', '#be185d'];
+
+export function sectionColor(trip: TripDetail, section: Section): string {
+  if (section.type === 'day') {
+    const index = dayIndex(trip, section);
+    return DAY_COLORS[index % DAY_COLORS.length]!;
+  }
+  const lists = trip.sections.filter((s) => s.type !== 'day');
+  return LIST_COLORS[Math.max(0, lists.indexOf(section)) % LIST_COLORS.length]!;
+}
+
+export function dayIndex(trip: TripDetail, section: Section): number {
+  return trip.sections.filter((s) => s.type === 'day').findIndex((s) => s.id === section.id);
+}
+
+export function sectionLabel(trip: TripDetail, section: Section): string {
+  if (section.type !== 'day' || !section.date) return section.title || 'Liste';
+  return `Tag ${dayIndex(trip, section) + 1} · ${formatDayHeader(section.date)}`;
+}
+
+export function placeIdsInTrip(trip: TripDetail): Set<string> {
+  const ids = new Set<string>();
+  for (const section of trip.sections) for (const item of section.items) if (item.place?.placeId) ids.add(item.place.placeId);
+  return ids;
+}
