@@ -4,6 +4,7 @@ import { Loader2, MapPin, Search } from 'lucide-react';
 import clsx from 'clsx';
 import type { AutocompleteSuggestion, LatLng } from '@itinera/shared';
 import { api, errorMessage } from '../lib/api';
+import { randomId } from '../lib/browser';
 import { useDismiss } from '../lib/useDismiss';
 
 export interface PlaceSelection {
@@ -51,7 +52,7 @@ export function PlaceSearch({
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const [sessionToken, setSessionToken] = useState(() => crypto.randomUUID());
+  const [sessionToken, setSessionToken] = useState(randomId);
   const listId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const query = useDebounced(text.trim(), 250);
@@ -76,7 +77,7 @@ export function PlaceSearch({
 
   const choose = (suggestion: AutocompleteSuggestion) => {
     onSelect({ suggestion, sessionToken });
-    setSessionToken(crypto.randomUUID());
+    setSessionToken(randomId());
     setText(keepSelection ? suggestion.primaryText : '');
     setOpen(false);
   };

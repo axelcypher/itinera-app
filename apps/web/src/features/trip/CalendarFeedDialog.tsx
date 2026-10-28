@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/ui/Toast';
 import { api } from '../../lib/api';
+import { copyText } from '../../lib/browser';
 import { useTripMutation } from '../../lib/queries';
 
 /**
@@ -51,12 +52,8 @@ export function CalendarFeedDialog({ trip, open, onClose }: { trip: TripDetail; 
     }
   };
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(url!);
-      toast.success('Link kopiert');
-    } catch {
-      toast.error('Kopieren nicht möglich – bitte den Link markieren und kopieren.');
-    }
+    if (await copyText(url!)) toast.success('Link kopiert');
+    else toast.error('Kopieren nicht möglich – bitte den Link markieren und kopieren.');
   };
 
   return (
