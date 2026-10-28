@@ -180,4 +180,23 @@ export const migrations: Migration[] = [
       for (const trip of trips) set.run(timeZoneAt(trip.lat, trip.lng), trip.id);
     },
   },
+  {
+    id: 6,
+    name: 'photos from the photo library',
+    sql: `
+      -- The Immich album the trip's photos come from.
+      ALTER TABLE trips ADD COLUMN photo_album_id TEXT;
+      -- A photo (Immich asset) assigned to a place; one place per photo and trip.
+      CREATE TABLE item_photos (
+        id TEXT PRIMARY KEY,
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+        asset_id TEXT NOT NULL,
+        taken_at TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (trip_id, asset_id)
+      );
+      CREATE INDEX item_photos_item ON item_photos(item_id);
+    `,
+  },
 ];

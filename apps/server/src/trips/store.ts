@@ -23,11 +23,13 @@ import {
   toAttachment,
   toExpense,
   toItem,
+  toItemPhoto,
   toReservation,
   toSection,
   toTrip,
   type AttachmentRow,
   type ExpenseRow,
+  type ItemPhotoRow,
   type ItemRow,
   type ReservationRow,
   type SectionRow,
@@ -93,9 +95,20 @@ export class TripStore {
     const attachments = (
       this.db.prepare('SELECT * FROM attachments WHERE trip_id = ? ORDER BY created_at').all(tripId) as AttachmentRow[]
     ).map(toAttachment);
+    // Photos of a removed place stay hidden until "Rückgängig" brings the place back (or it is purged).
+    const photos = (
+      this.db
+        .prepare(
+          `SELECT p.* FROM item_photos p JOIN items i ON i.id = p.item_id
+           WHERE p.trip_id = ? AND i.deleted_at IS NULL ORDER BY p.taken_at IS NULL, p.taken_at, p.created_at`,
+        )
+        .all(tripId) as ItemPhotoRow[]
+    ).map(toItemPhoto);
     return {
       ...toTrip(row),
       calendarFeedActive: row.calendar_token_hash !== null,
+      photoAlbumId: row.photo_album_id,
+      photos,
       sections,
       reservations,
       expenses,
@@ -247,6 +260,57 @@ export class TripStore {
     const row = this.db.prepare('SELECT id FROM trips WHERE calendar_token_hash = ?').get(hashSecret(token)) as
       { id: string } | undefined;
     return row?.id;
+  }
+
+  // --------------------------------------------------------------- photos
+
+  /**
+   * Links the trip to an album and replaces the photo assignments of its places. Photos of removed
+   * places stay for "Rückgängig", unless the album changes or the photo now goes to another place.
+   */
+  replacePhotos(
+    tripId: string,
+    albumId: string | null,
+    assignments: { assetId: string; itemId: string; takenAt: string | null }[],
+  ): void {
+    this.db.transaction(() => {
+      const itemIds = [...new Set(assignments.map((a) => a.itemId))];
+      const found = itemIds.length
+        ? (
+            this.db
+              .prepare(
+                `SELECT COUNT(*) AS n FROM items WHERE trip_id = ? AND type = 'place' AND place_json IS NOT NULL
+                 AND deleted_at IS NULL AND id IN (${itemIds.map(() => '?').join(',')})`,
+              )
+              .get(tripId, ...itemIds) as { n: number }
+          ).n
+        : 0;
+      if (found !== itemIds.length) throw new StoreError('invalid', 'Fotos lassen sich nur Orten dieser Reise zuordnen');
+      const current = this.db.prepare('SELECT photo_album_id FROM trips WHERE id = ?').get(tripId) as
+        { photo_album_id: string | null } | undefined;
+      // Deleted while the album was being fetched.
+      if (!current) throw new StoreError('not_found', 'Reise nicht gefunden');
+      if (current.photo_album_id !== albumId) {
+        this.db.prepare('DELETE FROM item_photos WHERE trip_id = ?').run(tripId);
+      } else {
+        this.db
+          .prepare('DELETE FROM item_photos WHERE trip_id = ? AND item_id IN (SELECT id FROM items WHERE deleted_at IS NULL)')
+          .run(tripId);
+        const drop = this.db.prepare('DELETE FROM item_photos WHERE trip_id = ? AND asset_id = ?');
+        for (const a of assignments) drop.run(tripId, a.assetId);
+      }
+      const insert = this.db.prepare(
+        'INSERT INTO item_photos (id, trip_id, item_id, asset_id, taken_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      );
+      const createdAt = now();
+      for (const a of assignments) insert.run(randomUUID(), tripId, a.itemId, a.assetId, a.takenAt, createdAt);
+      this.db.prepare('UPDATE trips SET photo_album_id = ? WHERE id = ?').run(albumId, tripId);
+    })();
+  }
+
+  /** Takes one photo off its place; false when the trip has no such photo. */
+  removePhoto(tripId: string, photoId: string): boolean {
+    return this.db.prepare('DELETE FROM item_photos WHERE id = ? AND trip_id = ?').run(photoId, tripId).changes > 0;
   }
 
   touch(tripId: string): void {

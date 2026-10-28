@@ -19,8 +19,10 @@ import { Menu, type MenuItem } from '../../components/ui/Menu';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { Popover } from '../../components/ui/Popover';
 import { formatCount, formatMoney, formatRating } from '../../lib/format';
+import { useConfig } from '../../lib/queries';
 import { sectionLabel } from '../../lib/sections';
 import { PlaceDetailsPanel } from './PlaceDetailsPanel';
+import { PlacePhotoStrip } from './PlacePhotos';
 import { anchorId, useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
 
@@ -192,8 +194,10 @@ function TimeChip({ item, actions }: { item: Item; actions: TripActions }) {
 export function PlaceCard({ trip, item, actions, handle, color, number, date, onAddExpense }: CardProps) {
   const ui = useTripUi();
   const setHovered = useSetHoveredItem();
+  const library = useConfig().data?.photos;
   const [expanded, setExpanded] = useState(false);
   const place = item.place!;
+  const photos = library ? trip.photos.filter((p) => p.itemId === item.id) : [];
   const selected = ui.selectedItemId === item.id;
   const cost = trip.expenses.filter((e) => e.itemId === item.id).reduce((sum, e) => sum + e.amount, 0);
   const menu: (MenuItem | 'divider')[] = [
@@ -294,6 +298,9 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
               onSave={(notes) => void actions.updateItem(item.id, { notes })}
               className="mt-1.5 text-sm text-ink"
             />
+            {library && (
+              <PlacePhotoStrip trip={trip} photos={photos} placeName={place.name} webUrl={library.webUrl} actions={actions} />
+            )}
           </div>
           <PlacePhoto photoName={place.photoName} alt={place.name} width={200} className="h-20 w-20 shrink-0 rounded-lg" />
         </div>

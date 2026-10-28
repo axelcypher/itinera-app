@@ -3,6 +3,7 @@ import type {
   Expense,
   ExpenseCategory,
   Item,
+  ItemPhoto,
   ItemType,
   PlaceSnapshot,
   Reservation,
@@ -27,6 +28,7 @@ export interface TripRow {
   end_date: string;
   time_zone: string | null;
   calendar_token_hash: string | null;
+  photo_album_id: string | null;
   notes: string;
   cover_photo_name: string | null;
   budget: number | null;
@@ -98,6 +100,15 @@ export interface AttachmentRow {
   mime_type: string;
   size: number;
   storage_key: string;
+  created_at: string;
+}
+
+export interface ItemPhotoRow {
+  id: string;
+  trip_id: string;
+  item_id: string;
+  asset_id: string;
+  taken_at: string | null;
   created_at: string;
 }
 
@@ -182,4 +193,11 @@ export const toAttachment = (row: AttachmentRow): Attachment => ({
   mimeType: row.mime_type,
   size: row.size,
   createdAt: row.created_at,
+});
+
+export const toItemPhoto = (row: ItemPhotoRow): ItemPhoto => ({
+  id: row.id,
+  itemId: row.item_id,
+  assetId: row.asset_id,
+  takenAt: row.taken_at,
 });

@@ -7,6 +7,7 @@ import { buildApp, CSRF_HEADER, CSRF_VALUE } from '../src/app';
 import { loadConfig } from '../src/config';
 import { openDatabase, type Db } from '../src/db/database';
 import type { PlacesProvider } from '../src/places/provider';
+import type { PhotoLibrary } from '../src/photos/immich';
 
 export interface TestApp {
   app: FastifyInstance;
@@ -16,11 +17,15 @@ export interface TestApp {
 }
 
 /** Defaults to the offline fixtures; pass PLACES_PROVIDER or a provider to test something else. */
-export async function createTestApp(env: Record<string, string> = {}, provider?: PlacesProvider): Promise<TestApp> {
+export async function createTestApp(
+  env: Record<string, string> = {},
+  provider?: PlacesProvider,
+  photos?: PhotoLibrary,
+): Promise<TestApp> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'itinera-test-'));
   const config = loadConfig({ NODE_ENV: 'test', DATA_DIR: dataDir, PLACES_PROVIDER: 'mock', ...env });
   const db = openDatabase(':memory:');
-  const app = await buildApp(config, { db, provider });
+  const app = await buildApp(config, { db, provider, photos });
   return {
     app,
     db,

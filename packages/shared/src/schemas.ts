@@ -242,6 +242,25 @@ export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 export const updateExpenseSchema = z.object(expenseFields).partial();
 export type UpdateExpenseInput = z.infer<typeof updateExpenseSchema>;
 
+/** One trip links at most this many photos; far more than a trip's album usually holds. */
+export const MAX_TRIP_PHOTOS = 5000;
+
+export const savePhotosSchema = z
+  .object({
+    /** Null unlinks the album (and so needs an empty list). */
+    albumId: idSchema.nullable(),
+    assignments: z.array(z.object({ assetId: idSchema, itemId: idSchema })).max(MAX_TRIP_PHOTOS),
+  })
+  .superRefine((value, ctx) => {
+    if (value.albumId === null && value.assignments.length > 0) {
+      ctx.addIssue({ code: 'custom', path: ['albumId'], message: 'Zuordnungen brauchen ein Album' });
+    }
+    if (new Set(value.assignments.map((a) => a.assetId)).size !== value.assignments.length) {
+      ctx.addIssue({ code: 'custom', path: ['assignments'], message: 'Jedes Foto gehört zu höchstens einem Ort' });
+    }
+  });
+export type SavePhotosInput = z.infer<typeof savePhotosSchema>;
+
 export const autocompleteQuerySchema = z.object({
   q: z.string().trim().min(1).max(200),
   session: z.string().uuid().optional(),

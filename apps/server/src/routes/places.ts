@@ -4,6 +4,7 @@ import { autocompleteQuerySchema, photoNameSchema, placeIdSchema, sessionTokenSc
 import { GOOGLE_RATE_LIMIT, PHOTO_RATE_LIMIT, requireUser, type AppContext } from '../context';
 import { notFound, parse } from '../http/errors';
 import { registrationOpen } from './auth';
+import { mayUsePhotos } from './photos';
 
 const photoQuerySchema = z.object({
   // Checked so only Google photo resources are ever requested upstream.
@@ -22,6 +23,7 @@ export async function placesRoutes(app: FastifyInstance, ctx: AppContext): Promi
       mapId: ctx.config.googleMapId,
       registrationOpen: registrationOpen(ctx),
       setupTokenRequired: ctx.config.setupToken !== null,
+      photos: request.user && ctx.config.photos && mayUsePhotos(ctx, request.user) ? { webUrl: ctx.config.photos.webUrl } : null,
     };
   });
 

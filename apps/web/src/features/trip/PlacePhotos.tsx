@@ -1,0 +1,196 @@
+import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, ExternalLink, ImageOff, Trash2 } from 'lucide-react';
+import clsx from 'clsx';
+import type { ItemPhoto, TripDetail } from '@itinera/shared';
+import { Button, IconButton } from '../../components/ui/Button';
+import { Modal } from '../../components/ui/Modal';
+import { api, libraryPhotoUrl } from '../../lib/api';
+import { formatDateTime } from '../../lib/format';
+import type { TripActions } from './useTripActions';
+
+/** Thumbnails shown on a card; the rest open in the viewer. */
+const STRIP_SIZE = 5;
+
+function LibraryImage({
+  assetId,
+  size,
+  alt,
+  className,
+}: {
+  assetId: string;
+  size: 'thumbnail' | 'preview';
+  alt: string;
+  className?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [assetId]);
+  if (failed) {
+    return (
+      <span className={clsx('flex items-center justify-center bg-gray-100 text-gray-400', className)}>
+        <ImageOff className="h-1/3 max-h-8 w-1/3 max-w-8" aria-hidden />
+        <span className="sr-only">{alt} (nicht verfügbar)</span>
+      </span>
+    );
+  }
+  return (
+    <img
+      src={libraryPhotoUrl(assetId, size)}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className={clsx('bg-gray-100 object-cover', className)}
+    />
+  );
+}
+
+function PhotoViewer({
+  trip,
+  photos,
+  placeName,
+  start,
+  webUrl,
+  actions,
+  onClose,
+}: {
+  trip: TripDetail;
+  photos: ItemPhoto[];
+  placeName: string;
+  start: number;
+  webUrl: string;
+  actions: TripActions;
+  onClose: () => void;
+}) {
+  const [index, setIndex] = useState(start);
+  const [busy, setBusy] = useState(false);
+  const current = photos[Math.min(index, photos.length - 1)];
+  const count = photos.length;
+  const step = (by: number) => setIndex((i) => (i + by + count) % count);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || count < 2) return;
+      if (event.key === 'ArrowLeft') step(-1);
+      if (event.key === 'ArrowRight') step(1);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+
+  if (!current) return null;
+  const position = photos.indexOf(current);
+  const label = `Foto ${position + 1} von ${count}`;
+
+  const remove = async () => {
+    setBusy(true);
+    const result = await actions.mutate(() => api.deletePhoto(trip.id, current.id));
+    setBusy(false);
+    if (result && count === 1) onClose();
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="xl"
+      title={`${placeName} · ${position + 1}/${count}`}
+      footer={
+        <>
+          <Button variant="ghost" className="mr-auto text-red-600" loading={busy} onClick={() => void remove()}>
+            <Trash2 className="h-4 w-4" aria-hidden /> Vom Ort entfernen
+          </Button>
+          {/* Focus starts here, never on "Vom Ort entfernen": Enter right after opening must not remove the photo. */}
+          <a
+            href={`${webUrl}/photos/${current.assetId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-autofocus
+            className="inline-flex h-10 items-center gap-2 rounded-full px-4 text-sm font-semibold text-ink-muted hover:bg-gray-100 hover:text-ink"
+          >
+            <ExternalLink className="h-4 w-4" aria-hidden /> In Immich öffnen
+          </a>
+        </>
+      }
+    >
+      <figure className="space-y-2">
+        <div className="relative flex items-center justify-center">
+          <LibraryImage
+            key={current.id}
+            assetId={current.assetId}
+            size="preview"
+            alt={`${placeName}, ${label}`}
+            className="max-h-[65vh] min-h-48 w-full rounded-lg object-contain"
+          />
+          {count > 1 && (
+            <>
+              <IconButton label="Vorheriges Foto" onClick={() => step(-1)} className="absolute left-2 bg-white/90 shadow-card">
+                <ChevronLeft className="h-5 w-5" />
+              </IconButton>
+              <IconButton label="Nächstes Foto" onClick={() => step(1)} className="absolute right-2 bg-white/90 shadow-card">
+                <ChevronRight className="h-5 w-5" />
+              </IconButton>
+            </>
+          )}
+        </div>
+        <figcaption className="text-center text-sm text-ink-muted">
+          {current.takenAt ? formatDateTime(current.takenAt) : 'Aufnahmezeit unbekannt'}
+        </figcaption>
+      </figure>
+    </Modal>
+  );
+}
+
+/** The photos assigned to a place, as a strip of thumbnails that opens a viewer. */
+export function PlacePhotoStrip({
+  trip,
+  photos,
+  placeName,
+  webUrl,
+  actions,
+}: {
+  trip: TripDetail;
+  photos: ItemPhoto[];
+  placeName: string;
+  webUrl: string;
+  actions: TripActions;
+}) {
+  const [open, setOpen] = useState<number | null>(null);
+  if (photos.length === 0) return null;
+  const shown = photos.slice(0, STRIP_SIZE);
+  const more = photos.length - shown.length;
+  return (
+    <>
+      <ul className="mt-2 flex gap-1.5" aria-label={`Fotos von ${placeName}`}>
+        {shown.map((photo, i) => {
+          const rest = i === shown.length - 1 && more > 0;
+          return (
+            <li key={photo.id}>
+              <button
+                onClick={() => setOpen(i)}
+                aria-label={rest ? `Alle ${photos.length} Fotos ansehen` : `Foto ${i + 1} von ${photos.length} ansehen`}
+                className="relative block h-14 w-14 overflow-hidden rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+              >
+                <LibraryImage assetId={photo.assetId} size="thumbnail" alt="" className="h-full w-full" />
+                {rest && (
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-sm font-bold text-white">
+                    +{more}
+                  </span>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {open !== null && (
+        <PhotoViewer
+          trip={trip}
+          photos={photos}
+          placeName={placeName}
+          start={open}
+          webUrl={webUrl}
+          actions={actions}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </>
+  );
+}

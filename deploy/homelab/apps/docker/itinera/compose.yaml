@@ -6,12 +6,10 @@
 x-secrets-file: &secrets-file ${SECRETS_ROOT:-/etc/komodo/secrets}/itinera/secrets
 
 ## default container settings
+## no fixed dns here: the app has to resolve IMMICH_URL like the docker host does
 x-defaults: &defaults
   init: true
   restart: unless-stopped
-  dns:
-    - 1.1.1.1
-    - 1.0.0.1
   env_file:
     - path: *secrets-file
       required: true
@@ -62,7 +60,7 @@ services:
       DATA_DIR: /data
       # Exactly one proxy (Traefik) in front: trust its X-Forwarded-*, nobody else's. Also turns on Secure cookies and HSTS.
       TRUST_PROXY: '1'
-      # GOOGLE_MAPS_API_KEY, GOOGLE_MAPS_BROWSER_KEY, GOOGLE_MAPS_MAP_ID and SETUP_TOKEN come from the secrets file
+      # GOOGLE_MAPS_API_KEY, GOOGLE_MAPS_BROWSER_KEY, GOOGLE_MAPS_MAP_ID, SETUP_TOKEN and IMMICH_API_KEY come from the secrets file
 
     volumes:
       # SQLite, uploads and daily snapshots (backups/); inside DATA_ROOT for the restic backup

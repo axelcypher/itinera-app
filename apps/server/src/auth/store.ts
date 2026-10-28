@@ -20,6 +20,12 @@ export class AuthStore {
     private readonly sessionDays: number,
   ) {}
 
+  /** The account created first: the owner of the server and its photo library. */
+  firstUserId(): string | undefined {
+    const row = this.db.prepare('SELECT id FROM users ORDER BY created_at, rowid LIMIT 1').get() as { id: string } | undefined;
+    return row?.id;
+  }
+
   countUsers(): number {
     return (this.db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
   }

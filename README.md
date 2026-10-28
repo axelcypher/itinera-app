@@ -17,6 +17,7 @@ Tage per Drag & Drop planen, Fahrzeiten und Routen auf der Karte sehen, Reservie
 | **Karte** | Google Maps, nummerierte Marker in Tagesfarben, Routenlinien, Tagesfilter, Hover/Klick-Kopplung in beide Richtungen, Unterkünfte als eigene Marker, Google-POIs anklicken und direkt hinzufügen |
 | **Entdecken** | Google-Empfehlungen am Ziel (Sehenswürdigkeiten, Restaurants, Cafés, Bars, Museen, Natur), mit einem Klick in Liste oder Tag |
 | **Reservierungen** | Flug, Unterkunft, Mietwagen, Restaurant, Zug/Bus, Aktivität, Sonstiges – mit Ort, Zeiten, Buchungsnummer, Kosten, Anhängen; erscheinen im jeweiligen Tag (Abflug, Check-in/-out, „Übernachtung") |
+| **Fotos (Immich)** | Fotos eines Immich-Albums den Orten zuordnen: Vorschläge nach Aufnahmeort (GPS) und -zeit, Sammelauswahl zum Umsortieren, Fotoleiste auf jeder Ortskarte, Vollbild mit „In Immich öffnen“ |
 | **Budget** | Budget und Währung, Ausgaben nach Kategorie, Reservierungskosten fließen automatisch ein |
 | **Datumsänderung** | Überlappende Zeiträume behalten jeden Plan auf seinem Datum (vorne/hinten kürzen oder verlängern); ein komplett verschobener Zeitraum nimmt den Plan mit. Einträge wegfallender Tage landen in der ersten Liste |
 
@@ -83,6 +84,20 @@ In-Memory-SQLite und Mock-Provider: Auth, Rechte, CSRF, Tage-Sync, Reorder, Uplo
 
 Alle Variablen stehen mit Erklärung in [.env.example](.env.example). Wichtig für den Betrieb hinter Traefik:
 `TRUST_PROXY=1` (genau ein Proxy davor; setzt auch `Secure`-Cookies und HSTS).
+
+### Fotos aus Immich
+
+1. In Immich unter **Konto → API-Schlüssel** einen Schlüssel mit `album.read`, `asset.read` und `asset.view` anlegen.
+2. `IMMICH_URL` (wie der Server Immich erreicht) und `IMMICH_API_KEY` setzen, optional `IMMICH_PUBLIC_URL`.
+3. In der Reise oben **Fotos** wählen, das Album aussuchen (Alben aus dem Reisezeitraum stehen oben) und die
+   Vorschläge prüfen: Ein Foto mit GPS geht an den nächstgelegenen Ort seines Aufnahmetags (bis 1,5 km), sonst an
+   einen Ort irgendwo im Plan, an dem es direkt aufgenommen wurde (bis 250 m); ohne GPS an den Ort, in dessen
+   geplanter Uhrzeit es entstand.
+
+Die Bilder laufen über den Server (der Schlüssel erreicht den Browser nie); gespeichert werden nur die Zuordnungen.
+Die Bibliothek gehört dem Schlüsselinhaber, deshalb sieht sie nur das erste Konto – oder die Konten in `IMMICH_USERS`.
+Dort nur bereits angelegte Konten eintragen: E-Mail-Adressen werden nicht bestätigt, bei offener Registrierung könnte
+sonst jemand eine eingetragene Adresse zuerst registrieren.
 
 ## Deployment (Komodo)
 

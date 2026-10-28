@@ -8,10 +8,13 @@ import type {
   CreateReservationInput,
   CreateSectionInput,
   CreateTripInput,
+  PhotoAlbum,
+  PhotoAsset,
   PlaceDetails,
   PlaceSnapshot,
   RecommendationCategory,
   ReorderItemsInput,
+  SavePhotosInput,
   SectionRoute,
   TravelMode,
   TripDetail,
@@ -106,6 +109,9 @@ const query = (params: Record<string, string | number | undefined>) => {
 };
 
 export const photoUrl = (photoName: string, width = 400) => `/api/places/photo?${query({ name: photoName, w: width })}`;
+/** A photo of the Immich library through the server, which holds the API key. */
+export const libraryPhotoUrl = (assetId: string, size: 'thumbnail' | 'preview' = 'thumbnail') =>
+  `/api/photos/assets/${assetId}/thumbnail?${query({ size })}`;
 export const attachmentUrl = (tripId: string, attachmentId: string) => `/api/trips/${tripId}/attachments/${attachmentId}`;
 
 export type ExportFormat = 'ics' | 'kml' | 'json';
@@ -186,4 +192,11 @@ export const api = {
   },
   deleteAttachment: (tripId: string, id: string) =>
     request<TripMutationResult>(`/trips/${tripId}/attachments/${id}`, { method: 'DELETE' }),
+
+  photoAlbums: () => request<PhotoAlbum[]>('/photos/albums'),
+  albumPhotos: (albumId: string) => request<PhotoAsset[]>(`/photos/albums/${albumId}`),
+  savePhotos: (tripId: string, input: SavePhotosInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/photos`, { method: 'PUT', body: input }),
+  deletePhoto: (tripId: string, photoId: string) =>
+    request<TripMutationResult>(`/trips/${tripId}/photos/${photoId}`, { method: 'DELETE' }),
 };

@@ -49,7 +49,14 @@ function renderTrip(
 ) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/config')
-      return json({ placesProvider: 'mock', mapsApiKey: null, mapId: null, registrationOpen: false, setupTokenRequired: false });
+      return json({
+        placesProvider: 'mock',
+        mapsApiKey: null,
+        mapId: null,
+        registrationOpen: false,
+        setupTokenRequired: false,
+        photos: null,
+      });
     if (url.includes('/recommendations')) return json([]);
     if (url.includes('/route')) return route ? route() : json({ sectionId: '', mode: 'DRIVE', segments: [] });
     return handler(url, init);

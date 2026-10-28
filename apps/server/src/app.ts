@@ -12,6 +12,7 @@ import type { AppContext } from './context';
 import { snapshotDatabase } from './db/backup';
 import { migrate, openDatabase, type Db } from './db/database';
 import { HttpError, registerErrorHandler } from './http/errors';
+import { ImmichLibrary, type PhotoLibrary } from './photos/immich';
 import { GooglePlacesProvider } from './places/google';
 import { DisabledPlacesProvider, MockPlacesProvider } from './places/mock';
 import type { PlacesProvider } from './places/provider';
@@ -19,6 +20,7 @@ import { PlacesService } from './places/service';
 import { authRoutes, SESSION_COOKIE, setSessionCookie } from './routes/auth';
 import { exportRoutes } from './routes/export';
 import { extrasRoutes } from './routes/extras';
+import { photoRoutes } from './routes/photos';
 import { placesRoutes } from './routes/places';
 import { tripRoutes } from './routes/trips';
 import { TripExtrasStore } from './trips/extras-store';
@@ -33,6 +35,8 @@ export const CSRF_VALUE = 'itinera';
 export interface BuildOptions {
   db?: Db;
   provider?: PlacesProvider;
+  /** Replaces the Immich library of the configuration (tests). */
+  photos?: PhotoLibrary;
 }
 
 export function createProvider(config: Config): PlacesProvider {
@@ -98,6 +102,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     trips: new TripStore(db),
     extras: new TripExtrasStore(db),
     places: new PlacesService(db, options.provider ?? createProvider(config), config.placesLanguage, app.log),
+    photos: options.photos ?? (config.photos ? new ImmichLibrary(config.photos.url, config.photos.apiKey) : null),
     uploads: new UploadStorage(config.uploadsDir),
   };
   const housekeeping = async () => {
@@ -192,6 +197,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     await tripRoutes(api, ctx);
     await extrasRoutes(api, ctx);
     await exportRoutes(api, ctx);
+    await photoRoutes(api, ctx);
   });
 
   const webDist = config.webDist;

@@ -223,9 +223,46 @@ export interface Attachment {
   createdAt: string;
 }
 
+/** A photo from the photo library (Immich), assigned to a place of the plan. */
+export interface ItemPhoto {
+  id: string;
+  itemId: string;
+  /** Immich asset id. */
+  assetId: string;
+  /** Local time the photo was taken (YYYY-MM-DDTHH:mm), when known. */
+  takenAt: string | null;
+}
+
+/** An album in the photo library. */
+export interface PhotoAlbum {
+  id: string;
+  name: string;
+  assetCount: number;
+  /** First and last day of the album's photos (YYYY-MM-DD); null for an empty album. */
+  startDate: string | null;
+  endDate: string | null;
+  coverAssetId: string | null;
+  /** Shared with or by other Immich users. */
+  shared: boolean;
+}
+
+/** A photo of an album, with what assigning it to a place needs. */
+export interface PhotoAsset {
+  id: string;
+  fileName: string;
+  /** Local time the photo was taken (YYYY-MM-DDTHH:mm), as the camera recorded it. */
+  takenAt: string | null;
+  lat: number | null;
+  lng: number | null;
+}
+
 export interface TripDetail extends Trip {
   /** A calendar subscription link exists (the link itself is only shown once, when created). */
   calendarFeedActive: boolean;
+  /** The Immich album the trip's photos come from. */
+  photoAlbumId: string | null;
+  /** Photos assigned to places, oldest first. Photos of removed places are left out. */
+  photos: ItemPhoto[];
   sections: Section[];
   reservations: Reservation[];
   expenses: Expense[];
@@ -271,6 +308,8 @@ export interface AppConfig {
   registrationOpen: boolean;
   /** Registration asks for the server's SETUP_TOKEN. */
   setupTokenRequired: boolean;
+  /** Photo library (Immich) for the signed-in user; null when it is not set up or not theirs. */
+  photos: { webUrl: string } | null;
 }
 
 export interface ApiErrorBody {

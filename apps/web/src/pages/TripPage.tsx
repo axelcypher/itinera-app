@@ -1,5 +1,5 @@
 import { useState, type UIEvent } from 'react';
-import { ArrowLeft, List, Map as MapIcon, Wallet } from 'lucide-react';
+import { ArrowLeft, Images, List, Map as MapIcon, Wallet } from 'lucide-react';
 import clsx from 'clsx';
 import { Link, useParams } from 'react-router-dom';
 import type { Expense, Item, Reservation, ReservationType, TripDetail } from '@itinera/shared';
@@ -7,12 +7,13 @@ import { FullPageSpinner } from '../components/FullPageSpinner';
 import { Logo } from '../components/Logo';
 import { UserMenu } from '../components/UserMenu';
 import { ApiError } from '../lib/api';
-import { useTrip } from '../lib/queries';
+import { useConfig, useTrip } from '../lib/queries';
 import { BudgetView } from '../features/trip/BudgetView';
 import { ExpenseDialog } from '../features/trip/ExpenseDialog';
 import { ExploreSection } from '../features/trip/ExploreSection';
 import { ExportMenu } from '../features/trip/ExportMenu';
 import { NotesSection } from '../features/trip/NotesSection';
+import { PhotosDialog } from '../features/trip/PhotosDialog';
 import { PlanBoard } from '../features/trip/PlanBoard';
 import { ReservationDialog } from '../features/trip/ReservationDialog';
 import { ReservationsSection } from '../features/trip/ReservationsSection';
@@ -45,7 +46,9 @@ type ExpenseEdit = { expense: Expense | null; item: Item | null };
 function TripLayout({ trip }: { trip: TripDetail }) {
   const ui = useTripUi();
   const actions = useTripActions(trip.id);
+  const library = useConfig().data?.photos;
   const [datesOpen, setDatesOpen] = useState(false);
+  const [photosOpen, setPhotosOpen] = useState(false);
   const [reservationEdit, setReservationEdit] = useState<ReservationEdit | null>(null);
   const [expenseEdit, setExpenseEdit] = useState<ExpenseEdit | null>(null);
 
@@ -88,6 +91,18 @@ function TripLayout({ trip }: { trip: TripDetail }) {
           >
             <Wallet className="h-4 w-4" /> Budget
           </button>
+          {library && (
+            <button
+              onClick={() => setPhotosOpen(true)}
+              aria-label="Fotos aus Immich zuordnen"
+              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-ink-muted hover:bg-gray-100"
+            >
+              <Images className="h-4 w-4" aria-hidden />
+              <span className="hidden sm:inline" aria-hidden>
+                Fotos
+              </span>
+            </button>
+          )}
           <ExportMenu trip={trip} />
           <UserMenu />
         </div>
@@ -148,6 +163,7 @@ function TripLayout({ trip }: { trip: TripDetail }) {
       </button>
 
       {datesOpen && <DatesDialog trip={trip} actions={actions} open onClose={() => setDatesOpen(false)} />}
+      {photosOpen && <PhotosDialog trip={trip} actions={actions} onClose={() => setPhotosOpen(false)} />}
       {reservationEdit && (
         <ReservationDialog
           trip={trip}

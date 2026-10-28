@@ -4,6 +4,7 @@ import type { AuthStore } from './auth/store';
 import type { Config } from './config';
 import type { Db } from './db/database';
 import { HttpError } from './http/errors';
+import type { PhotoLibrary } from './photos/immich';
 import type { PlacesService } from './places/service';
 import type { TripExtrasStore } from './trips/extras-store';
 import type { TripStore } from './trips/store';
@@ -16,6 +17,8 @@ export interface AppContext {
   trips: TripStore;
   extras: TripExtrasStore;
   places: PlacesService;
+  /** Null when no photo library is set up. */
+  photos: PhotoLibrary | null;
   uploads: UploadStorage;
 }
 

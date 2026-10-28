@@ -38,6 +38,7 @@ Vault path `kv/docker-secrets/itinera`:
 | `GOOGLE_MAPS_API_KEY` | yes | Server key, restricted to Places API (New) + Routes API |
 | `GOOGLE_MAPS_BROWSER_KEY` | for the map | Browser key, Maps JavaScript API only, HTTP referrer `https://itinera.<domain>/*`. Without it the map stays off (the server key is never sent to browsers in production) |
 | `GOOGLE_MAPS_MAP_ID` | no | Map ID (vector map) for advanced markers; Google's demo ID otherwise |
+| `IMMICH_API_KEY` | for photos | Immich API key with `album.read`, `asset.read`, `asset.view`; needs `IMMICH_URL` in `prod.env` |
 | `SETUP_TOKEN` | recommended | Code asked for at registration, at least 12 characters, e.g. `openssl rand -hex 16` |
 
 vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys are rendered with
@@ -57,6 +58,9 @@ vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys 
 | `MAX_UPLOAD_MB` | Largest attachment | `20` | optional |
 | `BACKUP_KEEP_DAYS` | Daily SQLite snapshots kept in `data/backups` (`0` = off) | `7` | optional |
 | `LOG_LEVEL` | `info`, `warn`, `debug`, … | `info` | optional |
+| `IMMICH_URL` | Immich base URL as the container reaches it; set together with `IMMICH_API_KEY` | none | optional |
+| `IMMICH_PUBLIC_URL` | Immich URL for the browser's "In Immich öffnen", if different | `IMMICH_URL` | optional |
+| `IMMICH_USERS` | E-mails of existing accounts that may use the library (not verified: never list one nobody has registered yet) | first account | optional |
 | `DATA_ROOT` | Host root for persistent data | `/data/persistent` | optional |
 
 ## Deployment (activation, in this order)
@@ -133,5 +137,7 @@ updated through Dependabot in the app repository; `BUSYBOX_IMAGE_VERSION` throug
 - `TRUST_PROXY=1` trusts the nearest hop. Every container on the shared `proxy` network could
   reach the app directly and forge `X-Forwarded-For` (fresh login rate-limit buckets); acceptable
   in the homelab. To pin it, set `TRUST_PROXY` to Traefik's address or the `proxy` subnet.
+- The stack uses the host's DNS (no fixed resolvers), so `IMMICH_URL` resolves like on the host,
+  e.g. to the LAN address of `immich.pendzialek.net`.
 - Google photo names expire; the app refreshes them on demand and stores the new name, so a few
   photo lookups after a long break are expected.

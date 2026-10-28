@@ -18,6 +18,8 @@ export const keys = {
   place: (placeId: string) => ['place', placeId] as const,
   route: (tripId: string, signature: string) => ['route', tripId, signature] as const,
   recommendations: (tripId: string, category: RecommendationCategory) => ['recommendations', tripId, category] as const,
+  photoAlbums: ['photo-albums'] as const,
+  albumPhotos: (albumId: string) => ['album-photos', albumId] as const,
 };
 
 export const useConfig = () => useQuery({ queryKey: keys.config, queryFn: api.config, staleTime: Infinity });

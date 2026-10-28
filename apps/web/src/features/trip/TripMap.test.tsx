@@ -82,6 +82,7 @@ function renderMap(
     mapId: null,
     registrationOpen: false,
     setupTokenRequired: false,
+    photos: null,
   });
   const addItem = overrides.addItem ?? vi.fn(async () => ({ trip }));
   const onOpenReservation = overrides.onOpenReservation ?? vi.fn();

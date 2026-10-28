@@ -70,7 +70,24 @@ const envSchema = z.object({
   MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(200).default(20),
   /** Daily consistent database snapshots kept in DATA_DIR/backups; 0 turns them off. */
   BACKUP_KEEP_DAYS: z.coerce.number().int().min(0).max(365).default(7),
+  /** Immich base URL as the server reaches it, e.g. https://immich.example.net. */
+  IMMICH_URL: z.url({ protocol: /^https?$/ }).optional(),
+  /** Immich API key with album.read, asset.read and asset.view. Never sent to the browser. */
+  IMMICH_API_KEY: z.string().optional(),
+  /** Where the browser opens Immich ("In Immich öffnen"), when it differs from IMMICH_URL. */
+  IMMICH_PUBLIC_URL: z.url({ protocol: /^https?$/ }).optional(),
+  /** Comma-separated e-mail addresses of the accounts that may use the Immich library; default: the first account. */
+  IMMICH_USERS: z.string().optional(),
 });
+
+/** The Immich library of whoever runs the server; it is theirs, so only the listed accounts see it. */
+export interface PhotosConfig {
+  url: string;
+  apiKey: string;
+  webUrl: string;
+  /** Lower-case e-mail addresses; null means the first account. */
+  users: string[] | null;
+}
 
 export interface Config {
   env: 'development' | 'production' | 'test';
@@ -96,6 +113,8 @@ export interface Config {
   maxUploadBytes: number;
   backupDir: string;
   backupKeepDays: number;
+  /** Null when Immich is not set up. */
+  photos: PhotosConfig | null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -113,6 +132,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (placesProvider === 'google' && !googleApiKey) {
     throw new Error('PLACES_PROVIDER=google requires GOOGLE_MAPS_API_KEY');
   }
+  if (!!e.IMMICH_URL !== !!e.IMMICH_API_KEY) throw new Error('IMMICH_URL and IMMICH_API_KEY must be set together');
+  const immichUsers = e.IMMICH_USERS?.split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
   const dataDir = path.resolve(e.DATA_DIR);
   const shareServerKey = e.GOOGLE_MAPS_SHARE_SERVER_KEY ?? e.NODE_ENV !== 'production';
   return {
@@ -138,5 +161,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxUploadBytes: e.MAX_UPLOAD_MB * 1024 * 1024,
     backupDir: path.join(dataDir, 'backups'),
     backupKeepDays: e.BACKUP_KEEP_DAYS,
+    photos:
+      e.IMMICH_URL && e.IMMICH_API_KEY
+        ? {
+            url: e.IMMICH_URL,
+            apiKey: e.IMMICH_API_KEY,
+            webUrl: (e.IMMICH_PUBLIC_URL ?? e.IMMICH_URL).replace(/\/+$/, ''),
+            users: immichUsers?.length ? immichUsers : null,
+          }
+        : null,
   };
 }

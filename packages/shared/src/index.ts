@@ -4,3 +4,4 @@ export * from './geo';
 export * from './dates';
 export * from './rules';
 export * from './zones';
+export * from './photos';
