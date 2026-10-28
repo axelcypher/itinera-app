@@ -2,6 +2,7 @@ import type {
   ApiErrorBody,
   AppConfig,
   AutocompleteSuggestion,
+  CalendarFeedResult,
   CreateExpenseInput,
   CreateItemInput,
   CreateReservationInput,
@@ -61,12 +62,35 @@ async function request<T>(path: string, { method = 'GET', body, signal }: Reques
   });
   if (response.status === 204) return undefined as T;
   const data = (await response.json().catch(() => null)) as unknown;
-  if (!response.ok) {
-    const error = (data ?? {}) as Partial<ApiErrorBody>;
-    if (response.status === 401 && !path.startsWith('/auth/')) onUnauthorized?.();
-    throw new ApiError(response.status, error.error ?? 'error', error.message ?? `Fehler ${response.status}`);
-  }
+  if (!response.ok) throw failure(response, path, data);
   return data as T;
+}
+
+function failure(response: Response, path: string, data: unknown): ApiError {
+  const error = (data ?? {}) as Partial<ApiErrorBody>;
+  if (response.status === 401 && !path.startsWith('/auth/')) onUnauthorized?.();
+  return new ApiError(response.status, error.error ?? 'error', error.message ?? `Fehler ${response.status}`);
+}
+
+/** The file name a download response suggests (RFC 6266, the UTF-8 form preferred). */
+export function attachmentName(header: string | null): string | null {
+  if (!header) return null;
+  const extended = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (extended) {
+    try {
+      return decodeURIComponent(extended[1]!.trim());
+    } catch {
+      // Malformed: fall back to the plain form.
+    }
+  }
+  return /filename="([^"]*)"/i.exec(header)?.[1] ?? null;
+}
+
+/** Fetches a file, so a failure can be reported instead of ending up as a broken download. */
+async function file(path: string): Promise<{ blob: Blob; name: string | null }> {
+  const response = await fetch(`/api${path}`, { credentials: 'same-origin', headers: { 'X-Requested-With': 'itinera' } });
+  if (!response.ok) throw failure(response, path, await response.json().catch(() => null));
+  return { blob: await response.blob(), name: attachmentName(response.headers.get('Content-Disposition')) };
 }
 
 export function errorMessage(error: unknown): string {
@@ -83,6 +107,8 @@ const query = (params: Record<string, string | number | undefined>) => {
 
 export const photoUrl = (photoName: string, width = 400) => `/api/places/photo?${query({ name: photoName, w: width })}`;
 export const attachmentUrl = (tripId: string, attachmentId: string) => `/api/trips/${tripId}/attachments/${attachmentId}`;
+
+export type ExportFormat = 'ics' | 'kml' | 'json';
 
 export const api = {
   config: () => request<AppConfig>('/config'),
@@ -107,6 +133,9 @@ export const api = {
   updateTrip: (id: string, patch: UpdateTripInput) =>
     request<TripMutationResult>(`/trips/${id}`, { method: 'PATCH', body: patch }),
   deleteTrip: (id: string) => request<void>(`/trips/${id}`, { method: 'DELETE' }),
+  exportFile: (id: string, format: ExportFormat) => file(`/trips/${id}/export/${format}`),
+  createCalendarFeed: (id: string) => request<CalendarFeedResult>(`/trips/${id}/calendar-feed`, { method: 'POST' }),
+  deleteCalendarFeed: (id: string) => request<TripMutationResult>(`/trips/${id}/calendar-feed`, { method: 'DELETE' }),
   recommendations: (id: string, category: RecommendationCategory) =>
     request<PlaceSnapshot[]>(`/trips/${id}/recommendations?${query({ category })}`),
 

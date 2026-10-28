@@ -17,6 +17,7 @@ import { DisabledPlacesProvider, MockPlacesProvider } from './places/mock';
 import type { PlacesProvider } from './places/provider';
 import { PlacesService } from './places/service';
 import { authRoutes, SESSION_COOKIE, setSessionCookie } from './routes/auth';
+import { exportRoutes } from './routes/export';
 import { extrasRoutes } from './routes/extras';
 import { placesRoutes } from './routes/places';
 import { tripRoutes } from './routes/trips';
@@ -48,6 +49,21 @@ export function createProvider(config: Config): PlacesProvider {
 // Google Maps JS needs these origins (see Google's CSP guide for the Maps JavaScript API).
 const GOOGLE = ['https://*.googleapis.com', 'https://*.gstatic.com', 'https://*.google.com', 'https://*.ggpht.com'];
 
+/**
+ * A request URL as it may appear in the log: without the query (it carries place searches) and
+ * without the secret of a calendar subscription, which is in the path.
+ */
+export function logUrl(url: string): string {
+  const path = url.split('?')[0]!;
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    // Malformed escapes: judge the raw path.
+  }
+  return /\/api\/calendar\//i.test(decoded) ? '/api/calendar/[redacted]' : path;
+}
+
 export async function buildApp(config: Config, options: BuildOptions = {}): Promise<FastifyInstance> {
   const app = Fastify({
     logger:
@@ -56,11 +72,10 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
         : {
             level: config.logLevel,
             redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
-            // Query strings carry place searches; the path is enough to follow a request.
             serializers: {
               req: (req: { method: string; url: string; ip?: string }) => ({
                 method: req.method,
-                url: req.url.split('?')[0],
+                url: logUrl(req.url),
                 remoteAddress: req.ip,
               }),
             },
@@ -176,6 +191,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     await placesRoutes(api, ctx);
     await tripRoutes(api, ctx);
     await extrasRoutes(api, ctx);
+    await exportRoutes(api, ctx);
   });
 
   const webDist = config.webDist;

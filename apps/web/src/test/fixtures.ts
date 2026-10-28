@@ -52,6 +52,8 @@ export function trip(overrides: Partial<TripDetail> = {}): TripDetail {
     destination: { name: 'Lissabon', placeId: 'mock_lisbon_city', lat: 38.72, lng: -9.14 },
     startDate: '2026-05-01',
     endDate: '2026-05-02',
+    timeZone: 'Europe/Lisbon',
+    calendarFeedActive: false,
     notes: '',
     coverPhotoName: null,
     budget: null,

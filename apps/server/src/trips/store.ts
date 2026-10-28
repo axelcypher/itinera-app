@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   eachDate,
   sectionAccepts,
@@ -42,6 +42,7 @@ const SECTION_ORDER = `ORDER BY CASE type WHEN 'day' THEN 1 ELSE 0 END, date, po
 export const DELETED_ITEM_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 const now = () => new Date().toISOString();
+const hashSecret = (secret: string) => createHash('sha256').update(secret).digest('hex');
 
 export class TripStore {
   constructor(private readonly db: Db) {}
@@ -92,7 +93,14 @@ export class TripStore {
     const attachments = (
       this.db.prepare('SELECT * FROM attachments WHERE trip_id = ? ORDER BY created_at').all(tripId) as AttachmentRow[]
     ).map(toAttachment);
-    return { ...toTrip(row), sections, reservations, expenses, attachments };
+    return {
+      ...toTrip(row),
+      calendarFeedActive: row.calendar_token_hash !== null,
+      sections,
+      reservations,
+      expenses,
+      attachments,
+    };
   }
 
   createTrip(input: {
@@ -102,6 +110,7 @@ export class TripStore {
     startDate: string;
     endDate: string;
     coverPhotoName: string | null;
+    timeZone: string | null;
   }): string {
     const id = randomUUID();
     const timestamp = now();
@@ -109,8 +118,8 @@ export class TripStore {
       this.db
         .prepare(
           `INSERT INTO trips (id, owner_id, title, destination_name, destination_place_id, destination_lat, destination_lng,
-             start_date, end_date, cover_photo_name, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             start_date, end_date, time_zone, cover_photo_name, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -122,6 +131,7 @@ export class TripStore {
           input.destination.lng,
           input.startDate,
           input.endDate,
+          input.timeZone,
           input.coverPhotoName,
           timestamp,
           timestamp,
@@ -143,6 +153,7 @@ export class TripStore {
         budget: patch.budget,
         currency: patch.currency,
         cover_photo_name: patch.coverPhotoName,
+        time_zone: patch.timeZone,
         updated_at: now(),
       });
     })();
@@ -216,6 +227,26 @@ export class TripStore {
     ).map((r) => r.storage_key);
     this.db.prepare('DELETE FROM trips WHERE id = ?').run(tripId);
     return keys;
+  }
+
+  /**
+   * Creates (or replaces) the trip's calendar subscription secret. Only its hash is stored, like
+   * session tokens: the link is shown once, and a new one invalidates the old.
+   */
+  createCalendarToken(tripId: string): string {
+    const token = randomBytes(32).toString('base64url');
+    this.db.prepare('UPDATE trips SET calendar_token_hash = ? WHERE id = ?').run(hashSecret(token), tripId);
+    return token;
+  }
+
+  revokeCalendarToken(tripId: string): void {
+    this.db.prepare('UPDATE trips SET calendar_token_hash = NULL WHERE id = ?').run(tripId);
+  }
+
+  findTripIdByCalendarToken(token: string): string | undefined {
+    const row = this.db.prepare('SELECT id FROM trips WHERE calendar_token_hash = ?').get(hashSecret(token)) as
+      { id: string } | undefined;
+    return row?.id;
   }
 
   touch(tripId: string): void {

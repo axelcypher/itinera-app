@@ -1,9 +1,14 @@
 // Schema migrations, applied in order and recorded in schema_migrations. Never edit a released entry; append a new one.
 
+import { timeZoneAt } from '../trips/timezone';
+import type { Db } from './database';
+
 export interface Migration {
   id: number;
   name: string;
   sql: string;
+  /** Data changes SQL cannot express, run after `sql` in the same transaction. */
+  run?: (db: Db) => void;
 }
 
 export const migrations: Migration[] = [
@@ -152,5 +157,27 @@ export const migrations: Migration[] = [
       -- Modes from before this had no target; there are no real ones yet (development only).
       UPDATE items SET leg_mode = NULL;
     `,
+  },
+  {
+    id: 5,
+    name: 'trip time zone, calendar subscription',
+    sql: `
+      -- IANA zone of the destination (NULL: times are meant as written); existing trips: see run().
+      ALTER TABLE trips ADD COLUMN time_zone TEXT;
+      -- sha256 of the secret in the calendar subscription URL (calendar apps send no cookies).
+      ALTER TABLE trips ADD COLUMN calendar_token_hash TEXT;
+      CREATE UNIQUE INDEX trips_calendar_token ON trips(calendar_token_hash) WHERE calendar_token_hash IS NOT NULL;
+    `,
+    // Once, for the trips that existed before: later a NULL zone is the user's choice and stays.
+    // It uses the app's zone lookup, so its result depends on the tz data of the release it ran in.
+    run: (db) => {
+      const trips = db.prepare('SELECT id, destination_lat AS lat, destination_lng AS lng FROM trips').all() as {
+        id: string;
+        lat: number;
+        lng: number;
+      }[];
+      const set = db.prepare('UPDATE trips SET time_zone = ? WHERE id = ?');
+      for (const trip of trips) set.run(timeZoneAt(trip.lat, trip.lng), trip.id);
+    },
   },
 ];

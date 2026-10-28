@@ -11,6 +11,7 @@ import { useTrip } from '../lib/queries';
 import { BudgetView } from '../features/trip/BudgetView';
 import { ExpenseDialog } from '../features/trip/ExpenseDialog';
 import { ExploreSection } from '../features/trip/ExploreSection';
+import { ExportMenu } from '../features/trip/ExportMenu';
 import { NotesSection } from '../features/trip/NotesSection';
 import { PlanBoard } from '../features/trip/PlanBoard';
 import { ReservationDialog } from '../features/trip/ReservationDialog';
@@ -87,6 +88,7 @@ function TripLayout({ trip }: { trip: TripDetail }) {
           >
             <Wallet className="h-4 w-4" /> Budget
           </button>
+          <ExportMenu trip={trip} />
           <UserMenu />
         </div>
       </header>

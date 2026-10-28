@@ -95,7 +95,7 @@ export function useTripMutation(tripId: string) {
   const queryClient = useQueryClient();
   const toast = useToast();
   return useCallback(
-    async (call: () => Promise<TripMutationResult>): Promise<TripMutationResult | undefined> => {
+    async <T extends TripMutationResult>(call: () => Promise<T>): Promise<T | undefined> => {
       const sequencer = sequencerFor(queryClient, tripId);
       sequencer.pending++;
       // A refetch already on its way would land on top of this change with older data.

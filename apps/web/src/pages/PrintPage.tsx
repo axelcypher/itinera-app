@@ -1,0 +1,251 @@
+import { useEffect } from 'react';
+import { ArrowLeft, Printer } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
+import { reservationDetailLines, type Item, type Section, type TripDetail } from '@itinera/shared';
+import { FullPageSpinner } from '../components/FullPageSpinner';
+import { Button } from '../components/ui/Button';
+import { ApiError } from '../lib/api';
+import { formatDateRange, formatDateTime, formatDayHeader, formatDistance, formatDuration, formatMoney } from '../lib/format';
+import { useSectionRoute, useTrip } from '../lib/queries';
+import { budgetLines, CATEGORY_INFO, sum, totalsByCategory } from '../features/trip/budget';
+import { dayReservations, dayTimeline, type DayReservation } from '../features/trip/dayReservations';
+import { RESERVATION_INFO } from '../features/trip/reservationTypes';
+import { legsByItem, routeTotals, TRAVEL_MODE_INFO } from '../features/trip/travel';
+import { NotFoundPage } from './NotFoundPage';
+
+/**
+ * The trip as a document to print or save as PDF (the browser's print dialog does both): overview,
+ * reservations, every day as a timeline with times, notes and travel legs, lists, checklists and the
+ * budget. Plain markup with print styles; no map (tiles do not print reliably).
+ */
+export function PrintPage() {
+  const { tripId = '' } = useParams();
+  const trip = useTrip(tripId);
+  if (trip.isPending) return <FullPageSpinner />;
+  if (trip.isError && !trip.data) {
+    const missing = trip.error instanceof ApiError && trip.error.status === 404;
+    return <NotFoundPage message={missing ? 'Diese Reise gibt es nicht (mehr).' : 'Die Reise konnte nicht geladen werden.'} />;
+  }
+  return <PrintDocument trip={trip.data} />;
+}
+
+/** A reservation's own zone after its time ("07:10 (Europe/Berlin)"); none means the trip's. */
+const zoneNote = (zone: string | undefined) => (zone ? ` (${zone})` : '');
+
+const timeLabel = (item: Item) => (item.startTime ? (item.endTime ? `${item.startTime}–${item.endTime}` : item.startTime) : '');
+
+function ReservationLine({ entry }: { entry: DayReservation }) {
+  return (
+    <li className="print-avoid-break flex gap-3 py-1 text-sm">
+      <span className="w-24 shrink-0 font-semibold">
+        {entry.label}
+        {entry.time && ` ${entry.time}`}
+      </span>
+      <span>{entry.detail}</span>
+    </li>
+  );
+}
+
+function DayBlock({ trip, section, number }: { trip: TripDetail; section: Section; number: number }) {
+  const route = useSectionRoute(trip.id, section);
+  const legs = legsByItem(section.items, route.data?.segments ?? []);
+  const totals = routeTotals([...legs.values()]);
+  const rows = dayTimeline(section.items, section.date ? dayReservations(trip, section.date) : []);
+  let placeNumber = 0;
+  return (
+    <section className="border-t border-gray-300 pt-4">
+      <h2 className="print-keep-with-next text-xl font-extrabold">
+        Tag {number} · {section.date && formatDayHeader(section.date)}
+      </h2>
+      {section.subtitle && <p className="text-sm font-semibold text-ink-muted">{section.subtitle}</p>}
+      {legs.size > 0 && (
+        <p className="mt-0.5 text-xs text-ink-muted">
+          Unterwegs {formatDuration(totals.seconds)} · {formatDistance(totals.meters)}
+        </p>
+      )}
+      {rows.length === 0 ? (
+        <p className="mt-2 text-sm text-ink-muted">Nichts geplant.</p>
+      ) : (
+        <ol className="mt-2 space-y-1">
+          {rows.map((row) => {
+            if (row.kind === 'reservation') return <ReservationLine key={row.entry.key} entry={row.entry} />;
+            const item = row.item;
+            const leg = legs.get(item.id);
+            if (!item.place) {
+              return (
+                <li key={item.id} className="print-avoid-break border-l-2 border-amber-300 py-1 pl-3 text-sm whitespace-pre-line">
+                  {item.text}
+                </li>
+              );
+            }
+            placeNumber++;
+            return (
+              <li key={item.id} className="print-avoid-break py-1">
+                <div className="flex gap-3">
+                  <span className="w-24 shrink-0 text-sm font-semibold">{timeLabel(item)}</span>
+                  <div className="min-w-0">
+                    <p className="font-bold">
+                      {placeNumber}. {item.place.name}
+                    </p>
+                    <p className="text-xs text-ink-muted">
+                      {[item.place.category, item.place.address].filter(Boolean).join(' · ')}
+                    </p>
+                    {item.notes && <p className="mt-0.5 text-sm whitespace-pre-line">{item.notes}</p>}
+                  </div>
+                </div>
+                {leg && (
+                  <p className="mt-1 pl-[6.75rem] text-xs text-ink-muted">
+                    ↓ {TRAVEL_MODE_INFO[leg.mode].label}, {leg.estimated && 'ca. '}
+                    {formatDuration(leg.durationSeconds)} · {formatDistance(leg.distanceMeters)}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function PrintDocument({ trip }: { trip: TripDetail }) {
+  // The browser suggests the title as the PDF's file name.
+  useEffect(() => {
+    const previous = document.title;
+    document.title = `${trip.title} – Reiseplan`;
+    return () => {
+      document.title = previous;
+    };
+  }, [trip.title]);
+  const days = trip.sections.filter((s) => s.type === 'day');
+  const lists = trip.sections.filter((s) => s.type === 'list' && s.items.length > 0);
+  const checklists = trip.sections.filter((s) => s.type === 'checklist' && s.items.length > 0);
+  const lines = budgetLines(trip);
+  const spent = sum(lines);
+
+  return (
+    <div className="min-h-full bg-canvas print:bg-white">
+      <div className="no-print sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 py-3">
+        <Link
+          to={`/trips/${trip.id}`}
+          className="inline-flex items-center gap-1 text-sm font-semibold text-ink-muted hover:text-ink"
+        >
+          <ArrowLeft className="h-4 w-4" /> Zurück zum Plan
+        </Link>
+        <Button size="sm" onClick={() => window.print()}>
+          <Printer className="h-4 w-4" /> Drucken / als PDF speichern
+        </Button>
+      </div>
+
+      <main>
+        <article className="mx-auto my-6 max-w-3xl space-y-6 bg-white p-8 shadow-card print:my-0 print:max-w-none print:p-0 print:shadow-none">
+          <header>
+            <h1 className="text-3xl font-extrabold">{trip.title}</h1>
+            <p className="mt-1 text-ink-muted">
+              {trip.destination.name} · {formatDateRange(trip.startDate, trip.endDate)}
+            </p>
+          </header>
+
+          {trip.reservations.length > 0 && (
+            <section>
+              <h2 className="print-keep-with-next text-xl font-extrabold">Reservierungen</h2>
+              <ul className="mt-2 divide-y divide-gray-200">
+                {trip.reservations.map((r) => (
+                  <li key={r.id} className="print-avoid-break py-2 text-sm">
+                    <p className="font-bold">
+                      {RESERVATION_INFO[r.type].label}: {r.title || r.place?.name || '–'}
+                      {r.details.flightNumber && ` · ${r.details.flightNumber}`}
+                    </p>
+                    <p className="text-ink-muted">
+                      {[
+                        [r.details.from, r.details.to].filter(Boolean).join(' → '),
+                        r.startAt &&
+                          `${RESERVATION_INFO[r.type].startLabel}: ${formatDateTime(r.startAt)}${zoneNote(r.details.startZone)}`,
+                        r.endAt &&
+                          `${RESERVATION_INFO[r.type].endLabel}: ${formatDateTime(r.endAt)}${zoneNote(r.details.endZone)}`,
+                        r.confirmationCode && `Buchung ${r.confirmationCode}`,
+                        ...reservationDetailLines(r),
+                        r.place?.address,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                    {r.notes && <p className="mt-0.5 whitespace-pre-line">{r.notes}</p>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {trip.notes && (
+            <section className="print-avoid-break">
+              <h2 className="text-xl font-extrabold">Notizen</h2>
+              <p className="mt-2 text-sm whitespace-pre-line">{trip.notes}</p>
+            </section>
+          )}
+
+          <div className="space-y-5">
+            {days.map((section, i) => (
+              <DayBlock key={section.id} trip={trip} section={section} number={i + 1} />
+            ))}
+          </div>
+
+          {lists.map((section) => (
+            <section key={section.id} className="border-t border-gray-300 pt-4">
+              <h2 className="print-keep-with-next text-xl font-extrabold">{section.title}</h2>
+              <ul className="mt-2 space-y-1 text-sm">
+                {section.items.map((item) => (
+                  <li key={item.id}>
+                    {item.place ? (
+                      <>
+                        <span className="font-semibold">{item.place.name}</span>
+                        {item.place.address && <span className="text-ink-muted"> · {item.place.address}</span>}
+                        {item.notes && <span className="block whitespace-pre-line">{item.notes}</span>}
+                      </>
+                    ) : (
+                      <span className="whitespace-pre-line">{item.text}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+
+          {checklists.map((section) => (
+            <section key={section.id} className="border-t border-gray-300 pt-4">
+              <h2 className="print-keep-with-next text-xl font-extrabold">{section.title}</h2>
+              <ul className="mt-2 space-y-0.5 text-sm">
+                {section.items.map((item) => (
+                  <li key={item.id}>
+                    <span aria-hidden>{item.checked ? '☑' : '☐'}</span> {item.text}
+                    <span className="sr-only">{item.checked ? ' (erledigt)' : ' (offen)'}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+
+          {(lines.length > 0 || trip.budget !== null) && (
+            <section className="print-avoid-break border-t border-gray-300 pt-4">
+              <h2 className="text-xl font-extrabold">Budget</h2>
+              <p className="mt-1 text-sm">
+                Ausgegeben {formatMoney(spent, trip.currency)}
+                {trip.budget !== null && ` von ${formatMoney(trip.budget, trip.currency)}`}
+              </p>
+              <table className="mt-2 w-full text-sm">
+                <tbody>
+                  {totalsByCategory(lines).map((c) => (
+                    <tr key={c.category}>
+                      <td className="py-0.5">{CATEGORY_INFO[c.category].label}</td>
+                      <td className="py-0.5 text-right font-semibold">{formatMoney(c.amount, trip.currency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
+        </article>
+      </main>
+    </div>
+  );
+}

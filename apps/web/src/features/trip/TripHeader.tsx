@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CalendarDays, MapPin } from 'lucide-react';
 import { MAX_TRIP_DAYS, tripLength, type TripDetail } from '@itinera/shared';
 import { Button } from '../../components/ui/Button';
+import { isValidTimeZone, TimeZoneInput } from '../../components/TimeZoneInput';
 import { InlineText } from '../../components/ui/InlineText';
 import { Modal } from '../../components/ui/Modal';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
@@ -52,15 +53,16 @@ export function DatesDialog({
 }) {
   const [start, setStart] = useState(trip.startDate);
   const [end, setEnd] = useState(trip.endDate);
+  const [zone, setZone] = useState(trip.timeZone ?? '');
   const [busy, setBusy] = useState(false);
-  const valid = !!start && !!end && start <= end && tripLength(start, end) <= MAX_TRIP_DAYS;
+  const valid = !!start && !!end && start <= end && tripLength(start, end) <= MAX_TRIP_DAYS && isValidTimeZone(zone);
   const newLength = valid ? tripLength(start, end) : 0;
   const currentDays = trip.sections.filter((s) => s.type === 'day');
   const displaced = currentDays.slice(newLength).reduce((n, d) => n + d.items.length, 0);
 
   const save = async () => {
     setBusy(true);
-    const ok = await actions.updateTrip({ startDate: start, endDate: end });
+    const ok = await actions.updateTrip({ startDate: start, endDate: end, timeZone: zone.trim() || null });
     setBusy(false);
     if (ok) onClose();
   };
@@ -110,6 +112,15 @@ export function DatesDialog({
           </>
         )}
       </p>
+      <div className="mt-4">
+        <TimeZoneInput
+          label="Zeitzone vor Ort"
+          value={zone}
+          onChange={setZone}
+          placeholder="Europe/Lisbon"
+          hint="Für den Kalender-Export: Orte haben ihre eigene Zeitzone, diese gilt für Notizen und Buchungen ohne Ort. Leer = Uhrzeiten wie geschrieben."
+        />
+      </div>
     </Modal>
   );
 }

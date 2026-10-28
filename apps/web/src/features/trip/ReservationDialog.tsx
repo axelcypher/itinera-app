@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { MapPin, X } from 'lucide-react';
-import type { Reservation, ReservationType, TripDetail } from '@itinera/shared';
+import { endsBeforeStart, reservationZones, type Reservation, type ReservationType, type TripDetail } from '@itinera/shared';
 import { PlaceSearch, type PlaceSelection } from '../../components/PlaceSearch';
+import { isValidTimeZone, TimeZoneInput } from '../../components/TimeZoneInput';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { api } from '../../lib/api';
@@ -38,11 +39,17 @@ export function ReservationDialog({ trip, actions, reservation, type, onClose }:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Across zones the local arrival can be earlier than the departure (a flight west): compare instants.
+  const zones = reservationZones(details, trip.timeZone);
+  const sameZone = zones.start === zones.end;
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const costValue = toNumber(cost);
     if (costValue !== null && (Number.isNaN(costValue) || costValue < 0)) return setError('Kosten bitte als Zahl angeben');
-    if (startAt && endAt && endAt < startAt) return setError(`${info.endLabel} liegt vor ${info.startLabel}`);
+    const zoneField = info.details.find((field) => field.timeZone && !isValidTimeZone(details[field.key] ?? ''));
+    if (zoneField) return setError(`${zoneField.label}: unbekannte Zeitzone`);
+    if (endsBeforeStart(startAt || null, endAt || null, zones)) return setError(`${info.endLabel} liegt vor ${info.startLabel}`);
     setBusy(true);
     setError(null);
     const body = {
@@ -164,22 +171,33 @@ export function ReservationDialog({ trip, actions, reservation, type, onClose }:
               type="datetime-local"
               className="input mt-1 normal-case"
               value={endAt}
-              min={startAt || undefined}
+              min={(sameZone && startAt) || undefined}
               onChange={(e) => setEndAt(e.target.value)}
             />
           </label>
-          {info.details.map((field) => (
-            <label key={field.key} className="label">
-              {field.label}
-              <input
-                className="input mt-1 normal-case"
+          {info.details.map((field) =>
+            field.timeZone ? (
+              <TimeZoneInput
+                key={field.key}
+                label={field.label}
                 value={details[field.key] ?? ''}
-                placeholder={field.placeholder}
-                maxLength={300}
-                onChange={(e) => setDetails((d) => ({ ...d, [field.key]: e.target.value }))}
+                placeholder={trip.timeZone ?? 'Europe/Berlin'}
+                hint="Leer = Zeitzone des Orts bzw. der Reise"
+                onChange={(value) => setDetails((d) => ({ ...d, [field.key]: value }))}
               />
-            </label>
-          ))}
+            ) : (
+              <label key={field.key} className="label">
+                {field.label}
+                <input
+                  className="input mt-1 normal-case"
+                  value={details[field.key] ?? ''}
+                  placeholder={field.placeholder}
+                  maxLength={300}
+                  onChange={(e) => setDetails((d) => ({ ...d, [field.key]: e.target.value }))}
+                />
+              </label>
+            ),
+          )}
           <label className="label">
             Kosten ({trip.currency})
             <input

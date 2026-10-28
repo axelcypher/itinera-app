@@ -1,11 +1,11 @@
 import { BedDouble, Car, Paperclip, Plane, Ticket, TrainFront, Utensils, type LucideIcon } from 'lucide-react';
-import type { ExpenseCategory, ReservationType } from '@itinera/shared';
-
-export interface DetailField {
-  key: string;
-  label: string;
-  placeholder?: string;
-}
+import {
+  RESERVATION_DETAIL_FIELDS,
+  RESERVATION_TYPE_LABELS,
+  type ExpenseCategory,
+  type ReservationDetailField,
+  type ReservationType,
+} from '@itinera/shared';
 
 export interface ReservationTypeInfo {
   label: string;
@@ -16,98 +16,87 @@ export interface ReservationTypeInfo {
   /** Whether a Google place can be attached (hotel, restaurant, pick-up station, …). */
   hasPlace: boolean;
   placeLabel: string;
-  details: DetailField[];
+  /** The extra fields, shared with the print view and the exports so their labels match. */
+  details: ReservationDetailField[];
   expenseCategory: ExpenseCategory;
 }
 
 export const RESERVATION_INFO: Record<ReservationType, ReservationTypeInfo> = {
   flight: {
-    label: 'Flug',
+    label: RESERVATION_TYPE_LABELS.flight,
     icon: Plane,
     titleLabel: 'Fluggesellschaft',
     startLabel: 'Abflug',
     endLabel: 'Ankunft',
     hasPlace: false,
     placeLabel: '',
-    details: [
-      { key: 'flightNumber', label: 'Flugnummer', placeholder: 'TP 571' },
-      { key: 'from', label: 'Von', placeholder: 'FRA' },
-      { key: 'to', label: 'Nach', placeholder: 'LIS' },
-      { key: 'seat', label: 'Sitzplatz' },
-    ],
+    details: RESERVATION_DETAIL_FIELDS.flight,
     expenseCategory: 'flights',
   },
   lodging: {
-    label: 'Unterkunft',
+    label: RESERVATION_TYPE_LABELS.lodging,
     icon: BedDouble,
     titleLabel: 'Name',
     startLabel: 'Check-in',
     endLabel: 'Check-out',
     hasPlace: true,
     placeLabel: 'Hotel / Adresse',
-    details: [{ key: 'guests', label: 'Gäste' }],
+    details: RESERVATION_DETAIL_FIELDS.lodging,
     expenseCategory: 'lodging',
   },
   rental_car: {
-    label: 'Mietwagen',
+    label: RESERVATION_TYPE_LABELS.rental_car,
     icon: Car,
     titleLabel: 'Vermieter',
     startLabel: 'Abholung',
     endLabel: 'Rückgabe',
     hasPlace: true,
     placeLabel: 'Abholort',
-    details: [
-      { key: 'dropoff', label: 'Rückgabeort' },
-      { key: 'car', label: 'Fahrzeug' },
-    ],
+    details: RESERVATION_DETAIL_FIELDS.rental_car,
     expenseCategory: 'transport',
   },
   restaurant: {
-    label: 'Restaurant',
+    label: RESERVATION_TYPE_LABELS.restaurant,
     icon: Utensils,
     titleLabel: 'Name',
     startLabel: 'Uhrzeit',
     endLabel: 'Ende',
     hasPlace: true,
     placeLabel: 'Restaurant',
-    details: [{ key: 'guests', label: 'Personen' }],
+    details: RESERVATION_DETAIL_FIELDS.restaurant,
     expenseCategory: 'food',
   },
   transport: {
-    label: 'Zug / Bus / Fähre',
+    label: RESERVATION_TYPE_LABELS.transport,
     icon: TrainFront,
     titleLabel: 'Anbieter',
     startLabel: 'Abfahrt',
     endLabel: 'Ankunft',
     hasPlace: false,
     placeLabel: '',
-    details: [
-      { key: 'from', label: 'Von' },
-      { key: 'to', label: 'Nach' },
-      { key: 'seat', label: 'Platz / Wagen' },
-    ],
+    details: RESERVATION_DETAIL_FIELDS.transport,
     expenseCategory: 'transport',
   },
   activity: {
-    label: 'Aktivität / Tickets',
+    label: RESERVATION_TYPE_LABELS.activity,
     icon: Ticket,
     titleLabel: 'Was',
     startLabel: 'Beginn',
     endLabel: 'Ende',
     hasPlace: true,
     placeLabel: 'Ort',
-    details: [],
+    details: RESERVATION_DETAIL_FIELDS.activity,
     expenseCategory: 'activities',
   },
   other: {
-    label: 'Sonstiges',
+    label: RESERVATION_TYPE_LABELS.other,
     icon: Paperclip,
     titleLabel: 'Titel',
     startLabel: 'Beginn',
     endLabel: 'Ende',
     hasPlace: true,
     placeLabel: 'Ort',
-    details: [],
+    details: RESERVATION_DETAIL_FIELDS.other,
     expenseCategory: 'other',
   },
 };

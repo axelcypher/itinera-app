@@ -15,6 +15,9 @@ import { NotFoundPage } from './pages/NotFoundPage';
 // The planner pulls in Google Maps and dnd-kit; login and the trip list load without them.
 // While main.tsx reloads for a missing chunk, the import resolves to nothing: wait for the reload
 // instead of throwing into the error boundary for a split second.
+const PrintPage = lazy(() =>
+  import('./pages/PrintPage').then((m) => (m?.PrintPage ? { default: m.PrintPage } : new Promise<never>(() => undefined))),
+);
 const TripPage = lazy(() =>
   import('./pages/TripPage').then((m) => (m?.TripPage ? { default: m.TripPage } : new Promise<never>(() => undefined))),
 );
@@ -65,6 +68,18 @@ export function AppRoutes() {
         element={
           <RequireAuth>
             <NewTripPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/trips/:tripId/print"
+        element={
+          <RequireAuth>
+            <ErrorBoundary>
+              <Suspense fallback={<FullPageSpinner />}>
+                <PrintPage />
+              </Suspense>
+            </ErrorBoundary>
           </RequireAuth>
         }
       />

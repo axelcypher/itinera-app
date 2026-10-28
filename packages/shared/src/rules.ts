@@ -1,4 +1,12 @@
-import type { Item, ItemType, SectionType, TravelMode } from './types';
+import {
+  RESERVATION_DETAIL_FIELDS,
+  RESERVATION_ZONE_KEYS,
+  type Item,
+  type ItemType,
+  type ReservationType,
+  type SectionType,
+  type TravelMode,
+} from './types';
 
 /** Which item types each kind of section holds. The server enforces it; the client uses it to offer only valid drops. */
 const ACCEPTS: Record<SectionType, readonly ItemType[]> = {
@@ -21,4 +29,22 @@ export function effectiveLegMode(
   nextPlaceId: string | null | undefined,
 ): TravelMode | null {
   return item.legMode && item.legTo && item.legTo === nextPlaceId ? item.legMode : null;
+}
+
+/** Details that usually go into a reservation's title line instead of its detail list. */
+export const RESERVATION_TITLE_DETAILS = ['flightNumber', 'from', 'to'] as const;
+
+/**
+ * A reservation's extra fields as "Label: value" lines, labelled as in its form. The zone fields only
+ * steer the calendar export and are left out, like the `skip` keys (by default the ones in the title).
+ */
+export function reservationDetailLines(
+  reservation: { type: ReservationType; details: Record<string, string> },
+  skip: readonly string[] = RESERVATION_TITLE_DETAILS,
+): string[] {
+  const hidden: readonly string[] = [...skip, ...RESERVATION_ZONE_KEYS];
+  const fields = RESERVATION_DETAIL_FIELDS[reservation.type];
+  return Object.entries(reservation.details)
+    .filter(([key, value]) => value.trim() && !hidden.includes(key))
+    .map(([key, value]) => `${fields.find((f) => f.key === key)?.label ?? key}: ${value.trim()}`);
 }

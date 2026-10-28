@@ -3,12 +3,17 @@ import { z } from 'zod';
 import {
   createExpenseSchema,
   createReservationSchema,
+  endsBeforeStart,
   idSchema,
+  reservationZones,
   updateExpenseSchema,
   updateReservationSchema,
+  type PlaceSnapshot,
+  type Trip,
 } from '@itinera/shared';
 import { GOOGLE_RATE_LIMIT, idParam, requireTrip, tripResult, type AppContext } from '../context';
 import { badRequest, HttpError, notFound, parse } from '../http/errors';
+import { planZoneAt } from '../trips/timezone';
 
 // Types a browser may show inline; everything else is forced to download so an uploaded
 // HTML or SVG file can never run script in the app's origin.
@@ -40,11 +45,25 @@ export async function extrasRoutes(app: FastifyInstance, ctx: AppContext): Promi
 
   // --------------------------------------------------------- reservations
 
+  /** An end before the start is refused, compared as real instants when the times are in different zones. */
+  const checkOrder = (
+    trip: Trip,
+    startAt: string | null,
+    endAt: string | null,
+    details: Record<string, string>,
+    place: PlaceSnapshot | null,
+  ) => {
+    if (endsBeforeStart(startAt, endAt, reservationZones(details, planZoneAt(trip, place)))) {
+      throw badRequest('Ende liegt vor dem Beginn');
+    }
+  };
+
   app.post('/api/trips/:tripId/reservations', GOOGLE_RATE_LIMIT, async (request, reply) => {
     const trip = requireTrip(ctx, request);
     const { placeId, sessionToken, ...input } = parse(createReservationSchema, request.body);
-    if (input.startAt && input.endAt && input.endAt < input.startAt) throw badRequest('Ende liegt vor dem Beginn');
-    const reservation = ctx.extras.createReservation(trip.id, { ...input, place: await resolvePlace(placeId, sessionToken) });
+    const place = await resolvePlace(placeId, sessionToken);
+    checkOrder(trip, input.startAt ?? null, input.endAt ?? null, input.details ?? {}, place ?? null);
+    const reservation = ctx.extras.createReservation(trip.id, { ...input, place });
     return reply.status(201).send(result(trip.id, reservation.id));
   });
 
@@ -53,10 +72,15 @@ export async function extrasRoutes(app: FastifyInstance, ctx: AppContext): Promi
     const existing = ctx.extras.findReservation(trip.id, idParam(request, 'reservationId'));
     if (!existing) throw notFound('Reservierung');
     const { placeId, sessionToken, ...input } = parse(updateReservationSchema, request.body);
-    const startAt = input.startAt === undefined ? existing.startAt : input.startAt;
-    const endAt = input.endAt === undefined ? existing.endAt : input.endAt;
-    if (startAt && endAt && endAt < startAt) throw badRequest('Ende liegt vor dem Beginn');
-    ctx.extras.updateReservation(trip.id, existing.id, { ...input, place: await resolvePlace(placeId, sessionToken) });
+    const place = await resolvePlace(placeId, sessionToken);
+    checkOrder(
+      trip,
+      input.startAt === undefined ? existing.startAt : input.startAt,
+      input.endAt === undefined ? existing.endAt : input.endAt,
+      input.details ?? existing.details,
+      place === undefined ? existing.place : place,
+    );
+    ctx.extras.updateReservation(trip.id, existing.id, { ...input, place });
     return result(trip.id);
   });
 

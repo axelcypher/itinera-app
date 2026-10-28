@@ -20,6 +20,28 @@
   }
 }
 
+/* Printing (or "Save as PDF") the plan: no app chrome, no page breaks inside a block where avoidable. */
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+  .no-print {
+    display: none !important;
+  }
+  html,
+  body,
+  #root {
+    height: auto;
+    background: white;
+  }
+  .print-avoid-break {
+    break-inside: avoid;
+  }
+  .print-keep-with-next {
+    break-after: avoid;
+  }
+}
+
 @layer components {
   .input {
     @apply w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-soft

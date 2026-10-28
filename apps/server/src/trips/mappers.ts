@@ -25,6 +25,8 @@ export interface TripRow {
   destination_lng: number;
   start_date: string;
   end_date: string;
+  time_zone: string | null;
+  calendar_token_hash: string | null;
   notes: string;
   cover_photo_name: string | null;
   budget: number | null;
@@ -112,6 +114,7 @@ export const toTrip = (row: TripRow): Trip => ({
   },
   startDate: row.start_date,
   endDate: row.end_date,
+  timeZone: row.time_zone,
   notes: row.notes,
   coverPhotoName: row.cover_photo_name,
   budget: row.budget,

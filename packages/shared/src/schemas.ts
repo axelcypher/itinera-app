@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MAX_TRIP_DAYS, isIsoDate, tripLength } from './dates';
-import { EXPENSE_CATEGORIES, RECOMMENDATION_CATEGORIES, RESERVATION_TYPES, TRAVEL_MODES } from './types';
+import { EXPENSE_CATEGORIES, RECOMMENDATION_CATEGORIES, RESERVATION_TYPES, RESERVATION_ZONE_KEYS, TRAVEL_MODES } from './types';
+import { canonicalTimeZone } from './zones';
 
 // Request bodies. The server validates with these; the client uses them for forms.
 
@@ -25,6 +26,19 @@ export const idSchema = z
   .uuid()
   .transform((id) => id.toLowerCase());
 export const travelModeSchema = z.enum(TRAVEL_MODES);
+/** An IANA time zone the runtime knows (e.g. "Europe/Lisbon"), stored under its canonical name. */
+export const timeZoneSchema = z
+  .string()
+  .max(64)
+  .transform((zone, ctx) => {
+    const canonical = canonicalTimeZone(zone);
+    if (!canonical) {
+      ctx.addIssue({ code: 'custom', message: 'Unbekannte Zeitzone' });
+      return z.NEVER;
+    }
+    return canonical;
+  });
+
 export const currencySchema = z.string().regex(/^[A-Z]{3}$/, 'Währung als ISO-Code, z. B. EUR');
 const money = z.number().finite().min(0).max(100_000_000);
 const shortText = (max: number) => z.string().trim().max(max);
@@ -73,6 +87,7 @@ export const updateTripSchema = dateRange(
       budget: money.nullable(),
       currency: currencySchema,
       coverPhotoName: photoNameSchema.nullable(),
+      timeZone: timeZoneSchema.nullable(),
     })
     .partial()
     .refine((v) => (v.startDate === undefined) === (v.endDate === undefined), {
@@ -190,7 +205,21 @@ const reservationFields = {
   /** undefined keeps the current place, null removes it. */
   placeId: placeIdSchema.nullable(),
   sessionToken: sessionTokenSchema,
-  details: z.record(z.string().max(50), shortText(300)).refine((v) => Object.keys(v).length <= 20, 'Zu viele Felder'),
+  details: z
+    .record(z.string().max(50), shortText(300))
+    .refine((v) => Object.keys(v).length <= 20, 'Zu viele Felder')
+    .transform((details, ctx) => {
+      // The zone fields steer the calendar export: only known zones, under their canonical names.
+      const result = { ...details };
+      for (const key of RESERVATION_ZONE_KEYS) {
+        const value = details[key];
+        if (value === undefined || value === '') continue;
+        const canonical = canonicalTimeZone(value);
+        if (canonical) result[key] = canonical;
+        else ctx.addIssue({ code: 'custom', path: [key], message: 'Unbekannte Zeitzone' });
+      }
+      return result;
+    }),
   cost: money.nullable(),
   notes: z.string().max(10_000),
 };

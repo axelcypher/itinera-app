@@ -12,6 +12,60 @@ export type ItemType = (typeof ITEM_TYPES)[number];
 export const RESERVATION_TYPES = ['flight', 'lodging', 'rental_car', 'restaurant', 'transport', 'activity', 'other'] as const;
 export type ReservationType = (typeof RESERVATION_TYPES)[number];
 
+/** German names of the reservation types, shared by the planner, the calendar and the map export. */
+export const RESERVATION_TYPE_LABELS: Record<ReservationType, string> = {
+  flight: 'Flug',
+  lodging: 'Unterkunft',
+  rental_car: 'Mietwagen',
+  restaurant: 'Restaurant',
+  transport: 'Zug / Bus / Fähre',
+  activity: 'Aktivität / Tickets',
+  other: 'Sonstiges',
+};
+
+/** An extra reservation field, stored in `Reservation.details` under `key`. */
+export interface ReservationDetailField {
+  key: string;
+  /** German name, used by the form, the print view and the exports alike. */
+  label: string;
+  placeholder?: string;
+  /** An IANA zone for the calendar export, when start or end is not in the trip's (or place's) zone. */
+  timeZone?: boolean;
+}
+
+/** Detail keys that steer the export instead of describing the booking. */
+export const RESERVATION_ZONE_KEYS = ['startZone', 'endZone'] as const;
+
+const zoneFields = (start: string, end: string): ReservationDetailField[] => [
+  { key: 'startZone', label: `Zeitzone ${start}`, timeZone: true },
+  { key: 'endZone', label: `Zeitzone ${end}`, timeZone: true },
+];
+
+/** The extra fields of each reservation type. */
+export const RESERVATION_DETAIL_FIELDS: Record<ReservationType, ReservationDetailField[]> = {
+  flight: [
+    { key: 'flightNumber', label: 'Flugnummer', placeholder: 'TP 571' },
+    { key: 'from', label: 'Von', placeholder: 'FRA' },
+    { key: 'to', label: 'Nach', placeholder: 'LIS' },
+    { key: 'seat', label: 'Sitzplatz' },
+    ...zoneFields('Abflug', 'Ankunft'),
+  ],
+  lodging: [{ key: 'guests', label: 'Gäste' }],
+  rental_car: [
+    { key: 'dropoff', label: 'Rückgabeort' },
+    { key: 'car', label: 'Fahrzeug' },
+  ],
+  restaurant: [{ key: 'guests', label: 'Personen' }],
+  transport: [
+    { key: 'from', label: 'Von' },
+    { key: 'to', label: 'Nach' },
+    { key: 'seat', label: 'Platz / Wagen' },
+    ...zoneFields('Abfahrt', 'Ankunft'),
+  ],
+  activity: [],
+  other: [],
+};
+
 export const EXPENSE_CATEGORIES = [
   'flights',
   'lodging',
@@ -117,6 +171,11 @@ export interface Trip {
   destination: Destination;
   startDate: string;
   endDate: string;
+  /**
+   * IANA zone for the calendar export (from the destination): places use their own zone, this one
+   * covers notes and reservations without a place. Null: times are meant as written (floating).
+   */
+  timeZone: string | null;
   notes: string;
   coverPhotoName: string | null;
   budget: number | null;
@@ -165,6 +224,8 @@ export interface Attachment {
 }
 
 export interface TripDetail extends Trip {
+  /** A calendar subscription link exists (the link itself is only shown once, when created). */
+  calendarFeedActive: boolean;
   sections: Section[];
   reservations: Reservation[];
   expenses: Expense[];
@@ -175,6 +236,13 @@ export interface TripDetail extends Trip {
 export interface TripMutationResult {
   trip: TripDetail;
   id?: string;
+}
+
+/** A new calendar subscription: the secret path is only ever returned here. */
+export interface CalendarFeedResult {
+  trip: TripDetail;
+  /** Server-relative path of the feed, e.g. "/api/calendar/<token>.ics". */
+  path: string;
 }
 
 export interface RouteSegment {

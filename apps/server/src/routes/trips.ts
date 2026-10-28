@@ -21,6 +21,7 @@ import {
 import { GOOGLE_RATE_LIMIT, idParam, requireTrip, requireUser, ROUTE_RATE_LIMIT, tripResult, type AppContext } from '../context';
 import { badRequest, notFound, parse } from '../http/errors';
 import { toSnapshot } from '../places/service';
+import { timeZoneAt } from '../trips/timezone';
 
 const RECOMMENDATION_QUERIES: Record<RecommendationCategory, (place: string) => string> = {
   attractions: (p) => `Sehenswürdigkeiten in ${p}`,
@@ -68,6 +69,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
       startDate: input.startDate,
       endDate: input.endDate,
       coverPhotoName: place.photoName,
+      timeZone: timeZoneAt(place.lat, place.lng),
     });
     return reply.status(201).send(tripResult(ctx, id, id));
   });

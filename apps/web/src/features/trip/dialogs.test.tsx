@@ -8,6 +8,7 @@ import { ToastProvider } from '../../components/ui/Toast';
 import { section, trip as makeTrip } from '../../test/fixtures';
 import { ExpenseDialog } from './ExpenseDialog';
 import { ReservationDialog } from './ReservationDialog';
+import { DatesDialog } from './TripHeader';
 import type { TripActions } from './useTripActions';
 
 const wrap = (ui: ReactNode) =>
@@ -116,6 +117,46 @@ describe('ReservationDialog', () => {
     expect(body).not.toHaveProperty('placeId');
   });
 
+  it('takes zones for a flight, so it may land at an earlier local time', async () => {
+    const fetchMock = vi.fn(async () => json({ trip }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { actions } = fakeActions(trip);
+    const onClose = vi.fn();
+    wrap(<ReservationDialog trip={trip} actions={actions} reservation={null} type="flight" onClose={onClose} />);
+    const user = userEvent.setup();
+    fireEvent.change(screen.getByLabelText('Abflug'), { target: { value: '2026-05-01T17:00' } });
+    fireEvent.change(screen.getByLabelText('Ankunft'), { target: { value: '2026-05-01T06:00' } });
+    const departureZone = screen.getByRole('combobox', { name: 'Zeitzone Abflug' });
+    expect(departureZone).toHaveAttribute('placeholder', 'Europe/Lisbon');
+    await user.type(screen.getByRole('combobox', { name: 'Zeitzone Ankunft' }), 'Pacific/Honolulu');
+    await user.type(departureZone, 'Asia/Tokio');
+    expect(screen.getByText(/Unbekannte Zeitzone/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Zeitzone Abflug: unbekannte Zeitzone');
+
+    // Eastbound the same local times are impossible (19:00 in Honolulu is the next morning in Tokyo).
+    await user.clear(departureZone);
+    await user.type(departureZone, 'Pacific/Honolulu');
+    const arrivalZone = screen.getByRole('combobox', { name: 'Zeitzone Ankunft' });
+    await user.clear(arrivalZone);
+    await user.type(arrivalZone, 'Asia/Tokyo');
+    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ankunft liegt vor Abflug');
+
+    await user.clear(departureZone);
+    await user.type(departureZone, 'Asia/Tokyo');
+    await user.clear(arrivalZone);
+    await user.type(arrivalZone, 'Pacific/Honolulu');
+    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body).toMatchObject({
+      startAt: '2026-05-01T17:00',
+      endAt: '2026-05-01T06:00',
+      details: { startZone: 'Asia/Tokyo', endZone: 'Pacific/Honolulu' },
+    });
+  });
+
   it('closes on Escape, but not when Escape only closes the open suggestion list', async () => {
     const onClose = vi.fn();
     const { actions } = fakeActions(trip);
@@ -134,5 +175,25 @@ describe('ReservationDialog', () => {
     await user.click(screen.getByLabelText('Name'));
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('DatesDialog', () => {
+  it('changes the trip zone and refuses unknown ones', async () => {
+    const trip = makeTrip();
+    const updateTrip = vi.fn(async () => ({ trip }));
+    const onClose = vi.fn();
+    wrap(<DatesDialog trip={trip} open onClose={onClose} actions={{ updateTrip } as unknown as TripActions} />);
+    const user = userEvent.setup();
+    const zone = screen.getByRole('combobox', { name: 'Zeitzone vor Ort' });
+    expect(zone).toHaveValue('Europe/Lisbon');
+    await user.clear(zone);
+    await user.type(zone, 'Lissabon');
+    expect(screen.getByRole('button', { name: 'Übernehmen' })).toBeDisabled();
+    await user.clear(zone);
+    await user.type(zone, 'Atlantic/Azores');
+    await user.click(screen.getByRole('button', { name: 'Übernehmen' }));
+    expect(updateTrip).toHaveBeenCalledWith({ startDate: trip.startDate, endDate: trip.endDate, timeZone: 'Atlantic/Azores' });
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 });
