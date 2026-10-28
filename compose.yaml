@@ -14,7 +14,8 @@ services:
     # A test stack: it should not come back by itself whenever Docker Desktop starts.
     restart: 'no'
     ports:
-      - '127.0.0.1:${ITINERA_PORT:-8420}:8080'
+      # Only this PC by default; ITINERA_BIND=<LAN address> opens it to the local network.
+      - '${ITINERA_BIND:-127.0.0.1}:${ITINERA_PORT:-8420}:8080'
     env_file:
       - path: .env
         required: false
