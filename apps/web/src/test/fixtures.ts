@@ -54,6 +54,7 @@ export function trip(overrides: Partial<TripDetail> = {}): TripDetail {
     endDate: '2026-05-02',
     timeZone: 'Europe/Lisbon',
     calendarFeedActive: false,
+    publicShare: null,
     photoAlbumId: null,
     photos: [],
     notes: '',

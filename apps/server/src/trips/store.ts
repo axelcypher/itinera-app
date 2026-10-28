@@ -107,6 +107,7 @@ export class TripStore {
     return {
       ...toTrip(row),
       calendarFeedActive: row.calendar_token_hash !== null,
+      publicShare: row.share_token_hash !== null ? { notes: row.share_notes === 1 } : null,
       photoAlbumId: row.photo_album_id,
       photos,
       sections,
@@ -250,6 +251,27 @@ export class TripStore {
     const token = randomBytes(32).toString('base64url');
     this.db.prepare('UPDATE trips SET calendar_token_hash = ? WHERE id = ?').run(hashSecret(token), tripId);
     return token;
+  }
+
+  /** A new public presentation link; it replaces (and so revokes) the old one. */
+  createShareToken(tripId: string, notes: boolean): string {
+    const token = randomBytes(32).toString('base64url');
+    this.db
+      .prepare('UPDATE trips SET share_token_hash = ?, share_notes = ? WHERE id = ?')
+      .run(hashSecret(token), notes ? 1 : 0, tripId);
+    return token;
+  }
+
+  revokeShareToken(tripId: string): void {
+    this.db.prepare('UPDATE trips SET share_token_hash = NULL, share_notes = 0 WHERE id = ?').run(tripId);
+  }
+
+  /** The shared trip, its owner and whether the link shows notes. */
+  findShare(token: string): { tripId: string; ownerId: string; notes: boolean } | undefined {
+    const row = this.db
+      .prepare('SELECT id, owner_id, share_notes FROM trips WHERE share_token_hash = ?')
+      .get(hashSecret(token)) as { id: string; owner_id: string; share_notes: number } | undefined;
+    return row ? { tripId: row.id, ownerId: row.owner_id, notes: row.share_notes === 1 } : undefined;
   }
 
   revokeCalendarToken(tripId: string): void {

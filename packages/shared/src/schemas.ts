@@ -242,6 +242,9 @@ export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 export const updateExpenseSchema = z.object(expenseFields).partial();
 export type UpdateExpenseInput = z.infer<typeof updateExpenseSchema>;
 
+export const createShareSchema = z.object({ notes: z.boolean().default(false) });
+export type CreateShareInput = z.input<typeof createShareSchema>;
+
 /** One trip links at most this many photos; far more than a trip's album usually holds. */
 export const MAX_TRIP_PHOTOS = 5000;
 

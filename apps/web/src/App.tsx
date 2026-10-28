@@ -21,6 +21,9 @@ const PrintPage = lazy(() =>
 const PresentPage = lazy(() =>
   import('./pages/PresentPage').then((m) => (m?.PresentPage ? { default: m.PresentPage } : new Promise<never>(() => undefined))),
 );
+const SharePage = lazy(() =>
+  import('./pages/SharePage').then((m) => (m?.SharePage ? { default: m.SharePage } : new Promise<never>(() => undefined))),
+);
 const TripPage = lazy(() =>
   import('./pages/TripPage').then((m) => (m?.TripPage ? { default: m.TripPage } : new Promise<never>(() => undefined))),
 );
@@ -58,6 +61,17 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      {/* Public and read-only: no account needed. */}
+      <Route
+        path="/share/:token"
+        element={
+          <ErrorBoundary>
+            <Suspense fallback={<FullPageSpinner />}>
+              <SharePage />
+            </Suspense>
+          </ErrorBoundary>
+        }
+      />
       <Route
         path="/"
         element={

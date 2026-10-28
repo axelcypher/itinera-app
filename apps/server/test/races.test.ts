@@ -128,6 +128,9 @@ describe('static files', () => {
       expect((await get('/assets/index-old.js')).statusCode).toBe(404);
       expect((await get('/favicon.ico')).statusCode).toBe(404);
       expect((await get('/%61pi/unknown')).json().error).toBe('not_found');
+      // A public presentation link is a secret: never indexed, unlike the app's other pages.
+      expect((await get(`/share/${'t'.repeat(43)}`)).headers['x-robots-tag']).toBe('noindex, nofollow');
+      expect((await get('/trips/123')).headers['x-robots-tag']).toBeUndefined();
     } finally {
       await t.close();
       fs.rmSync(web, { recursive: true, force: true });

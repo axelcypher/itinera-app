@@ -1,4 +1,4 @@
-import { photoTargets, type ItemPhoto, type PhotoTarget, type Section, type TripDetail } from '@itinera/shared';
+import { photoTargets, type ItemPhoto, type PhotoTarget, type PresentedTrip, type Section } from '@itinera/shared';
 import { dayIndex, sectionColor } from '../../lib/sections';
 
 /** A place of the trip as the presentation shows it: an overview page, then its own photos. */
@@ -33,7 +33,7 @@ const timeOf = (station: Pick<Station, 'item' | 'photos'>) =>
  * list places with photos from outside the trip's days come last. List places without photos stay
  * out, as do day places without photos unless `withoutPhotos` is set.
  */
-export function buildPresentation(trip: TripDetail, { withoutPhotos }: { withoutPhotos: boolean }): Presentation {
+export function buildPresentation(trip: PresentedTrip, { withoutPhotos }: { withoutPhotos: boolean }): Presentation {
   const photosByItem = new Map<string, ItemPhoto[]>();
   for (const photo of trip.photos) photosByItem.set(photo.itemId, [...(photosByItem.get(photo.itemId) ?? []), photo]);
 
@@ -93,10 +93,10 @@ export function buildPresentation(trip: TripDetail, { withoutPhotos }: { without
   return { stations, slides };
 }
 
-export const dayNumber = (trip: TripDetail, day: Section | null) => (day ? dayIndex(trip, day) + 1 : null);
+export const dayNumber = (trip: PresentedTrip, day: Section | null) => (day ? dayIndex(trip, day) + 1 : null);
 
 /** "Tag 2" for a day chapter; the chapter of list places from outside the trip's days has no number. */
-export const chapterLabel = (trip: TripDetail, day: Section | null) => {
+export const chapterLabel = (trip: PresentedTrip, day: Section | null) => {
   const n = dayNumber(trip, day);
   return n ? `Tag ${n}` : 'Weitere Orte';
 };

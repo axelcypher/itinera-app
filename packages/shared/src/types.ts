@@ -259,6 +259,8 @@ export interface PhotoAsset {
 export interface TripDetail extends Trip {
   /** A calendar subscription link exists (the link itself is only shown once, when created). */
   calendarFeedActive: boolean;
+  /** A public link to the presentation exists (shown once, like the calendar link); `notes`: it shows the places' notes. */
+  publicShare: { notes: boolean } | null;
   /** The Immich album the trip's photos come from. */
   photoAlbumId: string | null;
   /** Photos assigned to places, oldest first. Photos of removed places are left out. */
@@ -273,6 +275,25 @@ export interface TripDetail extends Trip {
 export interface TripMutationResult {
   trip: TripDetail;
   id?: string;
+}
+
+/** What the presentation shows of a trip; the public link gets exactly this, nothing more. */
+export type PresentedTrip = Pick<
+  TripDetail,
+  'title' | 'destination' | 'startDate' | 'endDate' | 'coverPhotoName' | 'sections' | 'photos'
+>;
+
+/**
+ * A trip behind a public presentation link: days and lists with their places only (no notes or
+ * to-dos, no bookings, costs, files or trip notes); the places' notes only when the link was made with them.
+ */
+export type PublicTrip = PresentedTrip;
+
+/** A new public presentation link: the secret path is only ever returned here. */
+export interface ShareLinkResult {
+  trip: TripDetail;
+  /** App path of the presentation, e.g. "/share/<token>". */
+  path: string;
 }
 
 /** A new calendar subscription: the secret path is only ever returned here. */

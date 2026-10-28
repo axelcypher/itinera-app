@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { CalendarPlus, Download, FileJson, Map as MapIcon, Printer, Rss } from 'lucide-react';
+import { CalendarPlus, Download, FileJson, Map as MapIcon, Printer, Rss, Share2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { TripDetail } from '@itinera/shared';
 import { Menu } from '../../components/ui/Menu';
 import { useToast } from '../../components/ui/Toast';
 import { api, errorMessage, type ExportFormat } from '../../lib/api';
 import { CalendarFeedDialog } from './CalendarFeedDialog';
+import { ShareDialog } from './ShareDialog';
 
 /** Hands a fetched file to the browser as a download. */
 export function saveFile(blob: Blob, name: string): void {
@@ -31,6 +32,7 @@ export function ExportMenu({ trip }: { trip: TripDetail }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [feedOpen, setFeedOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const save = async (format: ExportFormat) => {
     try {
       const { blob, name } = await api.exportFile(trip.id, format);
@@ -54,6 +56,11 @@ export function ExportMenu({ trip }: { trip: TripDetail }) {
           'divider',
           { label: 'Kalender (.ics)', icon: <CalendarPlus className="h-4 w-4" />, onSelect: get('ics') },
           { label: 'Kalender abonnieren …', icon: <Rss className="h-4 w-4" />, onSelect: () => setFeedOpen(true) },
+          {
+            label: trip.publicShare ? 'Präsentation geteilt …' : 'Präsentation teilen …',
+            icon: <Share2 className="h-4 w-4" />,
+            onSelect: () => setShareOpen(true),
+          },
           { label: 'Google Earth / My Maps (.kml)', icon: <MapIcon className="h-4 w-4" />, onSelect: get('kml') },
           { label: 'Daten (.json, ohne Anhänge)', icon: <FileJson className="h-4 w-4" />, onSelect: get('json') },
         ]}
@@ -72,6 +79,7 @@ export function ExportMenu({ trip }: { trip: TripDetail }) {
         )}
       />
       <CalendarFeedDialog trip={trip} open={feedOpen} onClose={() => setFeedOpen(false)} />
+      <ShareDialog trip={trip} open={shareOpen} onClose={() => setShareOpen(false)} />
     </>
   );
 }

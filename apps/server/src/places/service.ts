@@ -182,6 +182,15 @@ export class PlacesService {
    * Only names this server has handed out (stored places, covers, cached details or searches) are
    * worth a billed refresh; made-up names just get no photo.
    */
+  /** The photo names this server has handed out for a place (from its cached details); no lookup. */
+  cachedPhotoNames(placeId: string): string[] {
+    const details = [
+      this.cacheGet<PlaceDetails>(this.detailsKey('full', placeId), DETAILS_TTL_MS),
+      this.cacheGet<PlaceDetails>(this.detailsKey('snapshot', placeId), DETAILS_TTL_MS),
+    ];
+    return details.flatMap((d) => [...(d?.photoName ? [d.photoName] : []), ...(d?.photos.map((p) => p.name) ?? [])]);
+  }
+
   private isKnownPhoto(photoName: string): boolean {
     const row = this.db
       .prepare(

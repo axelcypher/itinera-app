@@ -4,10 +4,11 @@ import { ChevronLeft, ChevronRight, Maximize, Minimize, Pause, Play, SkipBack, S
 import clsx from 'clsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { TripDetail } from '@itinera/shared';
+import type { PresentedTrip, TripDetail } from '@itinera/shared';
 import { FullPageSpinner } from '../components/FullPageSpinner';
-import { api, ApiError, libraryPhotoUrl } from '../lib/api';
-import { keys, useConfig, useTrip } from '../lib/queries';
+import { ApiError } from '../lib/api';
+import { useConfig, useTrip } from '../lib/queries';
+import { DETAILS_STALE_MS, useMedia } from '../features/present/media';
 import { DaySlide, EndSlide, ownCover, PhotoSlide, StationSlide, TitleSlide } from '../features/present/PresentSlides';
 import { buildPresentation, chapterLabel, stationStep, type Presentation as Deck, type Slide } from '../features/present/slides';
 import { NotFoundPage } from './NotFoundPage';
@@ -39,12 +40,26 @@ export function PresentPage() {
     const missing = trip.error instanceof ApiError && trip.error.status === 404;
     return <NotFoundPage message={missing ? 'Diese Reise gibt es nicht (mehr).' : 'Die Reise konnte nicht geladen werden.'} />;
   }
-  return <Presentation trip={trip.data} />;
+  return <SignedInPresentation trip={trip.data} />;
+}
+
+/** The owner's presentation: photos when the library is theirs, and a way back to the planner. */
+function SignedInPresentation({ trip }: { trip: TripDetail }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const library = !!useConfig().data?.photos;
+  // Read once: stepping through the slides replaces the history entry, and with it the state.
+  const [fromPlanner] = useState(() => (location.state as PresentState | null)?.fromPlanner === true);
+  const exit = useCallback(() => {
+    if (fromPlanner) navigate(-1);
+    else navigate(`/trips/${trip.id}`, { replace: true });
+  }, [fromPlanner, navigate, trip.id]);
+  return <Presentation trip={trip} library={library} onExit={exit} />;
 }
 
 const stationsLabel = (n: number) => (n === 1 ? '1 Station' : `${n} Stationen`);
 
-function describe(trip: TripDetail, deck: Deck, slide: Slide): string {
+function describe(trip: PresentedTrip, deck: Deck, slide: Slide): string {
   switch (slide.kind) {
     case 'title':
       return `${trip.title}, Titelseite`;
@@ -77,11 +92,13 @@ function scrollsFirst(target: EventTarget | null, direction: 1 | -1): boolean {
   return direction === 1 ? panel.scrollTop + panel.clientHeight < panel.scrollHeight - 1 : panel.scrollTop > 0;
 }
 
-function Presentation({ trip }: { trip: TripDetail }) {
-  const navigate = useNavigate();
-  const location = useLocation();
+/**
+ * The presentation itself, for the owner and for a public link alike. `library`: the trip's own
+ * photos can be shown; `onExit` is absent on a public link (there is no planner to go back to).
+ */
+export function Presentation({ trip, library, onExit }: { trip: PresentedTrip; library: boolean; onExit?: () => void }) {
   const queryClient = useQueryClient();
-  const library = useConfig().data?.photos ?? null;
+  const media = useMedia();
   // Without a library the thumbnails cannot load: present the places alone.
   const photos = useMemo(() => (library ? trip.photos : []), [library, trip.photos]);
   const [params, setParams] = useSearchParams();
@@ -122,13 +139,10 @@ function Presentation({ trip }: { trip: TripDetail }) {
   const jump = useCallback((by: 1 | -1) => go(stationStep(slides, index, by)), [go, slides, index]);
   const goToPhoto = (station: number, photo: number) =>
     go(slides.findIndex((s) => s.kind === 'photo' && s.station === station && s.photo === photo));
-  // Read once: stepping through the slides replaces the history entry, and with it the state.
-  const [fromPlanner] = useState(() => (location.state as PresentState | null)?.fromPlanner === true);
   const exit = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen?.();
-    if (fromPlanner) navigate(-1);
-    else navigate(`/trips/${trip.id}`, { replace: true });
-  }, [fromPlanner, navigate, trip.id]);
+    onExit?.();
+  }, [onExit]);
 
   const toggleFullscreen = useCallback(() => {
     if (document.fullscreenElement) void document.exitFullscreen?.();
@@ -182,7 +196,7 @@ function Presentation({ trip }: { trip: TripDetail }) {
         P: () => setPlaying((v) => !v),
         // The browser leaves full screen by itself on Escape; only outside of it does Escape end the show.
         Escape: () => {
-          if (!document.fullscreenElement) exit();
+          if (!document.fullscreenElement && onExit) exit();
         },
       };
       // Space activates a focused button or checkbox; elsewhere it steps on.
@@ -195,7 +209,7 @@ function Presentation({ trip }: { trip: TripDetail }) {
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [step, jump, go, slides.length, toggleFullscreen, exit]);
+  }, [step, jump, go, slides.length, toggleFullscreen, exit, onExit]);
 
   // The slideshow runs until the end; stepping by hand restarts the wait.
   useEffect(() => {
@@ -233,22 +247,22 @@ function Presentation({ trip }: { trip: TripDetail }) {
   useEffect(() => {
     for (const next of slides.slice(index + 1, index + 3)) {
       if (next.kind === 'photo') {
-        new Image().src = libraryPhotoUrl(deck.stations[next.station]!.photos[next.photo]!.assetId, 'preview');
+        new Image().src = media.ownPhoto(deck.stations[next.station]!.photos[next.photo]!, 'preview');
       } else if (next.kind === 'station') {
         const station = deck.stations[next.station]!;
-        const cover = ownCover(station);
+        const cover = ownCover(media, station);
         if (cover) new Image().src = cover;
         const placeId = station.item.place.placeId;
         if (placeId) {
           void queryClient.prefetchQuery({
-            queryKey: keys.place(placeId),
-            queryFn: () => api.placeDetails(placeId),
-            staleTime: 60 * 60 * 1000,
+            queryKey: media.detailsKey(placeId),
+            queryFn: () => media.details(placeId),
+            staleTime: DETAILS_STALE_MS,
           });
         }
       }
     }
-  }, [deck, slides, index, queryClient]);
+  }, [deck, slides, index, queryClient, media]);
 
   // Swipes: sideways through the photos, up and down between stations; not where a strip or panel scrolls itself.
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -300,7 +314,7 @@ function Presentation({ trip }: { trip: TripDetail }) {
             trip={trip}
             deck={deck}
             photoCount={photoCount}
-            library={!!library}
+            library={library}
             withoutPhotos={withoutPhotos}
             onToggleWithoutPhotos={(value) => setParam('alle', value ? '1' : null)}
             onStart={() => step(1)}
@@ -319,7 +333,7 @@ function Presentation({ trip }: { trip: TripDetail }) {
           />
         )}
         {slide.kind === 'end' && (
-          <EndSlide trip={trip} deck={deck} photoCount={photoCount} onRestart={() => go(0)} onExit={exit} />
+          <EndSlide trip={trip} deck={deck} photoCount={photoCount} onRestart={() => go(0)} onExit={onExit ? exit : undefined} />
         )}
       </main>
 
@@ -333,12 +347,16 @@ function Presentation({ trip }: { trip: TripDetail }) {
           chrome,
         )}
       >
-        <button onClick={exit} className={control} aria-label="Präsentation beenden">
-          <X className="h-5 w-5" aria-hidden />
-          <span className="hidden sm:inline" aria-hidden>
-            Beenden
-          </span>
-        </button>
+        {onExit ? (
+          <button onClick={exit} className={control} aria-label="Präsentation beenden">
+            <X className="h-5 w-5" aria-hidden />
+            <span className="hidden sm:inline" aria-hidden>
+              Beenden
+            </span>
+          </button>
+        ) : (
+          <span className="w-11" aria-hidden />
+        )}
         <p className="truncate text-sm font-semibold text-white/80">{trip.title}</p>
         <div className="flex items-center gap-1">
           <button

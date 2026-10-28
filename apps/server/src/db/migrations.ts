@@ -199,4 +199,14 @@ export const migrations: Migration[] = [
       CREATE INDEX item_photos_item ON item_photos(item_id);
     `,
   },
+  {
+    id: 7,
+    name: 'public presentation link',
+    sql: `
+      -- sha256 of the secret in the public presentation link; share_notes: the link shows the places' notes.
+      ALTER TABLE trips ADD COLUMN share_token_hash TEXT;
+      ALTER TABLE trips ADD COLUMN share_notes INTEGER NOT NULL DEFAULT 0;
+      CREATE UNIQUE INDEX trips_share_token ON trips(share_token_hash) WHERE share_token_hash IS NOT NULL;
+    `,
+  },
 ];

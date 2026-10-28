@@ -19,6 +19,7 @@ Tage per Drag & Drop planen, Fahrzeiten und Routen auf der Karte sehen, Reservie
 | **Reservierungen** | Flug, Unterkunft, Mietwagen, Restaurant, Zug/Bus, Aktivität, Sonstiges – mit Ort, Zeiten, Buchungsnummer, Kosten, Anhängen; erscheinen im jeweiligen Tag (Abflug, Check-in/-out, „Übernachtung") |
 | **Fotos (Immich)** | Fotos eines Immich-Albums den Orten zuordnen: Vorschläge nach Aufnahmeort (GPS) und -zeit, Sammelauswahl zum Umsortieren, Fotoleiste auf jeder Ortskarte, Vollbild mit „In Immich öffnen“ |
 | **Präsentation** | Die Reise als chronologische Vollbild-Präsentation: pro Tag ein Kapitel, pro Station eine Übersicht (Google-Infos und -Fotos, eigene Notizen), danach die eigenen Immich-Fotos; ←/→ durch die Bilder, ↑/↓ von Station zu Station, Wischgesten, Diashow, Vollbild, Präsenter-Fernbedienung (Bild ↑/↓) |
+| **Öffentlicher Link** | Die Präsentation ohne Konto ansehen (nur lesen): geheimer, jederzeit ersetzbarer und beendbarer Link; zeigt Tage, Orte, Google-Infos und -Fotos und die Immich-Fotos, auf Wunsch die Notizen zu den Orten – keine Reservierungen, Ausgaben, Anhänge oder Checklisten |
 | **Budget** | Budget und Währung, Ausgaben nach Kategorie, Reservierungskosten fließen automatisch ein |
 | **Datumsänderung** | Überlappende Zeiträume behalten jeden Plan auf seinem Datum (vorne/hinten kürzen oder verlängern); ein komplett verschobener Zeitraum nimmt den Plan mit. Einträge wegfallender Tage landen in der ersten Liste |
 
@@ -32,14 +33,16 @@ deploy/homelab  Vorlagen für gitops-homelab (Komodo-Stack, Compose mit Traefik,
 ```
 
 - **Ein Container**, eine SQLite-Datei und ein Upload-Ordner unter `/data`.
-- **Google-Schlüssel bleibt auf dem Server**: Ortssuche, Details, Fotos und Routen laufen über `/api/places/*`.
+- **Google-Schlüssel bleibt auf dem Server**: Ortssuche, Details, Fotos und Routen laufen über `/api/places/*`
+  (öffentliche Präsentationslinks über `/api/public/*`, beschränkt auf die Orte der geteilten Reise).
   Nur der (per HTTP-Referrer beschränkte) Browser-Schlüssel für die Karte geht an angemeldete Nutzer.
 - **Kosten**: Gespeicherte Orte nutzen eine schlanke Field-Mask, volle Details (Öffnungszeiten, Website, …) erst beim
   Aufklappen. Details und Suchen werden 7 Tage, Routen 30 Tage, „keine Route" 1 Tag gecacht; Autocomplete nutzt
   Session-Tokens; abgelaufene Foto-Namen werden über die Place-ID erneuert.
 - **Sicherheit**: scrypt-Passwörter, Session-Cookie (`HttpOnly`, `SameSite=Lax`, Token nur gehasht gespeichert),
   CSRF-Header-Pflicht für alle schreibenden Requests, Rate-Limits für Login und alle Google-Pfade, CSP, Uploads unter
-  Zufallsnamen und riskante Typen nur als Download, jede Reise nur für ihre Besitzerin/ihren Besitzer sichtbar,
+  Zufallsnamen und riskante Typen nur als Download, jede Reise nur für ihre Besitzerin/ihren Besitzer sichtbar – außer über einen
+  selbst erstellten Präsentationslink (geheim, nur gehasht gespeichert, nur lesend, jederzeit beendbar, `noindex`),
   optionaler `SETUP_TOKEN` für die Registrierung, Google-Fehlertexte nur im Log.
 - **Betrieb**: Migrationen beim Start, stündliches Housekeeping (Sessions, Cache, gelöschte Einträge), täglicher
   konsistenter SQLite-Snapshot in `/data/backups`, Suchbegriffe aus Query-Strings landen nicht im Log.

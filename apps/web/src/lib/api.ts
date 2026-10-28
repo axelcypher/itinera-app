@@ -12,10 +12,12 @@ import type {
   PhotoAsset,
   PlaceDetails,
   PlaceSnapshot,
+  PublicTrip,
   RecommendationCategory,
   ReorderItemsInput,
   SavePhotosInput,
   SectionRoute,
+  ShareLinkResult,
   TravelMode,
   TripDetail,
   TripMutationResult,
@@ -112,6 +114,14 @@ export const photoUrl = (photoName: string, width = 400) => `/api/places/photo?$
 /** A photo of the Immich library through the server, which holds the API key. */
 export const libraryPhotoUrl = (assetId: string, size: 'thumbnail' | 'preview' = 'thumbnail') =>
   `/api/photos/assets/${assetId}/thumbnail?${query({ size })}`;
+/** The media of a public presentation link, through its own proxies (they serve only the shared trip). */
+export const publicUrls = (token: string) => {
+  const base = `/api/public/${encodeURIComponent(token)}`;
+  return {
+    photo: (photoId: string, size: 'thumbnail' | 'preview') => `${base}/photos/${encodeURIComponent(photoId)}?${query({ size })}`,
+    placePhoto: (photoName: string, width: number) => `${base}/place-photo?${query({ name: photoName, w: width })}`,
+  };
+};
 export const attachmentUrl = (tripId: string, attachmentId: string) => `/api/trips/${tripId}/attachments/${attachmentId}`;
 
 export type ExportFormat = 'ics' | 'kml' | 'json';
@@ -192,6 +202,13 @@ export const api = {
   },
   deleteAttachment: (tripId: string, id: string) =>
     request<TripMutationResult>(`/trips/${tripId}/attachments/${id}`, { method: 'DELETE' }),
+
+  createShareLink: (tripId: string, notes: boolean) =>
+    request<ShareLinkResult>(`/trips/${tripId}/share`, { method: 'POST', body: { notes } }),
+  deleteShareLink: (tripId: string) => request<TripMutationResult>(`/trips/${tripId}/share`, { method: 'DELETE' }),
+  publicTrip: (token: string) => request<PublicTrip>(`/public/${encodeURIComponent(token)}`),
+  publicPlaceDetails: (token: string, placeId: string) =>
+    request<PlaceDetails>(`/public/${encodeURIComponent(token)}/places/${encodeURIComponent(placeId)}`),
 
   photoAlbums: () => request<PhotoAlbum[]>('/photos/albums'),
   albumPhotos: (albumId: string) => request<PhotoAsset[]>(`/photos/albums/${albumId}`),

@@ -21,6 +21,7 @@ import { authRoutes, SESSION_COOKIE, setSessionCookie } from './routes/auth';
 import { exportRoutes } from './routes/export';
 import { extrasRoutes } from './routes/extras';
 import { photoRoutes } from './routes/photos';
+import { shareRoutes } from './routes/share';
 import { placesRoutes } from './routes/places';
 import { tripRoutes } from './routes/trips';
 import { TripExtrasStore } from './trips/extras-store';
@@ -53,9 +54,12 @@ export function createProvider(config: Config): PlacesProvider {
 // Google Maps JS needs these origins (see Google's CSP guide for the Maps JavaScript API).
 const GOOGLE = ['https://*.googleapis.com', 'https://*.gstatic.com', 'https://*.google.com', 'https://*.ggpht.com'];
 
+/** Paths whose next segment is a secret: calendar subscriptions and public presentation links. */
+const SECRET_PATHS = /(\/api\/calendar|\/api\/public|\/share)\/[^/]+.*$/i;
+
 /**
  * A request URL as it may appear in the log: without the query (it carries place searches) and
- * without the secret of a calendar subscription, which is in the path.
+ * without the secrets of calendar subscriptions and public links, which are in the path.
  */
 export function logUrl(url: string): string {
   const path = url.split('?')[0]!;
@@ -65,7 +69,9 @@ export function logUrl(url: string): string {
   } catch {
     // Malformed escapes: judge the raw path.
   }
-  return /\/api\/calendar\//i.test(decoded) ? '/api/calendar/[redacted]' : path;
+  const secret = SECRET_PATHS.exec(decoded);
+  // Everything after the secret goes too: it would only tell which photo or place was looked at.
+  return secret ? `${decoded.slice(0, secret.index)}${secret[1]!.toLowerCase()}/[redacted]` : path;
 }
 
 export async function buildApp(config: Config, options: BuildOptions = {}): Promise<FastifyInstance> {
@@ -198,6 +204,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     await extrasRoutes(api, ctx);
     await exportRoutes(api, ctx);
     await photoRoutes(api, ctx);
+    await shareRoutes(api, ctx);
   });
 
   const webDist = config.webDist;
@@ -226,7 +233,9 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     const isFile = pathname.startsWith('/assets/') || /\.[a-z0-9]{1,8}$/i.test(pathname);
     const isPageRequest = (request.method === 'GET' || request.method === 'HEAD') && !pathname.startsWith('/api/') && !isFile;
     if (isPageRequest && indexHtml && fs.existsSync(indexHtml)) {
-      // Client-side routes: every unknown page path gets the SPA shell.
+      // Client-side routes: every unknown page path gets the SPA shell. A public presentation link is
+      // a secret: search engines must not index it even when it gets posted somewhere.
+      if (/^\/share\//i.test(pathname)) void reply.header('X-Robots-Tag', 'noindex, nofollow');
       return reply.header('Cache-Control', 'no-cache').type('text/html').sendFile('index.html');
     }
     return reply.status(404).send({ error: 'not_found', message: 'Nicht gefunden' });

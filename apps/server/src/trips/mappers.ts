@@ -29,6 +29,8 @@ export interface TripRow {
   time_zone: string | null;
   calendar_token_hash: string | null;
   photo_album_id: string | null;
+  share_token_hash: string | null;
+  share_notes: number;
   notes: string;
   cover_photo_name: string | null;
   budget: number | null;

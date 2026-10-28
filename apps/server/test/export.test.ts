@@ -78,6 +78,9 @@ describe('iCalendar helpers', () => {
     expect(logUrl(`/api/calendar/${'t'.repeat(43)}.ics`)).toBe('/api/calendar/[redacted]');
     expect(logUrl(`/%61pi/%63alendar/${'t'.repeat(43)}.ics?x=1`)).toBe('/api/calendar/[redacted]');
     expect(logUrl('/api/places/autocomplete?q=Lissabon')).toBe('/api/places/autocomplete');
+    expect(logUrl(`/api/public/${'t'.repeat(43)}/photos/abc?size=preview`)).toBe('/api/public/[redacted]');
+    expect(logUrl(`/share/${'t'.repeat(43)}`)).toBe('/share/[redacted]');
+    expect(logUrl('/api/trips/abc/share')).toBe('/api/trips/abc/share');
     expect(logUrl('/api/trips/abc/export/ics')).toBe('/api/trips/abc/export/ics');
   });
 

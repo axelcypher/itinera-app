@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Clock, ExternalLink, Globe, Images, MapPin, Phone, Play, Star, StickyNote } from 'lucide-react';
 import clsx from 'clsx';
-import type { PlaceDetails, PlacePhoto, TripDetail } from '@itinera/shared';
-import { libraryPhotoUrl, photoUrl } from '../../lib/api';
+import type { PlaceDetails, PlacePhoto, PresentedTrip } from '@itinera/shared';
 import { formatCount, formatDateRange, formatDateTime, formatDayHeader, formatRating, parseIsoDate } from '../../lib/format';
-import { usePlaceDetails } from '../../lib/queries';
+import { useMedia, useStationDetails, type PresentationMedia } from './media';
 import { chapterLabel, type Presentation, type Slide, type Station } from './slides';
 
 const PRICE = ['kostenlos', '€', '€€', '€€€', '€€€€'];
@@ -24,8 +23,8 @@ function Img({ src, alt, className, lazy }: { src: string; alt: string; classNam
  * The station's first own photo. Backdrops only use the user's own pictures: Google photos need
  * their author named next to them, which a full-bleed background cannot do well.
  */
-export function ownCover(station: Station | undefined): string | null {
-  return station?.photos[0] ? libraryPhotoUrl(station.photos[0].assetId, 'preview') : null;
+export function ownCover(media: PresentationMedia, station: Station | undefined): string | null {
+  return station?.photos[0] ? media.ownPhoto(station.photos[0], 'preview') : null;
 }
 
 export function Marker({ station, className }: { station: Station; className?: string }) {
@@ -43,7 +42,7 @@ export function Marker({ station, className }: { station: Station; className?: s
   );
 }
 
-function dayLabel(trip: TripDetail, station: Station): string {
+function dayLabel(trip: PresentedTrip, station: Station): string {
   if (!station.day?.date) return station.section.title || 'Weitere Orte';
   return `${chapterLabel(trip, station.day)} · ${formatDayHeader(station.day.date)}`;
 }
@@ -74,7 +73,7 @@ export function TitleSlide({
   onToggleWithoutPhotos,
   onStart,
 }: {
-  trip: TripDetail;
+  trip: PresentedTrip;
   deck: Presentation;
   photoCount: number;
   library: boolean;
@@ -82,11 +81,14 @@ export function TitleSlide({
   onToggleWithoutPhotos: (value: boolean) => void;
   onStart: () => void;
 }) {
+  const media = useMedia();
   const days = new Set(deck.stations.flatMap((s) => (s.day ? [s.day.id] : []))).size;
   // The trip's cover is the same Google picture the planner's header shows.
   const cover =
-    ownCover(deck.stations.find((s) => s.photos.length > 0)) ??
-    (trip.coverPhotoName ? photoUrl(trip.coverPhotoName, 1200) : null);
+    ownCover(
+      media,
+      deck.stations.find((s) => s.photos.length > 0),
+    ) ?? (trip.coverPhotoName ? media.googlePhoto(trip.coverPhotoName, 1200) : null);
   const hasPlaces = trip.sections.some((s) => s.items.some((i) => i.place));
   return (
     <Backdrop src={cover}>
@@ -117,7 +119,9 @@ export function TitleSlide({
         ) : (
           <p className="rounded-xl bg-white/10 px-4 py-3 text-white/90">
             {hasPlaces
-              ? 'Die Orte der Reise liegen nur in Listen – für die Präsentation Tagen zuordnen oder ihnen Fotos geben.'
+              ? media.readOnly
+                ? 'Zu dieser Reise gibt es noch nichts zu zeigen.'
+                : 'Die Orte der Reise liegen nur in Listen – für die Präsentation Tagen zuordnen oder ihnen Fotos geben.'
               : 'Die Reise hat noch keine Orte.'}
           </p>
         )}
@@ -129,12 +133,12 @@ export function TitleSlide({
               onChange={(e) => onToggleWithoutPhotos(e.target.checked)}
               className="h-4 w-4 accent-brand-500"
             />
-            Auch Orte ohne eigene Fotos zeigen
+            {media.readOnly ? 'Auch Orte ohne Fotos zeigen' : 'Auch Orte ohne eigene Fotos zeigen'}
           </label>
         )}
       </div>
       <p className="mt-8 hidden text-xs text-white/50 sm:block">
-        ←/→ Bilder · ↑/↓ Stationen · Leertaste weiter · F Vollbild · P Diashow · Esc beenden
+        ←/→ Bilder · ↑/↓ Stationen · Leertaste weiter · F Vollbild · P Diashow{media.readOnly ? '' : ' · Esc beenden'}
       </p>
     </Backdrop>
   );
@@ -145,15 +149,16 @@ export function DaySlide({
   slide,
   deck,
 }: {
-  trip: TripDetail;
+  trip: PresentedTrip;
   slide: Extract<Slide, { kind: 'day' }>;
   deck: Presentation;
 }) {
+  const media = useMedia();
   const stations = slide.stations.map((i) => deck.stations[i]!);
   const seen = new Set<string>();
   // One picture per station with own photos; the same place twice in a day shows once.
   const covers = stations.flatMap((station) => {
-    const src = ownCover(station);
+    const src = ownCover(media, station);
     if (!src || seen.has(src)) return [];
     seen.add(src);
     return [{ id: station.item.id, src }];
@@ -235,10 +240,11 @@ function Attribution({ photo }: { photo: PlacePhoto }) {
 }
 
 function GooglePhoto({ photo, alt, width, className }: { photo: PlacePhoto; alt: string; width: number; className?: string }) {
+  const media = useMedia();
   return (
     <figure className={clsx('relative overflow-hidden rounded-2xl bg-white/5', className)}>
       {/* Lazy: the copy hidden by CSS on the other screen size is then not downloaded (each one is billed). */}
-      <Img src={photoUrl(photo.name, width)} alt={alt} lazy className="h-full w-full object-cover" />
+      <Img src={media.googlePhoto(photo.name, width)} alt={alt} lazy className="h-full w-full object-cover" />
       <Attribution photo={photo} />
     </figure>
   );
@@ -257,13 +263,14 @@ function GoogleCollage({
   station: Station;
   compact?: boolean;
 }) {
+  const media = useMedia();
   const name = station.item.place.name;
   if (loading) {
     return <div className="h-full animate-pulse rounded-2xl bg-white/5 motion-reduce:animate-none" aria-hidden />;
   }
   const photos = details?.photos.slice(0, compact ? 1 : 3) ?? [];
   if (photos.length === 0) {
-    const own = ownCover(station);
+    const own = ownCover(media, station);
     return own ? (
       <div className="h-full overflow-hidden rounded-2xl bg-white/5">
         <Img src={own} alt={name} className="h-full w-full object-cover" />
@@ -295,13 +302,14 @@ export function StationSlide({
   station,
   onOpenPhoto,
 }: {
-  trip: TripDetail;
+  trip: PresentedTrip;
   station: Station;
   onOpenPhoto: (photo: number) => void;
 }) {
   const { item } = station;
   const place = item.place;
-  const details = usePlaceDetails(place.placeId, true);
+  const media = useMedia();
+  const details = useStationDetails(place.placeId);
   const d = details.data;
   const loadingDetails = details.isPending && !!place.placeId;
   const date = station.day?.date ?? null;
@@ -405,9 +413,17 @@ export function StationSlide({
               className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-2.5 font-bold text-neutral-900 hover:bg-white/90"
             >
               <Images className="h-4 w-4" aria-hidden />
-              {station.photos.length === 1 ? 'Eigenes Foto ansehen' : `${station.photos.length} eigene Fotos ansehen`}
+              {media.readOnly
+                ? plural(station.photos.length, 'Foto', 'Fotos') + ' ansehen'
+                : station.photos.length === 1
+                  ? 'Eigenes Foto ansehen'
+                  : `${station.photos.length} eigene Fotos ansehen`}
             </button>
-            <ul className="scrollbar-thin mt-4 flex gap-2 overflow-x-auto pb-1" data-scroll-x aria-label="Eigene Fotos">
+            <ul
+              className="scrollbar-thin mt-4 flex gap-2 overflow-x-auto pb-1"
+              data-scroll-x
+              aria-label={media.readOnly ? 'Fotos' : 'Eigene Fotos'}
+            >
               {station.photos.slice(0, 12).map((photo, i) => (
                 <li key={photo.id} className="shrink-0">
                   <button
@@ -415,7 +431,7 @@ export function StationSlide({
                     aria-label={`Foto ${i + 1} von ${station.photos.length}`}
                     className="block h-16 w-16 overflow-hidden rounded-lg bg-white/10 sm:h-20 sm:w-20"
                   >
-                    <Img src={libraryPhotoUrl(photo.assetId)} alt="" lazy className="h-full w-full object-cover" />
+                    <Img src={media.ownPhoto(photo, 'thumbnail')} alt="" lazy className="h-full w-full object-cover" />
                   </button>
                 </li>
               ))}
@@ -437,13 +453,14 @@ export function PhotoSlide({
   photo,
   onOpenPhoto,
 }: {
-  trip: TripDetail;
+  trip: PresentedTrip;
   station: Station;
   photo: number;
   onOpenPhoto: (photo: number) => void;
 }) {
   const current = station.photos[photo]!;
-  const src = libraryPhotoUrl(current.assetId, 'preview');
+  const media = useMedia();
+  const src = media.ownPhoto(current, 'preview');
   const stripRef = useRef<HTMLOListElement>(null);
   useEffect(() => {
     stripRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
@@ -488,7 +505,7 @@ export function PhotoSlide({
                     i === photo ? 'ring-2 ring-white' : 'opacity-60 hover:opacity-100',
                   )}
                 >
-                  <Img src={libraryPhotoUrl(p.assetId)} alt="" lazy className="h-full w-full object-cover" />
+                  <Img src={media.ownPhoto(p, 'thumbnail')} alt="" lazy className="h-full w-full object-cover" />
                 </button>
               </li>
             ))}
@@ -506,15 +523,17 @@ export function EndSlide({
   onRestart,
   onExit,
 }: {
-  trip: TripDetail;
+  trip: PresentedTrip;
   deck: Presentation;
   photoCount: number;
   onRestart: () => void;
-  onExit: () => void;
+  /** Absent on a public link: there is no planner to go back to. */
+  onExit?: () => void;
 }) {
+  const media = useMedia();
   const withPhotos = deck.stations.filter((s) => s.photos.length > 0);
   return (
-    <Backdrop src={ownCover(withPhotos[withPhotos.length - 1])}>
+    <Backdrop src={ownCover(media, withPhotos[withPhotos.length - 1])}>
       <p className="slide-in text-sm font-semibold uppercase tracking-[0.3em] text-white/70">Ende</p>
       <h2 className="slide-in mt-3 font-display text-5xl font-semibold sm:text-7xl">{trip.title}</h2>
       <p className="slide-in mt-4 text-lg text-white/80">
@@ -528,12 +547,14 @@ export function EndSlide({
         >
           Von vorn
         </button>
-        <button
-          onClick={onExit}
-          className="inline-flex items-center gap-2 rounded-full bg-white/15 px-6 py-3 font-bold text-white backdrop-blur hover:bg-white/25"
-        >
-          Zur Reise
-        </button>
+        {onExit && (
+          <button
+            onClick={onExit}
+            className="inline-flex items-center gap-2 rounded-full bg-white/15 px-6 py-3 font-bold text-white backdrop-blur hover:bg-white/25"
+          >
+            Zur Reise
+          </button>
+        )}
       </div>
     </Backdrop>
   );

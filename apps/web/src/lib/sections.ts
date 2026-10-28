@@ -16,7 +16,7 @@ export const DAY_COLORS = [
 ];
 const LIST_COLORS = ['#475569', '#0f766e', '#7c3aed', '#be185d'];
 
-export function sectionColor(trip: TripDetail, section: Section): string {
+export function sectionColor(trip: Pick<TripDetail, 'sections'>, section: Section): string {
   if (section.type === 'day') {
     const index = dayIndex(trip, section);
     return DAY_COLORS[index % DAY_COLORS.length]!;
@@ -25,7 +25,7 @@ export function sectionColor(trip: TripDetail, section: Section): string {
   return LIST_COLORS[Math.max(0, lists.indexOf(section)) % LIST_COLORS.length]!;
 }
 
-export function dayIndex(trip: TripDetail, section: Section): number {
+export function dayIndex(trip: Pick<TripDetail, 'sections'>, section: Section): number {
   return trip.sections.filter((s) => s.type === 'day').findIndex((s) => s.id === section.id);
 }
 
