@@ -18,6 +18,9 @@ import { NotFoundPage } from './pages/NotFoundPage';
 const PrintPage = lazy(() =>
   import('./pages/PrintPage').then((m) => (m?.PrintPage ? { default: m.PrintPage } : new Promise<never>(() => undefined))),
 );
+const PresentPage = lazy(() =>
+  import('./pages/PresentPage').then((m) => (m?.PresentPage ? { default: m.PresentPage } : new Promise<never>(() => undefined))),
+);
 const TripPage = lazy(() =>
   import('./pages/TripPage').then((m) => (m?.TripPage ? { default: m.TripPage } : new Promise<never>(() => undefined))),
 );
@@ -78,6 +81,18 @@ export function AppRoutes() {
             <ErrorBoundary>
               <Suspense fallback={<FullPageSpinner />}>
                 <PrintPage />
+              </Suspense>
+            </ErrorBoundary>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/trips/:tripId/present"
+        element={
+          <RequireAuth>
+            <ErrorBoundary>
+              <Suspense fallback={<FullPageSpinner />}>
+                <PresentPage />
               </Suspense>
             </ErrorBoundary>
           </RequireAuth>

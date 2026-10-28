@@ -29,6 +29,8 @@ export default {
       },
       fontFamily: {
         sans: ['"Inter Variable"', 'Inter', 'system-ui', 'sans-serif'],
+        // Headlines of the presentation mode (loaded with its page only).
+        display: ['"Fraunces Variable"', 'Georgia', 'serif'],
       },
       boxShadow: {
         card: '0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08)',

@@ -1,5 +1,5 @@
 import { useState, type UIEvent } from 'react';
-import { ArrowLeft, Images, List, Map as MapIcon, Wallet } from 'lucide-react';
+import { ArrowLeft, Images, List, Map as MapIcon, Presentation, Wallet } from 'lucide-react';
 import clsx from 'clsx';
 import { Link, useParams } from 'react-router-dom';
 import type { Expense, Item, Reservation, ReservationType, TripDetail } from '@itinera/shared';
@@ -103,6 +103,18 @@ function TripLayout({ trip }: { trip: TripDetail }) {
               </span>
             </button>
           )}
+          <Link
+            to={`/trips/${trip.id}/present`}
+            // Leaving the presentation then goes back here instead of adding another planner page.
+            state={{ fromPlanner: true }}
+            aria-label="Präsentation"
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-ink-muted hover:bg-gray-100"
+          >
+            <Presentation className="h-4 w-4" aria-hidden />
+            <span className="hidden sm:inline" aria-hidden>
+              Präsentation
+            </span>
+          </Link>
           <ExportMenu trip={trip} />
           <UserMenu />
         </div>

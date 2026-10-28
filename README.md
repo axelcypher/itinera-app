@@ -18,6 +18,7 @@ Tage per Drag & Drop planen, Fahrzeiten und Routen auf der Karte sehen, Reservie
 | **Entdecken** | Google-Empfehlungen am Ziel (Sehenswürdigkeiten, Restaurants, Cafés, Bars, Museen, Natur), mit einem Klick in Liste oder Tag |
 | **Reservierungen** | Flug, Unterkunft, Mietwagen, Restaurant, Zug/Bus, Aktivität, Sonstiges – mit Ort, Zeiten, Buchungsnummer, Kosten, Anhängen; erscheinen im jeweiligen Tag (Abflug, Check-in/-out, „Übernachtung") |
 | **Fotos (Immich)** | Fotos eines Immich-Albums den Orten zuordnen: Vorschläge nach Aufnahmeort (GPS) und -zeit, Sammelauswahl zum Umsortieren, Fotoleiste auf jeder Ortskarte, Vollbild mit „In Immich öffnen“ |
+| **Präsentation** | Die Reise als chronologische Vollbild-Präsentation: pro Tag ein Kapitel, pro Station eine Übersicht (Google-Infos und -Fotos, eigene Notizen), danach die eigenen Immich-Fotos; ←/→ durch die Bilder, ↑/↓ von Station zu Station, Wischgesten, Diashow, Vollbild, Präsenter-Fernbedienung (Bild ↑/↓) |
 | **Budget** | Budget und Währung, Ausgaben nach Kategorie, Reservierungskosten fließen automatisch ein |
 | **Datumsänderung** | Überlappende Zeiträume behalten jeden Plan auf seinem Datum (vorne/hinten kürzen oder verlängern); ein komplett verschobener Zeitraum nimmt den Plan mit. Einträge wegfallender Tage landen in der ersten Liste |
 
