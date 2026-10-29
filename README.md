@@ -20,6 +20,7 @@ Tage per Drag & Drop planen, Fahrzeiten und Routen auf der Karte sehen, Reservie
 | **Fotos (Immich)** | Fotos eines Immich-Albums den Orten zuordnen: Vorschläge nach Aufnahmeort (GPS) und -zeit, Sammelauswahl zum Umsortieren, Fotoleiste auf jeder Ortskarte, Vollbild mit „In Immich öffnen“ |
 | **Präsentation** | Die Reise als chronologische Vollbild-Präsentation: pro Tag ein Kapitel, pro Station eine Übersicht (Google-Infos und -Fotos, eigene Notizen), danach die eigenen Immich-Fotos; ←/→ durch die Bilder, ↑/↓ von Station zu Station, Wischgesten, Diashow, Vollbild, Präsenter-Fernbedienung (Bild ↑/↓) |
 | **Öffentlicher Link** | Die Präsentation ohne Konto ansehen (nur lesen): geheimer, jederzeit ersetzbarer und beendbarer Link; zeigt Tage, Orte, Google-Infos und -Fotos und die Immich-Fotos, auf Wunsch die Notizen zu den Orten – keine Reservierungen, Ausgaben, Anhänge oder Checklisten |
+| **Merkliste** | Orte unabhängig von einer Reise sammeln (Suche, Notizen, nach Land gruppiert, filterbar); jede Reise zeigt die gemerkten Orte im Umkreis von 50 km und übernimmt sie samt Notiz in Liste oder Tag; Ortskarten setzen ihren Ort per Menü auf die Merkliste |
 | **Budget** | Budget und Währung, Ausgaben nach Kategorie, Reservierungskosten fließen automatisch ein |
 | **Datumsänderung** | Überlappende Zeiträume behalten jeden Plan auf seinem Datum (vorne/hinten kürzen oder verlängern); ein komplett verschobener Zeitraum nimmt den Plan mit. Einträge wegfallender Tage landen in der ersten Liste |
 

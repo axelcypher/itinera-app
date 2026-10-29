@@ -197,10 +197,11 @@ export class PlacesService {
         `SELECT 1 FROM trips WHERE cover_photo_name = ?
          UNION ALL SELECT 1 FROM items WHERE json_extract(place_json, '$.photoName') = ?
          UNION ALL SELECT 1 FROM reservations WHERE json_extract(place_json, '$.photoName') = ?
+         UNION ALL SELECT 1 FROM saved_places WHERE json_extract(place_json, '$.photoName') = ?
          UNION ALL SELECT 1 FROM api_cache WHERE instr(data_json, ?) > 0
          LIMIT 1`,
       )
-      .get(photoName, photoName, photoName, JSON.stringify(photoName));
+      .get(photoName, photoName, photoName, photoName, JSON.stringify(photoName));
     return row !== undefined;
   }
 
@@ -220,7 +221,7 @@ export class PlacesService {
   private renamePhoto(oldName: string, newName: string): void {
     this.cacheSet(`photo-alias:${oldName}`, newName);
     this.db.transaction(() => {
-      for (const table of ['items', 'reservations'] as const) {
+      for (const table of ['items', 'reservations', 'saved_places'] as const) {
         this.db
           .prepare(
             `UPDATE ${table} SET place_json = json_set(place_json, '$.photoName', ?) WHERE json_extract(place_json, '$.photoName') = ?`,

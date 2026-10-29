@@ -21,7 +21,9 @@ import { authRoutes, SESSION_COOKIE, setSessionCookie } from './routes/auth';
 import { exportRoutes } from './routes/export';
 import { extrasRoutes } from './routes/extras';
 import { photoRoutes } from './routes/photos';
+import { savedPlacesRoutes } from './routes/saved';
 import { shareRoutes } from './routes/share';
+import { SavedPlacesStore } from './saved/store';
 import { placesRoutes } from './routes/places';
 import { tripRoutes } from './routes/trips';
 import { TripExtrasStore } from './trips/extras-store';
@@ -108,6 +110,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     trips: new TripStore(db),
     extras: new TripExtrasStore(db),
     places: new PlacesService(db, options.provider ?? createProvider(config), config.placesLanguage, app.log),
+    saved: new SavedPlacesStore(db),
     photos: options.photos ?? (config.photos ? new ImmichLibrary(config.photos.url, config.photos.apiKey) : null),
     uploads: new UploadStorage(config.uploadsDir),
   };
@@ -205,6 +208,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     await exportRoutes(api, ctx);
     await photoRoutes(api, ctx);
     await shareRoutes(api, ctx);
+    await savedPlacesRoutes(api, ctx);
   });
 
   const webDist = config.webDist;

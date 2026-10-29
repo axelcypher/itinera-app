@@ -1,6 +1,8 @@
 import { useState, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import {
   ArrowRightLeft,
+  Bookmark,
+  BookmarkCheck,
   Clock,
   ExternalLink,
   GripVertical,
@@ -18,9 +20,11 @@ import { InlineText } from '../../components/ui/InlineText';
 import { Menu, type MenuItem } from '../../components/ui/Menu';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { Popover } from '../../components/ui/Popover';
+import { useToast } from '../../components/ui/Toast';
 import { formatCount, formatMoney, formatRating } from '../../lib/format';
 import { useConfig } from '../../lib/queries';
 import { sectionLabel } from '../../lib/sections';
+import { useSavedPlaceActions, useSavedPlaces } from '../saved/savedPlaces';
 import { PlaceDetailsPanel } from './PlaceDetailsPanel';
 import { PlacePhotoStrip } from './PlacePhotos';
 import { anchorId, useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
@@ -198,9 +202,37 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
   const [expanded, setExpanded] = useState(false);
   const place = item.place!;
   const photos = library ? trip.photos.filter((p) => p.itemId === item.id) : [];
+  const toast = useToast();
+  const savedPlaces = useSavedPlaces();
+  const savedActions = useSavedPlaceActions();
+  const placeId = place.placeId;
+  const savedEntry = placeId ? savedPlaces.data?.find((s) => s.place.placeId === placeId) : undefined;
+  const bookmark: MenuItem[] = !placeId
+    ? []
+    : savedEntry
+      ? [
+          {
+            label: 'Von der Merkliste nehmen',
+            icon: <BookmarkCheck className="h-4 w-4" />,
+            onSelect: () => void savedActions.remove(savedEntry),
+          },
+        ]
+      : [
+          {
+            label: 'Auf die Merkliste',
+            icon: <Bookmark className="h-4 w-4" />,
+            onSelect: async () => {
+              // The place's notes come along: they are usually the reason to remember it.
+              const saved = await savedActions.save(placeId, item.notes.trim() ? { notes: item.notes } : {});
+              // Also right when it was saved before (and the list had not loaded): it is on the list either way.
+              if (saved) toast.success(`„${place.name}“ ist auf der Merkliste – für spätere Reisen`);
+            },
+          },
+        ];
   const selected = ui.selectedItemId === item.id;
   const cost = trip.expenses.filter((e) => e.itemId === item.id).reduce((sum, e) => sum + e.amount, 0);
   const menu: (MenuItem | 'divider')[] = [
+    ...bookmark,
     ...(onAddExpense
       ? [{ label: 'Ausgabe hinzufügen', icon: <Wallet className="h-4 w-4" />, onSelect: () => onAddExpense(item) }]
       : []),

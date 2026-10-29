@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Loader2, Plus, Star } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Check, Loader2, Plus, Star } from 'lucide-react';
 import clsx from 'clsx';
 import {
   RECOMMENDATION_CATEGORIES,
@@ -16,6 +16,7 @@ import { api, errorMessage } from '../../lib/api';
 import { formatRating } from '../../lib/format';
 import { keys } from '../../lib/queries';
 import { placeIdsInTrip, sectionLabel } from '../../lib/sections';
+import { useSavedPlaceActions, useSavedPlaces } from '../saved/savedPlaces';
 import { CollapsibleBlock } from './CollapsibleBlock';
 import type { TripActions } from './useTripActions';
 
@@ -50,6 +51,16 @@ export function ExploreSection({ trip, actions }: { trip: TripDetail; actions: T
     staleTime: 60 * 60 * 1000,
   });
   const targets = trip.sections.filter((s) => sectionAccepts(s.type, 'place'));
+  // A find that does not fit this trip can go on the Merkliste for another one.
+  const savedPlaces = useSavedPlaces();
+  const savedActions = useSavedPlaceActions();
+  const savedIds = new Set(savedPlaces.data?.map((s) => s.place.placeId));
+  const toggleSaved = async (place: PlaceSnapshot) => {
+    if (!place.placeId) return;
+    const entry = savedPlaces.data?.find((s) => s.place.placeId === place.placeId);
+    if (entry) return savedActions.remove(entry);
+    if (await savedActions.save(place.placeId)) toast.success(`„${place.name}“ ist auf der Merkliste`);
+  };
 
   const add = async (place: PlaceSnapshot, sectionId: string) => {
     const placeId = place.placeId;
@@ -101,10 +112,27 @@ export function ExploreSection({ trip, actions }: { trip: TripDetail; actions: T
           {places.data.map((place) => {
             const isAdded = !!place.placeId && (added.has(place.placeId) || addedHere.has(place.placeId));
             const isPending = !!place.placeId && pending.has(place.placeId);
+            const isSaved = !!place.placeId && savedIds.has(place.placeId);
             return (
               <article key={place.placeId ?? place.name} className="w-44 shrink-0">
                 <div className="relative">
                   <PlacePhoto photoName={place.photoName} alt={place.name} width={360} className="h-28 w-44 rounded-xl" />
+                  {place.placeId && (
+                    <button
+                      type="button"
+                      onClick={() => void toggleSaved(place)}
+                      aria-pressed={isSaved}
+                      aria-label={`${place.name} auf die Merkliste`}
+                      title={isSaved ? 'Auf der Merkliste – zum Entfernen klicken' : 'Auf die Merkliste'}
+                      className="absolute left-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-ink shadow-card hover:bg-white"
+                    >
+                      {isSaved ? (
+                        <BookmarkCheck className="h-4 w-4 text-brand-600" aria-hidden />
+                      ) : (
+                        <Bookmark className="h-4 w-4" aria-hidden />
+                      )}
+                    </button>
+                  )}
                   <div
                     id={place.placeId ? actionSlotId(place.placeId) : undefined}
                     tabIndex={-1}

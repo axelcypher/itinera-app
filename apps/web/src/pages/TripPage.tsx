@@ -11,6 +11,7 @@ import { useConfig, useTrip } from '../lib/queries';
 import { BudgetView } from '../features/trip/BudgetView';
 import { ExpenseDialog } from '../features/trip/ExpenseDialog';
 import { ExploreSection } from '../features/trip/ExploreSection';
+import { SavedPlacesSection } from '../features/saved/SavedPlacesSection';
 import { ExportMenu } from '../features/trip/ExportMenu';
 import { NotesSection } from '../features/trip/NotesSection';
 import { PhotosDialog } from '../features/trip/PhotosDialog';
@@ -143,6 +144,7 @@ function TripLayout({ trip }: { trip: TripDetail }) {
                 />
                 <NotesSection trip={trip} actions={actions} />
                 <ExploreSection trip={trip} actions={actions} />
+                <SavedPlacesSection trip={trip} actions={actions} />
                 <PlanBoard
                   trip={trip}
                   actions={actions}

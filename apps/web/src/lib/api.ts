@@ -6,6 +6,7 @@ import type {
   CreateExpenseInput,
   CreateItemInput,
   CreateReservationInput,
+  CreateSavedPlaceInput,
   CreateSectionInput,
   CreateTripInput,
   PhotoAlbum,
@@ -15,6 +16,7 @@ import type {
   PublicTrip,
   RecommendationCategory,
   ReorderItemsInput,
+  SavedPlace,
   SavePhotosInput,
   SectionRoute,
   ShareLinkResult,
@@ -202,6 +204,12 @@ export const api = {
   },
   deleteAttachment: (tripId: string, id: string) =>
     request<TripMutationResult>(`/trips/${tripId}/attachments/${id}`, { method: 'DELETE' }),
+
+  savedPlaces: () => request<SavedPlace[]>('/saved-places'),
+  savePlace: (input: CreateSavedPlaceInput) => request<SavedPlace>('/saved-places', { method: 'POST', body: input }),
+  updateSavedPlace: (id: string, notes: string) =>
+    request<SavedPlace>(`/saved-places/${id}`, { method: 'PATCH', body: { notes } }),
+  deleteSavedPlace: (id: string) => request<void>(`/saved-places/${id}`, { method: 'DELETE' }),
 
   createShareLink: (tripId: string, notes: boolean) =>
     request<ShareLinkResult>(`/trips/${tripId}/share`, { method: 'POST', body: { notes } }),

@@ -57,7 +57,7 @@ function renderTrip(
         setupTokenRequired: false,
         photos: null,
       });
-    if (url.includes('/recommendations')) return json([]);
+    if (url.includes('/recommendations') || url === '/api/saved-places') return json([]);
     if (url.includes('/route')) return route ? route() : json({ sectionId: '', mode: 'DRIVE', segments: [] });
     return handler(url, init);
   });

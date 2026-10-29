@@ -73,6 +73,7 @@ export function TripSidebar({ trip }: { trip: TripDetail }) {
         <NavLink onClick={() => go('block-reservations')}>Reservierungen</NavLink>
         <NavLink onClick={() => go('block-notes')}>Notizen</NavLink>
         <NavLink onClick={() => go('block-explore')}>Entdecken</NavLink>
+        <NavLink onClick={() => go('block-saved')}>Merkliste</NavLink>
         {lists.map((s) => (
           <NavLink key={s.id} onClick={() => go(anchorId('section', s.id))} color={sectionColor(trip, s)}>
             {s.title}

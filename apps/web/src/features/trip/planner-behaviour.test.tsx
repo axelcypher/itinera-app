@@ -55,7 +55,7 @@ describe('Explore', () => {
     const trip = makeTrip({ sections: [section({ type: 'list', title: 'Orte zum Besuchen' })] });
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => json([recommendation])),
+      vi.fn(async (url: string) => json(url === '/api/saved-places' ? [] : [recommendation])),
     );
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const Providers = providers(client);

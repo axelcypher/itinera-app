@@ -242,6 +242,18 @@ export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 export const updateExpenseSchema = z.object(expenseFields).partial();
 export type UpdateExpenseInput = z.infer<typeof updateExpenseSchema>;
 
+/** The list is meant for a lifetime of ideas, but not for a dump of a whole city. */
+export const MAX_SAVED_PLACES = 2000;
+
+export const createSavedPlaceSchema = z.object({
+  placeId: placeIdSchema,
+  sessionToken: sessionTokenSchema,
+  notes: z.string().max(10_000).optional(),
+});
+export type CreateSavedPlaceInput = z.infer<typeof createSavedPlaceSchema>;
+export const updateSavedPlaceSchema = z.object({ notes: z.string().max(10_000) });
+export type UpdateSavedPlaceInput = z.infer<typeof updateSavedPlaceSchema>;
+
 export const createShareSchema = z.object({ notes: z.boolean().default(false) });
 export type CreateShareInput = z.input<typeof createShareSchema>;
 

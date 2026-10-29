@@ -223,6 +223,14 @@ export interface Attachment {
   createdAt: string;
 }
 
+/** A place on the user's own list ("Merkliste"): somewhere to go one day, not yet part of a trip. */
+export interface SavedPlace {
+  id: string;
+  place: PlaceSnapshot;
+  notes: string;
+  createdAt: string;
+}
+
 /** A photo from the photo library (Immich), assigned to a place of the plan. */
 export interface ItemPhoto {
   id: string;

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, MapPin, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { Bookmark, CalendarDays, MapPin, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { TripSummary } from '@itinera/shared';
 import { FullPageSpinner } from '../components/FullPageSpinner';
@@ -83,6 +83,17 @@ export function HomePage() {
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
           <Logo />
           <div className="flex items-center gap-3">
+            <Link
+              to="/merkliste"
+              aria-label="Merkliste"
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm font-semibold text-ink-muted hover:bg-gray-100 hover:text-ink sm:px-3"
+            >
+              <Bookmark className="h-4 w-4" aria-hidden />
+              {/* Icon only on phones: the header has no room for a second word there. */}
+              <span className="hidden sm:inline" aria-hidden>
+                Merkliste
+              </span>
+            </Link>
             <Link to="/trips/new">
               <Button size="sm">
                 <Plus className="h-4 w-4" /> Reise planen

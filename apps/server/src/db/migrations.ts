@@ -209,4 +209,20 @@ export const migrations: Migration[] = [
       CREATE UNIQUE INDEX trips_share_token ON trips(share_token_hash) WHERE share_token_hash IS NOT NULL;
     `,
   },
+  {
+    id: 8,
+    name: 'saved places',
+    sql: `
+      -- The user's own list of places to visit one day, apart from any trip; each place once per user.
+      CREATE TABLE saved_places (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        place_id TEXT NOT NULL,
+        place_json TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        UNIQUE (owner_id, place_id)
+      );
+    `,
+  },
 ];

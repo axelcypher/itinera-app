@@ -11,6 +11,7 @@ import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { NewTripPage } from './pages/NewTripPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { SavedPlacesPage } from './pages/SavedPlacesPage';
 
 // The planner pulls in Google Maps and dnd-kit; login and the trip list load without them.
 // While main.tsx reloads for a missing chunk, the import resolves to nothing: wait for the reload
@@ -77,6 +78,14 @@ export function AppRoutes() {
         element={
           <RequireAuth>
             <HomePage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/merkliste"
+        element={
+          <RequireAuth>
+            <SavedPlacesPage />
           </RequireAuth>
         }
       />

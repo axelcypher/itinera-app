@@ -19,6 +19,7 @@ export const keys = {
   route: (tripId: string, signature: string) => ['route', tripId, signature] as const,
   recommendations: (tripId: string, category: RecommendationCategory) => ['recommendations', tripId, category] as const,
   photoAlbums: ['photo-albums'] as const,
+  savedPlaces: ['saved-places'] as const,
   albumPhotos: (albumId: string) => ['album-photos', albumId] as const,
 };
 

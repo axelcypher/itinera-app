@@ -82,7 +82,7 @@ function renderTrip(
     if (url === '/api/photos/albums') return json(albums);
     const album = /\/api\/photos\/albums\/(.+)$/.exec(url);
     if (album) return json(albumPhotos[album[1]!]);
-    if (url.includes('/recommendations')) return json([]);
+    if (url.includes('/recommendations') || url === '/api/saved-places') return json([]);
     if (url.includes('/route')) return json({ sectionId: '', mode: 'DRIVE', segments: [] });
     return json(trip);
   });
