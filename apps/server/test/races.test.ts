@@ -127,6 +127,12 @@ describe('static files', () => {
       expect((await get('/assets/index-abc.js')).statusCode).toBe(200);
       expect((await get('/assets/index-old.js')).statusCode).toBe(404);
       expect((await get('/favicon.ico')).statusCode).toBe(404);
+      // An MCP client looking for OAuth metadata after a 401 must not get the app shell.
+      for (const url of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-authorization-server/mcp']) {
+        const response = await get(url);
+        expect(response.statusCode, url).toBe(404);
+        expect(response.json()).toMatchObject({ error: 'not_found' });
+      }
       expect((await get('/%61pi/unknown')).json().error).toBe('not_found');
       // A public presentation link is a secret: never indexed, unlike the app's other pages.
       expect((await get(`/share/${'t'.repeat(43)}`)).headers['x-robots-tag']).toBe('noindex, nofollow');

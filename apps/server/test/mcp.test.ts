@@ -1,0 +1,388 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CreatedApiToken, TripDetail } from '@itinera/shared';
+import { Client, createTestApp, type TestApp } from './helpers';
+
+interface ToolResult {
+  isError?: boolean;
+  content: { type: 'text'; text: string }[];
+}
+
+describe('MCP endpoint', () => {
+  let t: TestApp;
+  let client: Client;
+  let token: string;
+  let nextId = 1;
+
+  beforeEach(async () => {
+    t = await createTestApp({ ALLOW_REGISTRATION: 'true' });
+    client = await new Client(t.app).register();
+    token = ((await client.post('/api/tokens', { name: 'Claude Code' })).json() as CreatedApiToken).token;
+  });
+  afterEach(() => t.close());
+
+  /** One JSON-RPC message as Claude Code posts it. */
+  const post = (method: string, params: object = {}, auth = `Bearer ${token}`) =>
+    t.app.inject({
+      method: 'POST',
+      url: '/mcp',
+      headers: { authorization: auth, accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      payload: { jsonrpc: '2.0', id: nextId++, method, params },
+    });
+
+  const call = async (name: string, args: object = {}) => {
+    const response = await post('tools/call', { name, arguments: args });
+    expect(response.statusCode).toBe(200);
+    const result = response.json().result as ToolResult;
+    return { ...result, data: result.isError ? undefined : JSON.parse(result.content[0]!.text) };
+  };
+
+  /** A trip with two places on its first day and photos on one of them. */
+  const plannedTrip = async () => {
+    const trip = await client.createTrip();
+    const day = trip.sections.find((s) => s.type === 'day')!;
+    const add = (placeId: string) => client.post(`/api/trips/${trip.id}/sections/${day.id}/items`, { type: 'place', placeId });
+    await add('mock_belem_tower');
+    const detail = (await add('mock_alfama')).json().trip as TripDetail;
+    const tower = detail.sections.find((s) => s.id === day.id)!.items[0]!;
+    t.db.exec(`UPDATE trips SET photo_album_id = 'a0000000-0000-4000-8000-000000000000' WHERE id = '${trip.id}'`);
+    const insert = t.db.prepare(
+      `INSERT INTO item_photos (id, trip_id, item_id, asset_id, created_at) VALUES (lower(hex(randomblob(16))), ?, ?, ?, 'now')`,
+    );
+    for (let i = 0; i < 30; i++) insert.run(trip.id, tower.id, `asset-${i}`);
+    return { trip: detail, day, tower };
+  };
+
+  it('answers initialize and lists the tools with annotations', async () => {
+    const init = await post('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1.0.0' },
+    });
+    expect(init.statusCode).toBe(200);
+    expect(init.headers['content-type']).toMatch(/application\/json/);
+    expect(init.headers['mcp-session-id']).toBeUndefined();
+    const result = init.json().result;
+    expect(result.serverInfo.name).toBe('itinera');
+    expect(result.capabilities.tools).toBeDefined();
+    expect(result.instructions).toMatch(/one 'day' section per date/);
+
+    const tools = (await post('tools/list')).json().result.tools as { name: string; annotations: Record<string, boolean> }[];
+    const names = tools.map((tool) => tool.name);
+    expect(names).toEqual(expect.arrayContaining(['list_trips', 'get_trip', 'add_place', 'optimize_day', 'get_day_route']));
+    // Nothing for attachments, photos, tokens or deleting trips.
+    expect(names.filter((n) => /attachment|photo|token|delete_trip/.test(n))).toEqual([]);
+    const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool.annotations]));
+    expect(byName.get_trip).toMatchObject({ readOnlyHint: true });
+    expect(byName.add_note).toMatchObject({ readOnlyHint: false, destructiveHint: false });
+    expect(byName.delete_item).toMatchObject({ readOnlyHint: false, destructiveHint: true });
+  });
+
+  it('refuses requests without a valid token, and other methods', async () => {
+    const anonymous = await t.app.inject({
+      method: 'POST',
+      url: '/mcp',
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    });
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.headers['www-authenticate']).toBe('Bearer');
+    expect((await post('tools/list', {}, 'Bearer itn_unbekannt')).statusCode).toBe(401);
+    // A browser session is no way in: the endpoint has no CSRF protection of its own.
+    const cookie = await client.request({
+      method: 'POST',
+      url: '/mcp',
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    });
+    expect(cookie.statusCode).toBe(401);
+    for (const method of ['GET', 'DELETE'] as const) {
+      const response = await t.app.inject({ method, url: '/mcp', headers: { authorization: `Bearer ${token}` } });
+      expect(response.statusCode).toBe(405);
+      expect(response.headers.allow).toBe('POST');
+    }
+  });
+
+  it('gives a compact planning view of a trip, with photo counts instead of photos', async () => {
+    const { trip, day, tower } = await plannedTrip();
+    expect((await call('list_trips')).data).toEqual([expect.objectContaining({ id: trip.id, title: trip.title, placeCount: 2 })]);
+
+    const { data, content } = await call('get_trip', { tripId: trip.id });
+    expect(data.trip).toMatchObject({ id: trip.id, startDate: '2026-05-01', timeZone: 'Europe/Lisbon', currency: 'EUR' });
+    expect(data.sections.map((s: { type: string }) => s.type)).toEqual(['list', 'day', 'day', 'day']);
+    const items = data.sections.find((s: { id: string }) => s.id === day.id).items;
+    expect(items).toEqual([
+      expect.objectContaining({
+        id: tower.id,
+        kind: 'place',
+        name: 'Torre de Belém',
+        placeId: 'mock_belem_tower',
+        photoCount: 30,
+      }),
+      expect.objectContaining({ kind: 'place', placeId: 'mock_alfama' }),
+    ]);
+    expect(items[1].photoCount).toBeUndefined();
+    expect(data.assignedPhotoCount).toBe(30);
+    expect(data.expenses).toMatchObject({ total: 0, expenseCount: 0 });
+    // No photo lists or asset ids, no attachments.
+    expect(content[0]!.text).not.toMatch(/asset-|assetId|photos"/);
+  });
+
+  it('edits the plan through the API: notes, times, moves and leg modes', async () => {
+    const { trip, day, tower } = await plannedTrip();
+    const list = trip.sections.find((s) => s.type === 'list')!;
+
+    const note = await call('add_note', { tripId: trip.id, sectionId: day.id, text: 'Tram 28 nehmen', position: 0 });
+    expect(note.data.item).toMatchObject({ kind: 'note', text: 'Tram 28 nehmen' });
+    expect(note.data.section.items.map((i: { kind: string }) => i.kind)).toEqual(['note', 'place', 'place']);
+
+    const timed = await call('update_item', {
+      tripId: trip.id,
+      itemId: tower.id,
+      startTime: '10:00',
+      endTime: '11:30',
+      legModeToNext: 'WALK',
+    });
+    expect(timed.data.item).toMatchObject({ startTime: '10:00', endTime: '11:30', legModeToNext: 'WALK' });
+
+    const moved = await call('update_item', { tripId: trip.id, itemId: tower.id, sectionId: list.id });
+    expect(moved.data.section).toMatchObject({ id: list.id });
+    const after = (await client.get(`/api/trips/${trip.id}`)).json() as TripDetail;
+    expect(after.sections.find((s) => s.id === list.id)!.items.map((i) => i.id)).toEqual([tower.id]);
+    // Touched like any other change, so the web app sees it.
+    expect(after.updatedAt > trip.updatedAt).toBe(true);
+
+    const removed = await call('delete_item', { tripId: trip.id, itemId: tower.id });
+    expect(removed.data).toMatchObject({ deleted: tower.id });
+    expect((await call('restore_item', { tripId: trip.id, itemId: tower.id })).data.item).toMatchObject({ id: tower.id });
+  });
+
+  it('adds places, routes and optimizes a day', async () => {
+    const { trip, day } = await plannedTrip();
+    const added = await call('add_place', { tripId: trip.id, sectionId: day.id, placeId: 'mock_jeronimos', startTime: '15:00' });
+    expect(added.data.item).toMatchObject({ name: 'Mosteiro dos Jerónimos', startTime: '15:00' });
+
+    const route = await call('get_day_route', { tripId: trip.id, sectionId: day.id });
+    expect(route.data.legs).toHaveLength(2);
+    expect(route.data.legs[0]).toMatchObject({ mode: 'DRIVE', estimated: true });
+    expect(route.data.legs[0]).not.toHaveProperty('polyline');
+    // Days are named by their date.
+    expect(route.data).toMatchObject({ date: '2026-05-01' });
+    expect(route.data).not.toHaveProperty('title');
+
+    const optimized = await call('optimize_day', { tripId: trip.id, sectionId: day.id });
+    expect(optimized.data.previousOrder).toHaveLength(3);
+    expect(optimized.data.section.items).toHaveLength(3);
+  });
+
+  it('turns API errors into tool errors with the app message, and keeps users apart', async () => {
+    const { trip, day } = await plannedTrip();
+    const wrong = await call('add_note', { tripId: trip.id, sectionId: day.id, text: 'Koffer packen', type: 'todo' });
+    expect(wrong).toMatchObject({
+      isError: true,
+      content: [{ type: 'text', text: 'Dieser Eintrag passt nicht in diesen Abschnitt' }],
+    });
+    expect((await call('delete_section', { tripId: trip.id, sectionId: day.id })).content[0]!.text).toMatch(/Tage entstehen/);
+    expect((await call('get_trip', { tripId: 'nicht-da' })).isError).toBe(true);
+
+    const other = await new Client(t.app).register('gast@example.com');
+    const foreign = ((await other.post('/api/tokens', { name: 'Gast' })).json() as CreatedApiToken).token;
+    const response = await post('tools/call', { name: 'get_trip', arguments: { tripId: trip.id } }, `Bearer ${foreign}`);
+    expect(response.json().result).toMatchObject({ isError: true, content: [{ text: 'Reise nicht gefunden' }] });
+    const edit = await post(
+      'tools/call',
+      { name: 'update_trip', arguments: { tripId: trip.id, title: 'Gekapert' } },
+      `Bearer ${foreign}`,
+    );
+    expect(edit.json().result.isError).toBe(true);
+    expect(((await client.get(`/api/trips/${trip.id}`)).json() as TripDetail).title).toBe(trip.title);
+  });
+
+  it('searches places near the trip and works with the saved places list', async () => {
+    const { trip, day } = await plannedTrip();
+    const found = await call('search_places', { query: 'Belém', tripId: trip.id });
+    expect(found.data[0]).toMatchObject({ placeId: expect.stringMatching(/^mock_/), distanceKm: expect.any(Number) });
+
+    const saved = await call('save_place', { placeId: 'mock_jeronimos', notes: 'Kreuzgang!' });
+    expect((await call('list_saved_places', { tripId: trip.id })).data).toMatchObject({
+      total: 1,
+      places: [{ id: saved.data.id }],
+    });
+    const added = await call('add_saved_place_to_trip', { savedPlaceId: saved.data.id, tripId: trip.id, sectionId: day.id });
+    expect(added.data.item).toMatchObject({ placeId: 'mock_jeronimos', notes: 'Kreuzgang!' });
+  });
+
+  const fetchTrip = async (id: string) => (await client.get(`/api/trips/${id}`)).json() as TripDetail;
+  const mcpHeaders = () => ({
+    authorization: `Bearer ${token}`,
+    accept: 'application/json, text/event-stream',
+    'content-type': 'application/json',
+  });
+
+  it('creates and edits trips and sections, and reorders items', async () => {
+    const created = await call('create_trip', {
+      destinationPlaceId: 'mock_porto_city',
+      startDate: '2026-06-01',
+      endDate: '2026-06-02',
+      title: 'Porto',
+    });
+    expect(created.data.trip).toMatchObject({ title: 'Porto', timeZone: 'Europe/Lisbon' });
+    // Days are named by their date: no empty titles.
+    expect(created.data.sections[1]).toEqual({ id: expect.any(String), type: 'day', date: '2026-06-01', itemCount: 0 });
+    const tripId = created.data.trip.id as string;
+
+    const updated = await call('update_trip', { tripId, budget: 800, currency: 'CHF', notes: 'Rabelo-Fahrt' });
+    expect(updated.data.trip).toMatchObject({ budget: 800, currency: 'CHF', notes: 'Rabelo-Fahrt' });
+    const section = await call('create_section', { tripId, type: 'checklist', title: 'Packliste' });
+    expect(section.data.sections.map((s: { title?: string }) => s.title)).toContain('Packliste');
+    const day = created.data.sections[1].id as string;
+    const renamed = await call('update_section', { tripId, sectionId: day, subtitle: 'Ribeira', travelMode: 'WALK' });
+    expect(renamed.data).toEqual({
+      id: day,
+      type: 'day',
+      subtitle: 'Ribeira',
+      date: '2026-06-01',
+      travelMode: 'WALK',
+      itemCount: 0,
+    });
+
+    const a = (await call('add_place', { tripId, sectionId: day, placeId: 'mock_ribeira' })).data.item.id as string;
+    const b = (await call('add_note', { tripId, sectionId: day, text: 'Mittagspause' })).data.item.id as string;
+    const reordered = await call('reorder_items', { tripId, sections: [{ sectionId: day, itemIds: [b, a] }] });
+    expect(reordered.data[0].items.map((i: { id: string }) => i.id)).toEqual([b, a]);
+    expect((await call('delete_section', { tripId, sectionId: section.data.id })).data.sections).toHaveLength(3);
+  });
+
+  it('reads place details and recommendations without photo lists', async () => {
+    const trip = await client.createTrip();
+    const details = await call('get_place_details', { placeId: 'mock_belem_tower' });
+    expect(details.data).toMatchObject({ name: 'Torre de Belém', placeId: 'mock_belem_tower' });
+    expect(details.data).not.toHaveProperty('photos');
+    const recommended = await call('get_recommendations', { tripId: trip.id, category: 'attractions' });
+    expect(recommended.data.length).toBeGreaterThan(0);
+    expect(recommended.data[0]).toMatchObject({ placeId: expect.stringMatching(/^mock_/) });
+  });
+
+  it('manages reservations, expenses and the saved places list', async () => {
+    const trip = await client.createTrip();
+    const hotel = await call('add_reservation', {
+      tripId: trip.id,
+      type: 'lodging',
+      title: 'Hotel Baixa',
+      placeId: 'mock_hotel_baixa',
+      startAt: '2026-05-01T15:00',
+      endAt: '2026-05-03T11:00',
+      cost: 300,
+    });
+    expect(hotel.data).toMatchObject({ type: 'lodging', cost: 300, place: { placeId: 'mock_hotel_baixa' } });
+    const reservationId = hotel.data.id as string;
+    const refused = await call('update_reservation', { tripId: trip.id, reservationId, endAt: '2026-04-30T11:00' });
+    expect(refused).toMatchObject({ isError: true, content: [{ text: 'Ende liegt vor dem Beginn' }] });
+    const coded = await call('update_reservation', { tripId: trip.id, reservationId, confirmationCode: 'AB12' });
+    expect(coded.data).toMatchObject({ confirmationCode: 'AB12', cost: 300 });
+
+    const dinner = await call('add_expense', { tripId: trip.id, title: 'Fado-Abend', amount: 45.5, category: 'food' });
+    expect(dinner.data.expense).toMatchObject({ title: 'Fado-Abend', amount: 45.5 });
+    const expenseId = dinner.data.expense.id as string;
+    await call('update_expense', { tripId: trip.id, expenseId, amount: 50 });
+    // Reservation costs count under their category, largest first, as in the budget view.
+    const { data } = await call('list_expenses', { tripId: trip.id });
+    expect(data.summary).toMatchObject({ total: 350, reservationCostsTotal: 300, byCategory: { lodging: 300, food: 50 } });
+    expect(Object.keys(data.summary.byCategory)).toEqual(['lodging', 'food']);
+    expect((await call('delete_expense', { tripId: trip.id, expenseId })).data.summary.total).toBe(300);
+    expect((await call('delete_reservation', { tripId: trip.id, reservationId })).data).toEqual({ deleted: reservationId });
+    expect((await fetchTrip(trip.id)).reservations).toEqual([]);
+
+    const saved = await call('save_place', { placeId: 'mock_castelo' });
+    expect((await call('delete_saved_place', { savedPlaceId: saved.data.id })).data).toEqual({ deleted: saved.data.id });
+    expect((await call('list_saved_places')).data).toEqual({ total: 0, places: [] });
+    expect((await call('delete_saved_place', { savedPlaceId: saved.data.id })).isError).toBe(true);
+  });
+
+  it('refuses a change as a whole instead of saving part of it', async () => {
+    const { trip, day, tower } = await plannedTrip();
+    const dayItems = async () => (await fetchTrip(trip.id)).sections.find((s) => s.id === day.id)!.items;
+    const addCastle = (times: object) =>
+      post('tools/call', {
+        name: 'add_place',
+        arguments: { tripId: trip.id, sectionId: day.id, placeId: 'mock_castelo', ...times },
+      });
+
+    // Times the app would refuse are refused before the place exists.
+    for (const times of [{ startTime: '24:00' }, { startTime: '9:00' }, { startTime: '12:00', endTime: '11:00' }]) {
+      const body = (await addCastle(times)).json();
+      expect(body.result?.isError ?? !!body.error, JSON.stringify(times)).toBe(true);
+      expect(await dayItems()).toHaveLength(2);
+    }
+    // With valid times it is one call: the place comes with them.
+    const castle = JSON.parse((await addCastle({ startTime: '09:00', endTime: '10:00' })).json().result.content[0].text);
+    expect(castle.item).toMatchObject({ startTime: '09:00', endTime: '10:00' });
+
+    const note = (await call('add_note', { tripId: trip.id, sectionId: day.id, text: 'Original' })).data.item.id as string;
+    const noteLeg = await call('update_item', { tripId: trip.id, itemId: note, text: 'Geändert', legModeToNext: 'WALK' });
+    expect(noteLeg).toMatchObject({ isError: true, content: [{ text: 'Etappen gibt es nur zwischen zwei Orten dieser Reise' }] });
+
+    const places = (await dayItems()).filter((i) => i.place);
+    const last = places[places.length - 1]!;
+    const lastLeg = await call('update_item', { tripId: trip.id, itemId: last.id, startTime: '09:30', legModeToNext: 'WALK' });
+    expect(lastLeg.content[0]!.text).toBe('Nach diesem Ort folgt in seinem Abschnitt kein weiterer Ort');
+
+    const checklist = await client.post(`/api/trips/${trip.id}/sections`, { type: 'checklist', title: 'Packliste' });
+    const checklistId = (checklist.json() as { id: string }).id;
+    const wrongSection = await call('update_item', { tripId: trip.id, itemId: tower.id, notes: 'Neu', sectionId: checklistId });
+    expect(wrongSection.content[0]!.text).toBe('Dieser Eintrag passt nicht in diesen Abschnitt');
+
+    const backwards = await call('update_item', { tripId: trip.id, itemId: last.id, endTime: '08:00', notes: 'Neu' });
+    expect(backwards.content[0]!.text).toBe('Endzeit liegt vor der Startzeit');
+
+    const items = await dayItems();
+    expect(items.find((i) => i.id === note)).toMatchObject({ text: 'Original' });
+    expect(items.find((i) => i.id === last.id)).toMatchObject({ startTime: '09:00', notes: '', legMode: null });
+    expect(items.find((i) => i.id === tower.id)).toMatchObject({ notes: '' });
+
+    // A leg mode for the place that follows after the move works in the same call.
+    const moved = await call('update_item', { tripId: trip.id, itemId: last.id, position: 0, legModeToNext: 'BICYCLE' });
+    expect(moved.data.item).toMatchObject({ legModeToNext: 'BICYCLE' });
+    expect(moved.data.section.items[0].id).toBe(last.id);
+  });
+
+  it('acknowledges notifications, answers broken JSON in JSON-RPC and refuses other methods', async () => {
+    const headers = mcpHeaders();
+    const notify = { jsonrpc: '2.0', method: 'notifications/initialized' };
+    expect((await t.app.inject({ method: 'POST', url: '/mcp', headers, payload: notify })).statusCode).toBe(202);
+    const broken = await t.app.inject({ method: 'POST', url: '/mcp', headers, payload: '{"jsonrpc":' });
+    expect(broken.statusCode).toBe(400);
+    expect(broken.json()).toEqual({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' }, id: null });
+    expect((await t.app.inject({ method: 'POST', url: '/mcp', headers, payload: '' })).json().error.code).toBe(-32700);
+    const huge = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { padding: 'x'.repeat(1024 * 1024) } };
+    const tooLarge = await t.app.inject({ method: 'POST', url: '/mcp', headers, payload: huge });
+    expect(tooLarge.statusCode).toBe(413);
+    expect(tooLarge.json()).toEqual({ jsonrpc: '2.0', error: { code: -32600, message: 'Request too large' }, id: null });
+    for (const method of ['PUT', 'PATCH'] as const) {
+      expect((await t.app.inject({ method, url: '/mcp', headers, payload: {} })).statusCode).toBe(405);
+    }
+  });
+
+  it('calls the API with the caller’s address, and limits the endpoint per address', async () => {
+    const trip = await client.createTrip();
+    const inject = vi.spyOn(t.app, 'inject');
+    const viaMcp = (id: number) =>
+      t.app.inject({
+        method: 'POST',
+        url: '/mcp',
+        headers: mcpHeaders(),
+        remoteAddress: '203.0.113.7',
+        payload: { jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'get_trip', arguments: { tripId: trip.id } } },
+      });
+    expect((await viaMcp(1)).statusCode).toBe(200);
+    const inner = (inject.mock.calls as unknown as [{ url: string; remoteAddress?: string }][]).map(([options]) => options);
+    expect(inner.filter((o) => o.url !== '/mcp')).toEqual([
+      expect.objectContaining({ url: `/api/trips/${trip.id}`, remoteAddress: '203.0.113.7' }),
+    ]);
+    inject.mockRestore();
+
+    for (let i = 2; i <= 120; i++) await viaMcp(i);
+    const limited = await viaMcp(121);
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toMatchObject({ jsonrpc: '2.0', error: { code: -32000 }, id: null });
+    expect(limited.headers['retry-after']).toBeDefined();
+    expect((await post('tools/list')).statusCode).toBe(200);
+  });
+});

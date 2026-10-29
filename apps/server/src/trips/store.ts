@@ -414,13 +414,13 @@ export class TripStore {
   createItem(
     tripId: string,
     sectionId: string,
-    input: { type: ItemType; text?: string; notes?: string; place?: PlaceSnapshot },
+    input: { type: ItemType; text?: string; notes?: string; place?: PlaceSnapshot; startTime?: string; endTime?: string },
   ): Item {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO items (id, trip_id, section_id, type, position, text, notes, place_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, trip_id, section_id, type, position, text, notes, place_json, start_time, end_time, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -431,6 +431,8 @@ export class TripStore {
         input.text ?? '',
         input.notes ?? '',
         input.place ? JSON.stringify(input.place) : null,
+        input.startTime ?? null,
+        input.endTime ?? null,
         now(),
       );
     return this.getItem(id);

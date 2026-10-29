@@ -78,6 +78,17 @@ export const EXPENSE_CATEGORIES = [
 ] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
+/** The budget category a reservation's cost counts under (the budget view and the MCP summary alike). */
+export const RESERVATION_EXPENSE_CATEGORIES: Record<ReservationType, ExpenseCategory> = {
+  flight: 'flights',
+  lodging: 'lodging',
+  rental_car: 'transport',
+  restaurant: 'food',
+  transport: 'transport',
+  activity: 'activities',
+  other: 'other',
+};
+
 export const PLACES_PROVIDERS = ['google', 'mock', 'disabled'] as const;
 export type PlacesProviderName = (typeof PLACES_PROVIDERS)[number];
 
@@ -363,6 +374,20 @@ export interface AppConfig {
   setupTokenRequired: boolean;
   /** Photo library (Immich) for the signed-in user; null when it is not set up or not theirs. */
   photos: { webUrl: string } | null;
+}
+
+/** A personal access token for the API and the MCP endpoint (AI assistants); the secret itself is never listed. */
+export interface ApiToken {
+  id: string;
+  name: string;
+  createdAt: string;
+  /** Updated at most once a minute; null until the token is first used. */
+  lastUsedAt: string | null;
+}
+
+/** A new access token: the secret is only ever returned here. */
+export interface CreatedApiToken extends ApiToken {
+  token: string;
 }
 
 export interface ApiErrorBody {

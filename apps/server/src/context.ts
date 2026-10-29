@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { Trip, TripMutationResult, User } from '@itinera/shared';
 import type { AuthStore } from './auth/store';
+import type { ApiTokenStore } from './auth/tokens';
 import type { Config } from './config';
 import type { Db } from './db/database';
 import { HttpError } from './http/errors';
@@ -15,6 +16,7 @@ export interface AppContext {
   config: Config;
   db: Db;
   auth: AuthStore;
+  tokens: ApiTokenStore;
   trips: TripStore;
   extras: TripExtrasStore;
   places: PlacesService;

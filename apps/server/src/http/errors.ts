@@ -1,4 +1,4 @@
-import type { FastifyError, FastifyInstance } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ZodError, type ZodType } from 'zod';
 import type { ApiErrorBody } from '@itinera/shared';
 import { StoreError, type StoreErrorKind } from '../trips/errors';
@@ -40,36 +40,39 @@ const sqliteCode = (error: unknown) =>
   error instanceof Error && 'code' in error ? (error as { code: unknown }).code : undefined;
 export const isUniqueViolation = (error: unknown) => sqliteCode(error) === 'SQLITE_CONSTRAINT_UNIQUE';
 
+/** Answers any error as the API's JSON error body; scopes with their own handler fall back to it. */
+export function sendError(error: FastifyError | HttpError | Error, request: FastifyRequest, reply: FastifyReply): void {
+  let body: ApiErrorBody;
+  let status: number;
+  if (error instanceof HttpError) {
+    status = error.statusCode;
+    body = { error: error.code, message: error.message, details: error.details };
+  } else if (error instanceof StoreError) {
+    const [code, name] = STORE_STATUS[error.kind];
+    status = code;
+    body = { error: name, message: error.message };
+  } else if (sqliteCode(error) === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
+    // The parent (trip, section, reservation) was deleted while this request waited for Google.
+    // Logged, so a real bug (a wrong parent id) does not hide behind the 404.
+    request.log.warn({ err: error, route: request.routeOptions.url }, 'foreign key violation answered as 404');
+    status = 404;
+    body = { error: 'not_found', message: 'Der Eintrag existiert nicht mehr' };
+  } else if (error instanceof ZodError) {
+    const http = validationError(error);
+    status = http.statusCode;
+    body = { error: http.code, message: http.message, details: http.details };
+  } else if ('statusCode' in error && typeof error.statusCode === 'number' && error.statusCode < 500) {
+    // Fastify's own client errors: malformed JSON, body too large, rate limit, ...
+    status = error.statusCode;
+    body = { error: error.code ?? 'bad_request', message: error.message };
+  } else {
+    request.log.error({ err: error }, 'unhandled error');
+    status = 500;
+    body = { error: 'internal', message: 'Interner Fehler' };
+  }
+  void reply.status(status).send(body);
+}
+
 export function registerErrorHandler(app: FastifyInstance): void {
-  app.setErrorHandler((error: FastifyError | HttpError | Error, request, reply) => {
-    let body: ApiErrorBody;
-    let status: number;
-    if (error instanceof HttpError) {
-      status = error.statusCode;
-      body = { error: error.code, message: error.message, details: error.details };
-    } else if (error instanceof StoreError) {
-      const [code, name] = STORE_STATUS[error.kind];
-      status = code;
-      body = { error: name, message: error.message };
-    } else if (sqliteCode(error) === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
-      // The parent (trip, section, reservation) was deleted while this request waited for Google.
-      // Logged, so a real bug (a wrong parent id) does not hide behind the 404.
-      request.log.warn({ err: error, route: request.routeOptions.url }, 'foreign key violation answered as 404');
-      status = 404;
-      body = { error: 'not_found', message: 'Der Eintrag existiert nicht mehr' };
-    } else if (error instanceof ZodError) {
-      const http = validationError(error);
-      status = http.statusCode;
-      body = { error: http.code, message: http.message, details: http.details };
-    } else if ('statusCode' in error && typeof error.statusCode === 'number' && error.statusCode < 500) {
-      // Fastify's own client errors: malformed JSON, body too large, rate limit, ...
-      status = error.statusCode;
-      body = { error: error.code ?? 'bad_request', message: error.message };
-    } else {
-      request.log.error({ err: error }, 'unhandled error');
-      status = 500;
-      body = { error: 'internal', message: 'Interner Fehler' };
-    }
-    void reply.status(status).send(body);
-  });
+  app.setErrorHandler(sendError);
 }

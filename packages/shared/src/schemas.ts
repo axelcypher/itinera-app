@@ -118,6 +118,9 @@ export const createItemSchema = z.discriminatedUnion('type', [
     placeId: placeIdSchema,
     sessionToken: sessionTokenSchema,
     notes: z.string().max(10_000).optional(),
+    // Planned straight away (AI assistants), so a place never exists without the times it was added with.
+    startTime: timeOfDaySchema.optional(),
+    endTime: timeOfDaySchema.optional(),
   }),
   z.object({ type: z.literal('note'), text: z.string().trim().min(1).max(10_000) }),
   z.object({ type: z.literal('todo'), text: shortText(500).min(1) }),
@@ -254,6 +257,14 @@ export const createSavedPlaceSchema = z.object({
 export type CreateSavedPlaceInput = z.infer<typeof createSavedPlaceSchema>;
 export const updateSavedPlaceSchema = z.object({ notes: z.string().max(10_000) });
 export type UpdateSavedPlaceInput = z.infer<typeof updateSavedPlaceSchema>;
+
+/** Access tokens for AI assistants: one per device or tool is plenty. */
+export const MAX_API_TOKENS = 20;
+/** Marks the secret as an Itinera token (and lets secret scanners recognise it). */
+export const API_TOKEN_PREFIX = 'itn_';
+
+export const createApiTokenSchema = z.object({ name: shortText(100).min(1, 'Bitte einen Namen angeben') });
+export type CreateApiTokenInput = z.infer<typeof createApiTokenSchema>;
 
 export const createShareSchema = z.object({ notes: z.boolean().default(false) });
 export type CreateShareInput = z.input<typeof createShareSchema>;

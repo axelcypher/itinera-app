@@ -241,4 +241,20 @@ export const migrations: Migration[] = [
       ALTER TABLE items ADD COLUMN hidden_on_map INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    id: 11,
+    name: 'personal access tokens',
+    sql: `
+      -- Bearer tokens for the API and the MCP endpoint (AI assistants); only the sha256 of the secret is kept.
+      CREATE TABLE api_tokens (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        last_used_at TEXT
+      );
+      CREATE INDEX api_tokens_user ON api_tokens(user_id);
+    `,
+  },
 ];

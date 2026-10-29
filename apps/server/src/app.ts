@@ -7,6 +7,7 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { AuthStore } from './auth/store';
+import { ApiTokenStore } from './auth/tokens';
 import type { Config } from './config';
 import type { AppContext } from './context';
 import { snapshotDatabase } from './db/backup';
@@ -20,9 +21,12 @@ import { PlacesService } from './places/service';
 import { authRoutes, SESSION_COOKIE, setSessionCookie } from './routes/auth';
 import { exportRoutes } from './routes/export';
 import { extrasRoutes } from './routes/extras';
+import { TOKEN_ROUTES } from './mcp/server';
+import { MCP_PATH, mcpRoutes } from './routes/mcp';
 import { photoRoutes } from './routes/photos';
 import { savedPlacesRoutes } from './routes/saved';
 import { shareRoutes } from './routes/share';
+import { tokenRoutes } from './routes/tokens';
 import { SavedPlacesStore } from './saved/store';
 import { placesRoutes } from './routes/places';
 import { tripRoutes } from './routes/trips';
@@ -34,6 +38,23 @@ const HOUSEKEEPING_INTERVAL_MS = 60 * 60 * 1000;
 
 export const CSRF_HEADER = 'x-requested-with';
 export const CSRF_VALUE = 'itinera';
+
+/** Routes that need no user: a Bearer header there is ignored and they answer as to anyone. */
+const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
+  '/api/health',
+  '/api/config',
+  '/api/calendar/:file',
+  '/api/public/:token',
+  '/api/public/:token/places/:placeId',
+  '/api/public/:token/place-photo',
+  '/api/public/:token/photos/:photoId',
+]);
+
+/** The credentials of an `Authorization: Bearer …` header ('' when empty); null for no or another scheme. */
+function bearerToken(header: string | undefined): string | null {
+  const match = header ? /^Bearer(?:\s+(.*))?$/i.exec(header.trim()) : null;
+  return match ? (match[1] ?? '').trim() : null;
+}
 
 export interface BuildOptions {
   db?: Db;
@@ -107,6 +128,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     config,
     db,
     auth: new AuthStore(db, config.sessionDays),
+    tokens: new ApiTokenStore(db),
     trips: new TripStore(db),
     extras: new TripExtrasStore(db),
     places: new PlacesService(db, options.provider ?? createProvider(config), config.placesLanguage, app.log),
@@ -177,7 +199,25 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   app.addHook('onRequest', async (request, reply) => {
     // The matched route decides, not the raw URL: "/%61pi/…" reaches the same handlers as "/api/…".
     const route = request.routeOptions.url;
-    if (!route?.startsWith('/api/')) return;
+    const mcp = route === MCP_PATH;
+    if (!route?.startsWith('/api/') && !mcp) return;
+    const bearer = bearerToken(request.headers.authorization);
+    if (bearer !== null && PUBLIC_ROUTES.has(route)) return;
+    if (bearer !== null || mcp) {
+      // A token request ignores cookies, and needs no CSRF header: a cross-site page cannot make the
+      // browser send an Authorization header, so it is no ambient credential.
+      // Only what the MCP tools use: a leaked token must not mint tokens, share or delete trips.
+      if (!mcp && !TOKEN_ROUTES.has(`${request.method} ${route}`)) {
+        throw new HttpError(403, 'session_required', 'Nur mit einer Anmeldung im Browser möglich, nicht mit einem Zugriffstoken');
+      }
+      const user = bearer ? ctx.tokens.resolve(bearer) : undefined;
+      if (!user) {
+        void reply.header('WWW-Authenticate', 'Bearer');
+        throw new HttpError(401, 'invalid_token', bearer ? 'Zugriffstoken ungültig oder widerrufen' : 'Zugriffstoken fehlt');
+      }
+      request.user = user;
+      return;
+    }
     // A custom header cannot be set cross-site without a CORS preflight, which this API never grants;
     // together with SameSite=Lax cookies that blocks CSRF on every state-changing call.
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && request.headers[CSRF_HEADER] !== CSRF_VALUE) {
@@ -209,6 +249,8 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     await photoRoutes(api, ctx);
     await shareRoutes(api, ctx);
     await savedPlacesRoutes(api, ctx);
+    await tokenRoutes(api, ctx);
+    await mcpRoutes(api, ctx);
   });
 
   const webDist = config.webDist;
@@ -235,7 +277,10 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     // Files (hashed assets of an older build, favicon, …) get a real 404: an HTML page in their place
     // would only produce a confusing MIME error in the browser.
     const isFile = pathname.startsWith('/assets/') || /\.[a-z0-9]{1,8}$/i.test(pathname);
-    const isPageRequest = (request.method === 'GET' || request.method === 'HEAD') && !pathname.startsWith('/api/') && !isFile;
+    // Nor do /.well-known/ lookups: an MCP client probing for OAuth metadata after a 401 needs a plain "no".
+    const isMetadata = pathname.startsWith('/.well-known/');
+    const isPageRequest =
+      (request.method === 'GET' || request.method === 'HEAD') && !pathname.startsWith('/api/') && !isFile && !isMetadata;
     if (isPageRequest && indexHtml && fs.existsSync(indexHtml)) {
       // Client-side routes: every unknown page path gets the SPA shell. A public presentation link is
       // a secret: search engines must not index it even when it gets posted somewhere.

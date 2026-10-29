@@ -1,0 +1,735 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ShapeOutput, ZodRawShapeCompat } from '@modelcontextprotocol/sdk/server/zod-compat.js';
+import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
+import {
+  currencySchema,
+  EXPENSE_CATEGORIES,
+  haversineMeters,
+  isoDateSchema,
+  localDateTimeSchema,
+  placeIdSchema,
+  RECOMMENDATION_CATEGORIES,
+  RESERVATION_TYPES,
+  sectionAccepts,
+  timeOfDaySchema,
+  TRAVEL_MODES,
+  type ApiErrorBody,
+  type Expense,
+  type LatLng,
+  type PlaceDetails,
+  type PlaceSnapshot,
+  type Reservation,
+  type SavedPlace,
+  type Section,
+  type SectionRoute,
+  type TripDetail,
+  type TripMutationResult,
+  type TripSummary,
+  type UpdateItemInput,
+} from '@itinera/shared';
+import type { AppContext } from '../context';
+import { HttpError } from '../http/errors';
+import {
+  compactExpense,
+  compactItem,
+  compactPlace,
+  compactPlaceDetails,
+  compactReservation,
+  compactSavedPlace,
+  compactSection,
+  compactTrip,
+  compactTripMeta,
+  compactTripSummary,
+  expenseSummary,
+  sectionOutline,
+  sectionsOverview,
+} from './compact';
+
+/** Like the planner's "Merkliste in der Nähe". */
+const NEARBY_METERS = 50_000;
+const MAX_SEARCH_RESULTS = 10;
+const MAX_SAVED_RESULTS = 200;
+
+const INSTRUCTIONS = `Itinera is the user's personal trip planner (like Wanderlog). Everything you see and change here is the user's own data, and the web app shows changes immediately.
+
+Model:
+- A trip has a destination, a date range (up to 90 days), an IANA time zone, notes, a budget and a currency.
+- A trip is divided into sections, in this order: 'list' sections (collections of places and notes, e.g. "Orte zum Besuchen") and 'checklist' sections (to-dos), then exactly one 'day' section per date of the trip. Day sections come from the date range: they cannot be created or deleted, only renamed, given a subtitle or a travel mode.
+- Sections hold items in order: 'place' (a Google place with name, address, coordinates and placeId), 'note' (free text) and 'todo' (checklist entries only). Places and notes go into lists and days; todos only into checklists.
+- Times (startTime/endTime HH:MM) are local times in the trip's time zone. Reservation times (YYYY-MM-DDTHH:MM) are local at the reservation's place.
+- Between consecutive places of a section (notes in between are skipped) there is a travel leg. Its mode is the section's travelMode unless the place has its own legModeToNext.
+- Deleting an item hides it; restore_item brings it back within 24 hours.
+- Place ids are Google place ids: get them from search_places, get_recommendations or list_saved_places, never guess them.
+- The saved places list ("Merkliste") holds places to visit one day, independent of any trip.
+
+Work from get_trip: it returns all ids. Tool errors carry the app's message (in German); fix the input instead of retrying the same call. Ask the user before deleting things or making large changes to an existing plan.`;
+
+/**
+ * The API routes (method and route pattern) the tools call; a Bearer token reaches these and nothing
+ * else of /api. Share links, calendar feeds, exports, attachments, photos, deleting trips, the account
+ * and the tokens themselves stay with the browser session.
+ */
+export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
+  'GET /api/trips',
+  'POST /api/trips',
+  'GET /api/trips/:tripId',
+  'PATCH /api/trips/:tripId',
+  'GET /api/trips/:tripId/recommendations',
+  'POST /api/trips/:tripId/sections',
+  'PATCH /api/trips/:tripId/sections/:sectionId',
+  'DELETE /api/trips/:tripId/sections/:sectionId',
+  'POST /api/trips/:tripId/sections/:sectionId/optimize',
+  'GET /api/trips/:tripId/sections/:sectionId/route',
+  'POST /api/trips/:tripId/sections/:sectionId/items',
+  'PATCH /api/trips/:tripId/items/:itemId',
+  'DELETE /api/trips/:tripId/items/:itemId',
+  'POST /api/trips/:tripId/items/:itemId/restore',
+  'PUT /api/trips/:tripId/items/order',
+  'POST /api/trips/:tripId/reservations',
+  'PATCH /api/trips/:tripId/reservations/:reservationId',
+  'DELETE /api/trips/:tripId/reservations/:reservationId',
+  'POST /api/trips/:tripId/expenses',
+  'PATCH /api/trips/:tripId/expenses/:expenseId',
+  'DELETE /api/trips/:tripId/expenses/:expenseId',
+  'GET /api/places/:placeId',
+  'GET /api/saved-places',
+  'POST /api/saved-places',
+  'DELETE /api/saved-places/:savedId',
+]);
+
+/** A failed call, answered to the model as a tool error with the app's message. */
+class ToolError extends Error {}
+
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+type Api = <T>(method: Method, url: string, body?: object) => Promise<T>;
+
+/**
+ * Calls the REST API in-process with the caller's token, so validation, ownership checks, place
+ * lookups, rate limits (counted for the caller's address) and `touch` are the same as for the web app.
+ */
+function apiFor(app: FastifyInstance, request: FastifyRequest): Api {
+  const authorization = request.headers.authorization!;
+  return async <T>(method: Method, url: string, body?: object) => {
+    const response = await app.inject({ method, url, payload: body, headers: { authorization }, remoteAddress: request.ip });
+    if (response.statusCode >= 400) {
+      let message = `Fehler ${response.statusCode}`;
+      try {
+        message = (response.json() as ApiErrorBody).message || message;
+      } catch {
+        // Not JSON: keep the status.
+      }
+      throw new ToolError(message);
+    }
+    return (response.statusCode === 204 ? undefined : response.json()) as T;
+  };
+}
+
+const enc = encodeURIComponent;
+const tripPath = (tripId: string) => `/api/trips/${enc(tripId)}`;
+
+function findSection(trip: TripDetail, sectionId: string): Section {
+  const section = trip.sections.find((s) => s.id === sectionId.toLowerCase());
+  if (!section) throw new ToolError('Abschnitt nicht gefunden');
+  return section;
+}
+
+function findItem(trip: TripDetail, itemId: string) {
+  for (const section of trip.sections) {
+    const item = section.items.find((i) => i.id === itemId.toLowerCase());
+    if (item) return { item, section };
+  }
+  throw new ToolError('Eintrag nicht gefunden');
+}
+
+function itemView(trip: TripDetail, itemId: string) {
+  const { item, section } = findItem(trip, itemId);
+  const places = section.items.filter((i) => i.place);
+  const next = item.place ? (places[places.indexOf(item) + 1]?.id ?? null) : null;
+  const photos = trip.photos.filter((p) => p.itemId === item.id).length;
+  return { item: compactItem(item, next, photos), section: sectionOutline(section) };
+}
+
+const json = (value: unknown): CallToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+
+// ------------------------------------------------------------------ input fields
+
+const tripId = z.string().describe('Trip id (from list_trips)');
+const sectionId = z.string().describe('Section id (from get_trip)');
+const itemId = z.string().describe('Item id (from get_trip)');
+// The app's own field schemas, so a value the API would refuse never gets past the tool's input check.
+const placeId = placeIdSchema.describe('Google place id (from search_places, get_recommendations or list_saved_places)');
+const time = timeOfDaySchema.describe('Local time HH:MM (00:00–23:59) in the trip time zone');
+const date = isoDateSchema.describe('YYYY-MM-DD');
+const localDateTime = localDateTimeSchema
+  .nullable()
+  .describe('Local date and time YYYY-MM-DDTHH:MM at the reservation place; null clears it');
+const position = z.number().int().min(0).optional().describe('0-based index in the section; default: at the end');
+const travelMode = z.enum(TRAVEL_MODES);
+
+const reservationFields = {
+  title: z.string().max(200).optional(),
+  confirmationCode: z.string().max(100).optional(),
+  startAt: localDateTime.optional(),
+  endAt: localDateTime.optional(),
+  placeId: placeId.nullable().optional().describe('Google place id of the hotel, restaurant, airport …; null removes it'),
+  details: z
+    .record(z.string(), z.string())
+    .optional()
+    .describe(
+      'Type-specific fields, replacing all existing ones: flight: flightNumber, from, to, seat, startZone, endZone (IANA zones of departure/arrival when they differ from the place); lodging/restaurant: guests; rental_car: dropoff, car; transport: from, to, seat, startZone, endZone',
+    ),
+  cost: z.number().min(0).nullable().optional().describe('In the trip currency; counts towards the budget'),
+  notes: z.string().max(10_000).optional(),
+};
+
+const expenseFields = {
+  title: z.string().min(1).max(200),
+  amount: z.number().min(0).describe('In the trip currency'),
+  category: z.enum(EXPENSE_CATEGORIES),
+  date: date.nullable().optional(),
+  itemId: z.string().nullable().optional().describe('Place item this expense belongs to'),
+  notes: z.string().max(10_000).optional(),
+};
+
+const READ: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+/** Reads that ask Google (search, details, routes): billed per call, cached by the server. */
+const READ_GOOGLE: ToolAnnotations = { ...READ, openWorldHint: true };
+const ADD: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+// Edits overwrite what was there and deletes remove it: "destructive" in MCP's sense (not only additive).
+const EDIT: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+const DELETE: ToolAnnotations = EDIT;
+
+/** One MCP server per request (stateless transport), acting as the token's user. */
+export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: FastifyRequest): McpServer {
+  const server = new McpServer({ name: 'itinera', version: '1.0.0' }, { instructions: INSTRUCTIONS });
+  const api = apiFor(app, request);
+  const getTrip = (id: string) => api<TripDetail>('GET', tripPath(id));
+  const mutate = async (method: Method, url: string, body?: object) => api<TripMutationResult>(method, url, body);
+
+  const tool = <S extends ZodRawShapeCompat>(
+    name: string,
+    description: string,
+    annotations: ToolAnnotations,
+    inputSchema: S,
+    run: (args: ShapeOutput<S>) => Promise<unknown>,
+  ) => {
+    // The SDK's callback type is conditional on S, which TypeScript cannot resolve for a generic S.
+    server.registerTool(name, { description, inputSchema, annotations }, (async (args: ShapeOutput<S>) => {
+      try {
+        return json(await run(args));
+      } catch (error) {
+        // Errors of the app (also from services used directly) go to the model; anything else is a bug.
+        if (error instanceof ToolError || error instanceof HttpError) {
+          return { isError: true, content: [{ type: 'text', text: error.message }] } satisfies CallToolResult;
+        }
+        request.log.error({ err: error, tool: name }, 'mcp tool failed');
+        return { isError: true, content: [{ type: 'text', text: 'Interner Fehler' }] } satisfies CallToolResult;
+      }
+    }) as never);
+  };
+
+  /** Moves a just created or moved item to `index` of its section. */
+  const placeAt = async (trip: TripDetail, section: Section, id: string, index: number | undefined) => {
+    if (index === undefined) return trip;
+    const ids = section.items.map((i) => i.id).filter((i) => i !== id);
+    ids.splice(Math.min(index, ids.length), 0, id);
+    return (await mutate('PUT', `${tripPath(trip.id)}/items/order`, { sections: [{ sectionId: section.id, itemIds: ids }] }))
+      .trip;
+  };
+
+  // ------------------------------------------------------------------ trips
+
+  tool(
+    'list_trips',
+    "Lists the user's trips (id, title, destination, dates, time zone, number of places), newest first.",
+    READ,
+    {},
+    async () => (await api<TripSummary[]>('GET', '/api/trips')).map(compactTripSummary),
+  );
+
+  tool(
+    'get_trip',
+    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating, startTime/endTime, notes, checked, legModeToNext, hiddenOnMap, photoCount), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
+    READ,
+    { tripId },
+    async (args) => compactTrip(await getTrip(args.tripId)),
+  );
+
+  tool(
+    'create_trip',
+    'Creates a trip. The destination is a Google place id of a city, region or country (use search_places). One day section per date and the list "Orte zum Besuchen" are created; the time zone is taken from the destination.',
+    { ...ADD, openWorldHint: true },
+    {
+      destinationPlaceId: placeId,
+      startDate: date.describe('First day YYYY-MM-DD'),
+      endDate: date.describe('Last day YYYY-MM-DD (at most 90 days)'),
+      title: z.string().max(120).optional().describe('Default: "Reise nach <destination>"'),
+    },
+    async (args) => {
+      const { trip } = await mutate('POST', '/api/trips', args);
+      return { trip: compactTripMeta(trip), sections: sectionsOverview(trip) };
+    },
+  );
+
+  tool(
+    'update_trip',
+    "Changes a trip's details. Dates change together (startDate and endDate both): where the old and new range overlap, every day keeps its plan on its date; a completely shifted range takes the plan along day by day; items of days that fall away move to the first list. timeZone is an IANA zone (e.g. Europe/Lisbon), null for floating times.",
+    EDIT,
+    {
+      tripId,
+      title: z.string().min(1).max(120).optional(),
+      startDate: date.optional(),
+      endDate: date.optional(),
+      notes: z.string().max(50_000).optional().describe('Replaces the trip notes'),
+      budget: z.number().min(0).nullable().optional(),
+      currency: currencySchema.optional().describe('ISO code, e.g. EUR'),
+      timeZone: z.string().max(64).nullable().optional(),
+    },
+    async ({ tripId: id, ...patch }) => {
+      const { trip } = await mutate('PATCH', tripPath(id), patch);
+      return { trip: compactTripMeta(trip), sections: sectionsOverview(trip) };
+    },
+  );
+
+  // ------------------------------------------------------------------ places
+
+  tool(
+    'search_places',
+    'Free-text search for places at Google ("Pastéis de Belém", "Museen in Porto", "Strand bei Lagos"). With tripId, results are biased towards the trip destination and carry their distance from it. Returns up to 10 places with placeId, address, coordinates, category, rating and opening hours.',
+    READ_GOOGLE,
+    { query: z.string().trim().min(1).max(200), tripId: tripId.optional().describe('Bias results towards this trip') },
+    async (args) => {
+      const bias = args.tripId ? (await getTrip(args.tripId)).destination : undefined;
+      const places = await ctx.places.textSearch(args.query, bias);
+      return places.slice(0, MAX_SEARCH_RESULTS).map((place) => compactPlaceDetails(place, bias));
+    },
+  );
+
+  tool(
+    'get_place_details',
+    'Full Google details of a place: address, rating, category and types, price level, opening hours, website, phone, summary.',
+    READ_GOOGLE,
+    { placeId },
+    async (args) => compactPlaceDetails(await api<PlaceDetails>('GET', `/api/places/${enc(args.placeId)}`)),
+  );
+
+  tool(
+    'get_recommendations',
+    "Popular places at the trip's destination from Google, by category.",
+    READ_GOOGLE,
+    { tripId, category: z.enum(RECOMMENDATION_CATEGORIES).default('attractions') },
+    async (args) => {
+      const places = await api<PlaceSnapshot[]>('GET', `${tripPath(args.tripId)}/recommendations?category=${enc(args.category)}`);
+      return places.map(compactPlace);
+    },
+  );
+
+  // ---------------------------------------------------------------- sections
+
+  tool(
+    'create_section',
+    "Adds a list (places and notes) or a checklist (todos) to a trip. Lists and checklists come before the days. Day sections can't be created: they follow the trip dates.",
+    ADD,
+    { tripId, type: z.enum(['list', 'checklist']), title: z.string().min(1).max(120) },
+    async ({ tripId: id, ...body }) => {
+      const result = await mutate('POST', `${tripPath(id)}/sections`, body);
+      return { id: result.id, sections: sectionsOverview(result.trip) };
+    },
+  );
+
+  tool(
+    'update_section',
+    'Renames a section, sets its subtitle (e.g. a day\'s theme: "Altstadt & Fado") or its travel mode, which applies to every leg of the section without its own legModeToNext.',
+    EDIT,
+    {
+      tripId,
+      sectionId,
+      title: z.string().max(120).optional(),
+      subtitle: z.string().max(200).optional(),
+      travelMode: travelMode.optional(),
+    },
+    async ({ tripId: id, sectionId: sid, ...patch }) => {
+      const { trip } = await mutate('PATCH', `${tripPath(id)}/sections/${enc(sid)}`, patch);
+      const { items, ...section } = compactSection(findSection(trip, sid));
+      return { ...section, itemCount: items.length };
+    },
+  );
+
+  tool(
+    'delete_section',
+    'Deletes a list or checklist together with all its items; this cannot be undone. Day sections cannot be deleted (change the trip dates instead).',
+    DELETE,
+    { tripId, sectionId },
+    async (args) => {
+      const { trip } = await mutate('DELETE', `${tripPath(args.tripId)}/sections/${enc(args.sectionId)}`);
+      return { deleted: args.sectionId, sections: sectionsOverview(trip) };
+    },
+  );
+
+  // ------------------------------------------------------------------- items
+
+  tool(
+    'add_place',
+    'Adds a Google place to a list or day, optionally with times (endTime not before startTime) and notes. Returns the new item and the order of its section.',
+    { ...ADD, openWorldHint: true },
+    {
+      tripId,
+      sectionId,
+      placeId,
+      notes: z.string().max(10_000).optional(),
+      startTime: time.optional(),
+      endTime: time.optional(),
+      position,
+    },
+    async (args) => {
+      // One call with the times, so a refused time never leaves a place behind.
+      const created = await mutate('POST', `${tripPath(args.tripId)}/sections/${enc(args.sectionId)}/items`, {
+        type: 'place',
+        placeId: args.placeId,
+        notes: args.notes,
+        startTime: args.startTime,
+        endTime: args.endTime,
+      });
+      const trip = await placeAt(created.trip, findSection(created.trip, args.sectionId), created.id!, args.position);
+      return itemView(trip, created.id!);
+    },
+  );
+
+  tool(
+    'add_note',
+    'Adds a note (free text, to lists and days) or a todo (to checklists only) to a section. Returns the new item and the order of its section.',
+    ADD,
+    {
+      tripId,
+      sectionId,
+      text: z.string().trim().min(1).max(10_000),
+      type: z.enum(['note', 'todo']).default('note'),
+      position,
+    },
+    async (args) => {
+      const created = await mutate('POST', `${tripPath(args.tripId)}/sections/${enc(args.sectionId)}/items`, {
+        type: args.type,
+        text: args.text,
+      });
+      const trip = await placeAt(created.trip, findSection(created.trip, args.sectionId), created.id!, args.position);
+      return itemView(trip, created.id!);
+    },
+  );
+
+  tool(
+    'update_item',
+    "Changes an item: its text (notes and todos), notes (places), times, checked (todos), legModeToNext (the travel mode from this place to the next place of its section; null: the section's mode), hiddenOnMap (keeps a far-away place off the map), or moves it to another section and/or position. Only the given fields change.",
+    EDIT,
+    {
+      tripId,
+      itemId,
+      text: z.string().max(10_000).optional(),
+      notes: z.string().max(10_000).optional(),
+      startTime: time.nullable().optional().describe('Local time HH:MM in the trip time zone; null clears it'),
+      endTime: time.nullable().optional().describe('Local time HH:MM, not before startTime; null clears it'),
+      checked: z.boolean().optional(),
+      legModeToNext: travelMode.nullable().optional(),
+      hiddenOnMap: z.boolean().optional(),
+      sectionId: sectionId.optional().describe('Moves the item to this section (at the end unless position is given)'),
+      position,
+    },
+    async ({ tripId: id, itemId: iid, legModeToNext, sectionId: target, position: index, ...fields }) => {
+      const trip = await getTrip(id);
+      const { item, section: from } = findItem(trip, iid);
+      const to = target === undefined ? from : findSection(trip, target);
+      const moving = target !== undefined || index !== undefined;
+      // Everything is checked before the first write, so a refused change never leaves half of it saved.
+      if (to.id !== from.id && !sectionAccepts(to.type, item.type)) {
+        throw new ToolError('Dieser Eintrag passt nicht in diesen Abschnitt');
+      }
+      const start = fields.startTime === undefined ? item.startTime : fields.startTime;
+      const end = fields.endTime === undefined ? item.endTime : fields.endTime;
+      if (start && end && end < start) throw new ToolError('Endzeit liegt vor der Startzeit');
+      const order = to.items.filter((i) => i.id !== item.id);
+      if (moving) order.splice(Math.min(index ?? order.length, order.length), 0, item);
+      else order.splice(to.items.indexOf(item), 0, item);
+
+      const patch: UpdateItemInput = { ...fields };
+      if (legModeToNext !== undefined) {
+        if (!item.place) throw new ToolError('Etappen gibt es nur zwischen zwei Orten dieser Reise');
+        // A leg mode belongs to the pair of places it was chosen for: the place that follows after the move.
+        const places = order.filter((i) => i.place);
+        const next = places[places.indexOf(item) + 1];
+        if (legModeToNext && !next) throw new ToolError('Nach diesem Ort folgt in seinem Abschnitt kein weiterer Ort');
+        Object.assign(patch, legModeToNext ? { legMode: legModeToNext, legTo: next!.id } : { legMode: null });
+      }
+
+      let result = trip;
+      if (Object.values(patch).some((v) => v !== undefined)) {
+        result = (await mutate('PATCH', `${tripPath(id)}/items/${item.id}`, patch)).trip;
+      }
+      if (moving) {
+        const sections = [{ sectionId: to.id, itemIds: order.map((i) => i.id) }];
+        if (from.id !== to.id) {
+          sections.push({ sectionId: from.id, itemIds: from.items.filter((i) => i.id !== item.id).map((i) => i.id) });
+        }
+        result = (await mutate('PUT', `${tripPath(id)}/items/order`, { sections })).trip;
+      }
+      return itemView(result, item.id);
+    },
+  );
+
+  tool(
+    'reorder_items',
+    'Sets the order of items in one or more sections. To move items between sections, include both the section they leave and the one they join, and list each item in exactly one section. Items of a listed section that are left out keep their relative order after the listed ones.',
+    EDIT,
+    {
+      tripId,
+      sections: z
+        .array(z.object({ sectionId, itemIds: z.array(z.string()).describe('Item ids in their new order') }))
+        .min(1)
+        .max(100),
+    },
+    async (args) => {
+      const { trip } = await mutate('PUT', `${tripPath(args.tripId)}/items/order`, { sections: args.sections });
+      return args.sections.map((s) => sectionOutline(findSection(trip, s.sectionId)));
+    },
+  );
+
+  tool(
+    'delete_item',
+    'Deletes an item (place, note or todo). It can be brought back with restore_item within 24 hours.',
+    DELETE,
+    { tripId, itemId },
+    async (args) => {
+      const { trip } = await mutate('DELETE', `${tripPath(args.tripId)}/items/${enc(args.itemId)}`);
+      return { deleted: args.itemId, restorableWithin: '24 hours (restore_item)', sections: sectionsOverview(trip) };
+    },
+  );
+
+  tool(
+    'restore_item',
+    'Restores an item deleted within the last 24 hours at its old position.',
+    { ...ADD, idempotentHint: true },
+    { tripId, itemId },
+    async (args) =>
+      itemView((await mutate('POST', `${tripPath(args.tripId)}/items/${enc(args.itemId)}/restore`)).trip, args.itemId),
+  );
+
+  // ------------------------------------------------------------------ routes
+
+  tool(
+    'get_day_route',
+    'Travel legs between consecutive places of a section (usually a day) as currently planned: mode, duration and distance per leg, and totals. estimated: no route was found and the values are a straight-line estimate. fallbackMode: Google had no route for the mode (typically TRANSIT) and the car route stands in.',
+    READ_GOOGLE,
+    { tripId, sectionId },
+    async (args) => {
+      const trip = await getTrip(args.tripId);
+      const section = findSection(trip, args.sectionId);
+      const route = await api<SectionRoute>('GET', `${tripPath(trip.id)}/sections/${section.id}/route`);
+      const names = new Map(section.items.map((i) => [i.id, i.place?.name ?? '']));
+      const legs = route.segments.map((s) => ({
+        from: { id: s.fromItemId, name: names.get(s.fromItemId) },
+        to: { id: s.toItemId, name: names.get(s.toItemId) },
+        mode: s.mode,
+        durationMinutes: Math.round(s.durationSeconds / 60),
+        distanceKm: Math.round(s.distanceMeters / 100) / 10,
+        ...(s.estimated ? { estimated: true } : {}),
+        ...(s.fallbackMode ? { fallbackMode: s.fallbackMode } : {}),
+      }));
+      const seconds = route.segments.reduce((sum, s) => sum + s.durationSeconds, 0);
+      const meters = route.segments.reduce((sum, s) => sum + s.distanceMeters, 0);
+      return {
+        sectionId: section.id,
+        ...(section.title ? { title: section.title } : {}),
+        ...(section.date ? { date: section.date } : {}),
+        sectionMode: route.mode,
+        legs,
+        total: { durationMinutes: Math.round(seconds / 60), distanceKm: Math.round(meters / 100) / 10 },
+      };
+    },
+  );
+
+  tool(
+    'optimize_day',
+    'Reorders the places of a section to shorten the total straight-line distance (nearest neighbour + 2-opt) and SAVES the new order right away. Notes keep their slots; nothing changes with fewer than three places. fixStart (default true) keeps the first place first, fixEnd keeps the last place last. Times are not adjusted. Returns the previous and the new order; to undo, pass previousOrder to reorder_items.',
+    { ...EDIT, idempotentHint: false },
+    {
+      tripId,
+      sectionId,
+      fixStart: z.boolean().optional(),
+      fixEnd: z.boolean().optional(),
+    },
+    async ({ tripId: id, sectionId: sid, ...options }) => {
+      const before = findSection(await getTrip(id), sid);
+      const { trip } = await mutate('POST', `${tripPath(id)}/sections/${before.id}/optimize`, options);
+      return { previousOrder: before.items.map((i) => i.id), section: sectionOutline(findSection(trip, sid)) };
+    },
+  );
+
+  // ------------------------------------------------------------ saved places
+
+  tool(
+    'list_saved_places',
+    "The user's saved places (Merkliste), newest first. With tripId only those within 50 km of the trip's destination or one of its places, nearest first. query filters by name, address or notes. At most 200 entries.",
+    READ,
+    { tripId: tripId.optional(), query: z.string().trim().max(200).optional() },
+    async (args) => {
+      let saved = await api<SavedPlace[]>('GET', '/api/saved-places');
+      let from: LatLng | undefined;
+      if (args.tripId) {
+        const trip = await getTrip(args.tripId);
+        const anchors = [trip.destination, ...trip.sections.flatMap((s) => s.items.flatMap((i) => (i.place ? [i.place] : [])))];
+        saved = saved.filter((s) => anchors.some((a) => haversineMeters(a, s.place) <= NEARBY_METERS));
+        const origin = (from = trip.destination);
+        saved.sort((a, b) => haversineMeters(origin, a.place) - haversineMeters(origin, b.place));
+      }
+      if (args.query) {
+        const q = args.query.toLocaleLowerCase('de');
+        saved = saved.filter((s) =>
+          [s.place.name, s.place.address ?? '', s.notes].some((t) => t.toLocaleLowerCase('de').includes(q)),
+        );
+      }
+      return {
+        total: saved.length,
+        places: saved.slice(0, MAX_SAVED_RESULTS).map((s) => compactSavedPlace(s, from)),
+      };
+    },
+  );
+
+  tool(
+    'save_place',
+    'Puts a Google place on the saved places list (Merkliste), with optional notes. A place already on the list stays as it is (with its notes).',
+    { ...ADD, idempotentHint: true, openWorldHint: true },
+    { placeId, notes: z.string().max(10_000).optional() },
+    async (args) => compactSavedPlace(await api<SavedPlace>('POST', '/api/saved-places', args)),
+  );
+
+  tool(
+    'delete_saved_place',
+    'Removes a place from the saved places list (Merkliste). Trips that contain the place are not affected.',
+    DELETE,
+    { savedPlaceId: z.string().describe('Id from list_saved_places') },
+    async (args) => {
+      await api('DELETE', `/api/saved-places/${enc(args.savedPlaceId)}`);
+      return { deleted: args.savedPlaceId };
+    },
+  );
+
+  tool(
+    'add_saved_place_to_trip',
+    'Adds a saved place (Merkliste) with its notes to a list or day of a trip. It stays on the saved places list.',
+    ADD,
+    { savedPlaceId: z.string().describe('Id from list_saved_places'), tripId, sectionId, position },
+    async (args) => {
+      const saved = (await api<SavedPlace[]>('GET', '/api/saved-places')).find((s) => s.id === args.savedPlaceId.toLowerCase());
+      if (!saved?.place.placeId) throw new ToolError('Ort nicht auf der Merkliste');
+      const created = await mutate('POST', `${tripPath(args.tripId)}/sections/${enc(args.sectionId)}/items`, {
+        type: 'place',
+        placeId: saved.place.placeId,
+        notes: saved.notes || undefined,
+      });
+      const trip = await placeAt(created.trip, findSection(created.trip, args.sectionId), created.id!, args.position);
+      return itemView(trip, created.id!);
+    },
+  );
+
+  // ------------------------------------------------------------ reservations
+
+  const reservationView = (trip: TripDetail, id: string) => {
+    const reservation = trip.reservations.find((r: Reservation) => r.id === id.toLowerCase());
+    if (!reservation) throw new ToolError('Reservierung nicht gefunden');
+    return compactReservation(reservation, trip.attachments.filter((a) => a.reservationId === reservation.id).length);
+  };
+
+  tool(
+    'add_reservation',
+    'Adds a booking (flight, lodging, rental car, restaurant, transport, activity, other). The planner shows it on its days (departure, check-in/out, overnight stays); its cost counts towards the budget.',
+    { ...ADD, openWorldHint: true },
+    { tripId, type: z.enum(RESERVATION_TYPES), ...reservationFields },
+    async ({ tripId: id, ...body }) => {
+      const result = await mutate('POST', `${tripPath(id)}/reservations`, body);
+      return reservationView(result.trip, result.id!);
+    },
+  );
+
+  tool(
+    'update_reservation',
+    'Changes a reservation; only the given fields change (details are replaced as a whole).',
+    { ...EDIT, openWorldHint: true },
+    { tripId, reservationId: z.string(), type: z.enum(RESERVATION_TYPES).optional(), ...reservationFields },
+    async ({ tripId: id, reservationId, ...body }) => {
+      const { trip } = await mutate('PATCH', `${tripPath(id)}/reservations/${enc(reservationId)}`, body);
+      return reservationView(trip, reservationId);
+    },
+  );
+
+  tool(
+    'delete_reservation',
+    'Deletes a reservation together with its attachments; this cannot be undone.',
+    DELETE,
+    { tripId, reservationId: z.string() },
+    async (args) => {
+      await mutate('DELETE', `${tripPath(args.tripId)}/reservations/${enc(args.reservationId)}`);
+      return { deleted: args.reservationId };
+    },
+  );
+
+  // ---------------------------------------------------------------- expenses
+
+  tool(
+    'list_expenses',
+    "A trip's manual expenses and the budget summary (reservation costs count as well).",
+    READ,
+    { tripId },
+    async (args) => {
+      const trip = await getTrip(args.tripId);
+      return { summary: expenseSummary(trip), expenses: trip.expenses.map(compactExpense) };
+    },
+  );
+
+  const expenseView = (trip: TripDetail, id: string) => {
+    const expense = trip.expenses.find((e: Expense) => e.id === id.toLowerCase());
+    if (!expense) throw new ToolError('Ausgabe nicht gefunden');
+    return { expense: compactExpense(expense), summary: expenseSummary(trip) };
+  };
+
+  tool(
+    'add_expense',
+    'Adds an expense to the trip budget.',
+    ADD,
+    { tripId, ...expenseFields },
+    async ({ tripId: id, ...body }) => {
+      const result = await mutate('POST', `${tripPath(id)}/expenses`, body);
+      return expenseView(result.trip, result.id!);
+    },
+  );
+
+  tool(
+    'update_expense',
+    'Changes an expense; only the given fields change.',
+    EDIT,
+    {
+      tripId,
+      expenseId: z.string(),
+      ...expenseFields,
+      title: expenseFields.title.optional(),
+      amount: expenseFields.amount.optional(),
+      category: expenseFields.category.optional(),
+    },
+    async ({ tripId: id, expenseId, ...body }) => {
+      const { trip } = await mutate('PATCH', `${tripPath(id)}/expenses/${enc(expenseId)}`, body);
+      return expenseView(trip, expenseId);
+    },
+  );
+
+  tool(
+    'delete_expense',
+    'Deletes an expense; this cannot be undone.',
+    DELETE,
+    { tripId, expenseId: z.string() },
+    async (args) => {
+      const { trip } = await mutate('DELETE', `${tripPath(args.tripId)}/expenses/${enc(args.expenseId)}`);
+      return { deleted: args.expenseId, summary: expenseSummary(trip) };
+    },
+  );
+
+  return server;
+}
