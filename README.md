@@ -114,5 +114,5 @@ Vorbereitet, aber **noch nicht aktiv** – nichts davon liegt bisher in `gitops-
   GitOps-Repo hochsetzt, bleibt aus, bis `ITINERA_DEPLOY_REPOSITORY` gesetzt ist.
 - [.github/dependabot.yml](.github/dependabot.yml) – hält gepinnte Actions, das per Digest gepinnte Basis-Image und npm aktuell.
 - [deploy/homelab](deploy/homelab) – Vorlagen im Layout von `gitops-homelab` (Bind-Mount unter `DATA_ROOT` für das
-  restic-Backup, Init-Chown wie bei closeby, Vault-Template, Komodo-Stack mit `deploy=false`). Die Reihenfolge der
+  restic-Backup, Init-Chown wie bei closeby, Vault-Template, Komodo-Stack auf `vm-docker-01` mit `auto-deploy`). Die Reihenfolge der
   Aktivierung (Vault zuerst!) steht in [deploy/homelab/apps/docker/itinera/README.md](deploy/homelab/apps/docker/itinera/README.md).

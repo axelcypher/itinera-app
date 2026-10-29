@@ -65,20 +65,45 @@ vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys 
 
 ## Deployment (activation, in this order)
 
-1. **Vault first**: create `kv/docker-secrets/itinera` with at least `GOOGLE_MAPS_API_KEY`.
-   vaultagent renders templates of every stack on `vm-docker-02`, also of stacks with `deploy=false`;
-   a template whose Vault path does not exist fails each cycle and turns `vault-agent` unhealthy.
-2. **Image**: push `axelcypher/itinera-app` to GitHub so the workflow publishes
-   `ghcr.io/axelcypher/itinera-app:sha-<commit>`; put that tag into `ITINERA_IMAGE_VERSION` in `prod.env`.
-3. **Copy** `apps/docker/itinera/` and `komodo/apps/itinera.toml` into `gitops-homelab` and commit.
-4. **Deploy** the stack once by hand in Komodo, then register right away (with the setup token).
+The stack runs on `vm-docker-01` and is tagged `auto-deploy`: a push to `gitops-homelab` that changes its
+files deploys it (procedure `deploy-changed-stacks`).
+
+1. **Vault first**: create `kv/docker-secrets/itinera` with at least `GOOGLE_MAPS_API_KEY` (and
+   `IMMICH_API_KEY`, since `IMMICH_URL` is set). vaultagent renders the templates of every stack on
+   `vm-docker-01`; a template whose Vault path does not exist fails each cycle and turns `vault-agent` unhealthy.
+2. **Image**: `ghcr.io/axelcypher/itinera-app:sha-<commit>` in `ITINERA_IMAGE_VERSION` in `prod.env`, from the
+   app repository's workflow, or built and pushed by hand after the same smoke test.
+3. **Seed** (optional, before the first deploy): move existing data over, see
+   [Moving existing data](#moving-existing-data). The account comes along, so there is nothing to register.
+4. **Copy** `apps/docker/itinera/` and `komodo/apps/itinera.toml` into `gitops-homelab`, commit and push:
+   that deploys it. Without a seed, register right away (with the setup token).
 5. **Check**: `curl -fsS https://itinera.oxygen.axlc.de/api/health` answers `{"status":"ok"}`; the
    container has a healthcheck on the same endpoint; Komodo ignores the exited `init` service.
-6. **Automate** when it is production-ready:
-   - in `itinera.toml`: `tags=["auto-deploy","production","travel"]`, `deploy=true`
-   - in the app repository: variable `ITINERA_DEPLOY_REPOSITORY=axelcypher/gitops-homelab` and secret
-     `ITINERA_DEPLOY_TOKEN` (fine-grained PAT, *Contents: read and write* on `gitops-homelab` only). The
-     workflow then bumps `ITINERA_IMAGE_VERSION` in `prod.env` after every build of `main`.
+6. **New images by CI** (optional): in the app repository, variable
+   `ITINERA_DEPLOY_REPOSITORY=axelcypher/gitops-homelab` and secret `ITINERA_DEPLOY_TOKEN` (fine-grained
+   PAT, *Contents: read and write* on `gitops-homelab` only). The workflow then bumps
+   `ITINERA_IMAGE_VERSION` in `prod.env` after every build of `main`.
+
+## Moving existing data
+
+A seed is a consistent copy of another instance's `itinera.db` (accounts, trips, photo assignments,
+saved places, share and calendar links, the Google cache), taken while that instance runs:
+`VACUUM INTO` through the app's own better-sqlite3, without its sign-in sessions. It holds password
+hashes, so it never goes into Git or an image; in the app repository it lives in the ignored `data/seed/`.
+
+1. Copy it to the host, e.g. `scp data/seed/itinera.db vm-docker-01:/tmp/itinera-seed.db`.
+2. Before the stack is deployed (or with it stopped), put it in place with the app's ownership:
+   ```bash
+   install -d -o 1000 -g 4096 -m 0750 /data/persistent/itinera/data
+   install -o 1000 -g 4096 -m 0640 /tmp/itinera-seed.db /data/persistent/itinera/data/itinera.db
+   rm -f /data/persistent/itinera/data/itinera.db-wal /data/persistent/itinera/data/itinera.db-shm /tmp/itinera-seed.db
+   ```
+3. Deploy. Migrations newer than the seed run on start-up; sign in with the old account.
+4. Photos need the same Immich (`IMMICH_URL` plus `IMMICH_API_KEY`): assignments point at its asset ids.
+   Share links keep working under the new host name (`https://itinera.<domain>/share/…`); calendar
+   subscriptions have to be re-added with the new address.
+5. Attachments are files in `uploads/`; copy that directory next to the database (same ownership) if
+   the old instance has any.
 
 ## Persistent Data and Backups
 

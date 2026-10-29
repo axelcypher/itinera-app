@@ -1,12 +1,12 @@
 [[stack]]
 name="itinera"
-# Not production-ready yet: no auto-deploy. When it is, switch to tags=["auto-deploy","production","travel"] and deploy=true.
-tags=["development","travel"]
-deploy=false
-after=["vaultagent-02"]
+# auto-deploy: every push to gitops-homelab that changes these files (e.g. a new image tag) redeploys it.
+tags=["auto-deploy","production"]
+deploy=true
+after=["vaultagent-01"]
 
 [stack.config]
-server="vm-docker-02"
+server="vm-docker-01"
 ignore_services=["init"]
 
 git_provider="github.com"
