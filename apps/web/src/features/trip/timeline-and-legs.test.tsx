@@ -101,9 +101,8 @@ describe('TravelLeg', () => {
       <TravelLeg segment={s} from={place('A')} to={place('B')} dayMode="TRANSIT" legMode={legMode} onChangeMode={vi.fn()} />
     );
     const { rerender } = render(leg(fallback));
-    expect(screen.getByTitle('Auto-Route – keine ÖPNV-Verbindung gefunden')).toHaveTextContent(
-      'Auto-Route – keine ÖPNV-Verbindung gefunden',
-    );
+    // The reason in short on the card, in full on hover.
+    expect(screen.getByTitle('Auto-Route – keine ÖPNV-Verbindung gefunden')).toHaveTextContent('Auto-Route (kein ÖPNV)');
     expect(screen.getByText(/10 Min\. · 4 km/)).not.toHaveTextContent('ca.');
 
     // A leg on its own route says nothing, nor does the old answer while another mode is loading.

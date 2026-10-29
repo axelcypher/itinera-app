@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { reservationDetailLines } from './rules';
-import { endsBeforeStart, reservationZones, zonedToUtc } from './zones';
+import { endsBeforeStart, reservationZones, zonedDate, zonedToUtc } from './zones';
 
 describe('reservation zones', () => {
   it('fall back to the given zone, and one known zone serves both ends', () => {
@@ -23,6 +23,13 @@ describe('reservation zones', () => {
 
   it('handle a whole day skipped by a zone (Samoa, December 2011)', () => {
     expect(zonedToUtc('2011-12-31', '12:00', 'Pacific/Apia').toISOString()).toBe('2011-12-30T22:00:00.000Z');
+  });
+
+  it('give the local date at an instant', () => {
+    const instant = new Date('2026-10-29T15:30:00Z');
+    expect(zonedDate(instant, 'Asia/Tokyo')).toBe('2026-10-30');
+    expect(zonedDate(instant, 'Europe/Lisbon')).toBe('2026-10-29');
+    expect(zonedDate(new Date('2026-01-01T09:00:00Z'), 'Pacific/Honolulu')).toBe('2025-12-31');
   });
 });
 

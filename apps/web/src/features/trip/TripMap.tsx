@@ -20,7 +20,7 @@ import { errorMessage } from '../../lib/api';
 import { formatRating } from '../../lib/format';
 import { routeQueryOptions, useConfig, usePlaceDetails } from '../../lib/queries';
 import { dayIndex, placeIdsInTrip, sectionColor, sectionLabel } from '../../lib/sections';
-import { legsByItem } from './travel';
+import { fallbackLabel, legsByItem } from './travel';
 import { useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
 
@@ -105,19 +105,39 @@ function Polyline({ encoded, from, to, color, fallback }: PolylineProps) {
 
 const pointKey = (p: LatLng) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
 
+interface FitBoundsProps {
+  points: LatLng[];
+  fallback: LatLng;
+  /** Changes whenever the map should fit itself anew (day filter, hidden places, the button). */
+  fitKey: string;
+  /** Changes when the map may have been shown or hidden (the phone's list/map toggle). */
+  shown: boolean;
+}
+
 /**
  * Fits the map to the visible places on first load, when the day filter or the hidden places change,
  * and on request. Other edits keep the user's pan and zoom: a place added outside the view is only
  * panned to, at the same zoom, instead of zooming out to everything.
+ *
+ * A phone keeps the map in the page while it shows the list, hidden at 0×0. A fit asked for then
+ * waits until the map is shown again; showing it otherwise keeps the view it had.
  */
-function FitBounds({ points, fallback, filterKey }: { points: LatLng[]; fallback: LatLng; filterKey: string }) {
+function FitBounds({ points, fallback, fitKey, shown }: FitBoundsProps) {
   const map = useMap();
   const fittedFor = useRef<string | null>(null);
+  const due = useRef(true);
   const known = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!map) return;
+    if (fittedFor.current !== fitKey) {
+      fittedFor.current = fitKey;
+      due.current = true;
+    }
+    const div = map.getDiv();
+    // Places added meanwhile stay "new" (known is left alone), so they are panned to once it shows.
+    if (div.offsetWidth === 0 || div.offsetHeight === 0) return;
     const keys = new Set(points.map(pointKey));
-    if (fittedFor.current === filterKey) {
+    if (!due.current) {
       const added = points.filter((p) => !known.current.has(pointKey(p)));
       known.current = keys;
       const bounds = map.getBounds();
@@ -125,7 +145,7 @@ function FitBounds({ points, fallback, filterKey }: { points: LatLng[]; fallback
       if (outside.length > 0) map.panTo(outside[outside.length - 1]!);
       return;
     }
-    fittedFor.current = filterKey;
+    due.current = false;
     known.current = keys;
     if (points.length === 0) {
       map.setCenter(fallback);
@@ -138,7 +158,7 @@ function FitBounds({ points, fallback, filterKey }: { points: LatLng[]; fallback
       points.forEach((p) => bounds.extend(p));
       map.fitBounds(bounds, 64);
     }
-  }, [map, points, fallback, filterKey]);
+  }, [map, points, fallback, fitKey, shown]);
   return null;
 }
 
@@ -349,12 +369,27 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     return result;
   }, [trip, ui.mapSectionId]);
   const points = useMemo(() => places.map((p) => ({ lat: p.place.lat, lng: p.place.lng })), [places]);
-  // Hiding (or showing) a place is about what the map should cover: fit again when it changes.
-  const hiddenKey = trip.sections
-    .flatMap((s) => s.items.filter((i) => i.hiddenOnMap).map((i) => i.id))
-    .sort()
-    .join(',');
   const [fitRequest, setFitRequest] = useState(0);
+  // Hiding (or showing) a place is about what the map should cover: fit again when that is what
+  // changed for a place in the current filter. Places that come or go (added, deleted, undone, a
+  // deleted day) and places of other days do not count.
+  const hiddenStates = useMemo(
+    () =>
+      new Map(
+        trip.sections
+          .filter((s) => !ui.mapSectionId || s.id === ui.mapSectionId)
+          .flatMap((s) => s.items.filter((i) => i.place).map((i) => [i.id, i.hiddenOnMap] as const)),
+      ),
+    [trip.sections, ui.mapSectionId],
+  );
+  const [seenHidden, setSeenHidden] = useState(hiddenStates);
+  if (seenHidden !== hiddenStates) {
+    // Adjusting state while rendering, as React recommends for "previous value" comparisons.
+    setSeenHidden(hiddenStates);
+    if ([...hiddenStates].some(([id, hidden]) => seenHidden.has(id) && seenHidden.get(id) !== hidden)) {
+      setFitRequest((n) => n + 1);
+    }
+  }
 
   const lodging = trip.reservations.filter((r) => r.type === 'lodging' && r.place);
   const visibleDays = days.filter((d) => !ui.mapSectionId || d.id === ui.mapSectionId);
@@ -379,6 +414,20 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     },
     [selectItem, mobileMap],
   );
+
+  // While new legs load the previous ones are kept; draw only those that still connect neighbours.
+  const legs = visibleDays.flatMap((section) => {
+    // A leg to or from a hidden place would draw the far-away stopover back onto the map.
+    const items = section.items.filter((i) => i.place && !i.hiddenOnMap);
+    const color = sectionColor(trip, section);
+    return [...legsByItem(section.items, segmentsBySection.get(section.id) ?? []).values()].flatMap((segment) => {
+      const from = items.find((i) => i.id === segment.fromItemId)?.place;
+      const to = items.find((i) => i.id === segment.toItemId)?.place;
+      return from && to ? [{ segment, from, to, color }] : [];
+    });
+  });
+  const standIn = legs.find((l) => l.segment.polyline && l.segment.fallbackMode)?.segment;
+  const estimated = legs.some((l) => !l.segment.polyline);
 
   const onMapClick = (event: MapMouseEvent) => {
     const placeId = event.detail.placeId;
@@ -407,35 +456,24 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
         className="h-full w-full"
         onClick={onMapClick}
       >
-        {/* A phone shows the map only on demand; it was 0×0 until then, so fit again when it appears. */}
         <FitBounds
           points={points}
           fallback={fallback}
-          filterKey={`${ui.mapSectionId ?? 'all'}|${ui.mobileMap}|${hiddenKey}|${fitRequest}`}
+          fitKey={`${ui.mapSectionId ?? 'all'}|${fitRequest}`}
+          shown={ui.mobileMap}
         />
         <PanToSelected position={selectedPosition} />
 
-        {visibleDays.map((section) => {
-          // A leg to or from a hidden place would draw the far-away stopover back onto the map.
-          const items = section.items.filter((i) => i.place && !i.hiddenOnMap);
-          const color = sectionColor(trip, section);
-          // While new legs load the previous ones are kept; draw only those that still connect neighbours.
-          return [...legsByItem(section.items, segmentsBySection.get(section.id) ?? []).values()].map((segment) => {
-            const from = items.find((i) => i.id === segment.fromItemId)?.place;
-            const to = items.find((i) => i.id === segment.toItemId)?.place;
-            if (!from || !to) return null;
-            return (
-              <Polyline
-                key={`${segment.fromItemId}-${segment.toItemId}`}
-                encoded={segment.polyline}
-                from={from}
-                to={to}
-                color={color}
-                fallback={segment.fallbackMode !== null}
-              />
-            );
-          });
-        })}
+        {legs.map(({ segment, from, to, color }) => (
+          <Polyline
+            key={`${segment.fromItemId}-${segment.toItemId}`}
+            encoded={segment.polyline}
+            from={from}
+            to={to}
+            color={color}
+            fallback={!!segment.fallbackMode}
+          />
+        ))}
 
         {places.map((p) => (
           <PlaceMarker key={p.itemId} place={p} onSelect={selectFromMap} />
@@ -456,14 +494,38 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
         ))}
       </GoogleMap>
 
+      {/* Below the day chips, clear of the place card, the phone's list/map toggle and Google's logo. */}
       {places.length > 0 && (
         <button
           type="button"
           onClick={() => setFitRequest((n) => n + 1)}
-          className="absolute bottom-6 left-3 inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-2 text-xs font-semibold text-ink shadow-card hover:bg-gray-50"
+          aria-label="Ansicht anpassen"
+          title="Karte auf alle gezeigten Orte anpassen"
+          className={clsx(
+            'absolute right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-ink shadow-card hover:bg-gray-50',
+            days.length > 0 ? 'top-14' : 'top-3',
+          )}
         >
-          <Scan className="h-4 w-4" aria-hidden /> Ansicht anpassen
+          <Scan className="h-5 w-5" aria-hidden />
         </button>
+      )}
+      {(standIn || estimated) && (
+        <ul
+          aria-label="Linien auf der Karte"
+          className="pointer-events-none absolute left-3 top-14 z-10 space-y-0.5 rounded-lg bg-white/90 px-2 py-1 text-[11px] text-ink-muted shadow-card"
+        >
+          {standIn?.fallbackMode && (
+            <li className="flex items-center gap-1.5">
+              <LineSample pattern="dots" />
+              {fallbackLabel(standIn.mode, standIn.fallbackMode)}
+            </li>
+          )}
+          {estimated && (
+            <li className="flex items-center gap-1.5">
+              <LineSample pattern="dashes" /> Luftlinie, geschätzt
+            </li>
+          )}
+        </ul>
       )}
       {days.length > 0 && (
         <div
@@ -499,6 +561,19 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
         )
       )}
     </div>
+  );
+}
+
+/** A short piece of a dotted or dashed map line, for the legend. */
+function LineSample({ pattern }: { pattern: 'dots' | 'dashes' }) {
+  return (
+    <svg width="18" height="6" viewBox="0 0 18 6" aria-hidden className="shrink-0">
+      {pattern === 'dots' ? (
+        [3, 9, 15].map((x) => <circle key={x} cx={x} cy={3} r={1.6} fill="currentColor" />)
+      ) : (
+        <path d="M1 3h4M8 3h4M15 3h2" stroke="currentColor" strokeWidth={2} />
+      )}
+    </svg>
   );
 }
 

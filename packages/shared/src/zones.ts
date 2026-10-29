@@ -37,12 +37,25 @@ export function canonicalTimeZone(zone: string | null | undefined): string | nul
 
 export const isTimeZone = (zone: string | null | undefined): zone is string => canonicalTimeZone(zone) !== null;
 
-/** The zone's UTC offset in milliseconds at an instant. */
-function zoneOffset(zone: string, instant: number): number {
+/** The wall clock in a zone at an instant, as numbers (from parts, not from a locale's format string). */
+function wallParts(zone: string, instant: number): Record<string, number> {
   const parts: Record<string, number> = {};
   for (const part of zoneFormat(zone).formatToParts(new Date(instant))) parts[part.type] = Number(part.value);
+  return parts;
+}
+
+/** The zone's UTC offset in milliseconds at an instant. */
+function zoneOffset(zone: string, instant: number): number {
+  const parts = wallParts(zone, instant);
   const wall = Date.UTC(parts.year!, parts.month! - 1, parts.day!, parts.hour!, parts.minute!, parts.second!);
   return wall - Math.floor(instant / 1000) * 1000;
+}
+
+/** The local date ("YYYY-MM-DD") in a zone at an instant. */
+export function zonedDate(instant: Date, zone: string): string {
+  const { year, month, day } = wallParts(zone, instant.getTime());
+  const pad = (n: number | undefined) => String(n).padStart(2, '0');
+  return `${year}-${pad(month)}-${pad(day)}`;
 }
 
 /**

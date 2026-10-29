@@ -12,13 +12,18 @@ import { TripUiProvider, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
 
 // A stand-in for Google Maps: markers become buttons, the map exposes a POI click.
+// The map's size: a phone showing the list keeps the map in the page at 0×0.
+const mapDiv = { offsetWidth: 800, offsetHeight: 600 };
 const fakeMap = {
   fitBounds: vi.fn(),
   setCenter: vi.fn(),
   setZoom: vi.fn(),
   panTo: vi.fn(),
   getBounds: vi.fn((): { contains: (p: unknown) => boolean } | undefined => ({ contains: () => true })),
+  getDiv: vi.fn(() => mapDiv),
 };
+const showMap = (shown: boolean) =>
+  Object.assign(mapDiv, shown ? { offsetWidth: 800, offsetHeight: 600 } : { offsetWidth: 0, offsetHeight: 0 });
 vi.mock('@vis.gl/react-google-maps', () => ({
   APIProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   Map: ({ children, onClick }: { children: ReactNode; onClick: (e: unknown) => void }) => (
@@ -117,6 +122,7 @@ describe('TripMap', () => {
       }),
     );
     Object.values(fakeMap).forEach((fn) => fn.mockClear());
+    showMap(true);
     polylineOptions.length = 0;
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -145,6 +151,9 @@ describe('TripMap', () => {
     expect(drawn.path).toHaveLength(2);
     expect(drawn.strokeOpacity).toBe(0);
     expect(drawn.icons?.[0]?.icon?.fillOpacity).toBeGreaterThan(0);
+    // The map says what the dots mean, as the leg in the plan does.
+    expect(screen.getByRole('list', { name: 'Linien auf der Karte' })).toHaveTextContent('Auto-Route (kein ÖPNV)');
+    expect(screen.queryByText('Luftlinie, geschätzt')).not.toBeInTheDocument();
   });
 
   it('adds a clicked Google place to a chosen day', async () => {
@@ -159,12 +168,43 @@ describe('TripMap', () => {
     expect(await screen.findByText(/hinzugefügt/)).toBeInTheDocument();
   });
 
-  it('on a phone: refits when the map is shown and a marker tap keeps the map open', async () => {
+  it('on a phone: fits when the map first shows, then keeps the view; a marker tap keeps the map open', async () => {
     const trip = buildTrip();
-    renderMap(trip);
-    await waitFor(() => expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1));
+    // The list is shown first; the map waits at 0×0.
+    showMap(false);
+    const { rerender } = renderMap(trip);
+    await waitFor(() => expect(fakeMap.getDiv).toHaveBeenCalled());
+    expect(fakeMap.fitBounds).not.toHaveBeenCalled();
+    showMap(true);
     act(() => ui.setMobileMap(true));
-    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+
+    // The user zooms in, goes to the list, edits something and comes back: the view stays.
+    showMap(false);
+    act(() => ui.setMobileMap(false));
+    const day = trip.sections[1]!;
+    const reordered = { ...trip, sections: [trip.sections[0]!, { ...day, items: [...day.items].reverse() }] };
+    act(() => rerender(reordered));
+    showMap(true);
+    act(() => ui.setMobileMap(true));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+
+    // A fit asked for while the list was shown (hiding a place) is made when the map shows again.
+    showMap(false);
+    act(() => ui.setMobileMap(false));
+    const [first, ...rest] = reordered.sections[1]!.items;
+    act(() =>
+      rerender({
+        ...reordered,
+        sections: [reordered.sections[0]!, { ...day, items: [{ ...first!, hiddenOnMap: true }, ...rest] }],
+      }),
+    );
+    expect(fakeMap.setCenter).not.toHaveBeenCalled();
+    showMap(true);
+    act(() => ui.setMobileMap(true));
+    // Only Castelo is left on the map: centred on it.
+    expect(fakeMap.setCenter).toHaveBeenLastCalledWith({ lat: 38.71, lng: -9.13 });
+
     await userEvent.setup().click(screen.getByRole('button', { name: 'Marker Castelo' }));
     expect(ui.mobileMap).toBe(true);
     expect(ui.selectedItemId).toBe(trip.sections[1]!.items[0]!.id);
@@ -216,11 +256,36 @@ describe('TripMap', () => {
     const day = trip.sections[1]!;
     const doha = item(day.id, { place: place('Doha Hamad Airport', 25.2731, 51.6081), hiddenOnMap: true });
     day.items = [doha, ...day.items];
+    const [, castelo, alfama] = day.items;
+    // Estimated legs are straight lines from place to place, so the drawn paths name their ends.
+    const leg = (from: typeof doha, to: typeof doha) => ({
+      fromItemId: from.id,
+      toItemId: to.id,
+      mode: 'DRIVE',
+      durationSeconds: 600,
+      distanceMeters: 4000,
+      polyline: null,
+      estimated: true,
+      fallbackMode: null,
+    });
+    const segments = [leg(doha, castelo!), leg(castelo!, alfama!)];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ sectionId: day.id, mode: 'DRIVE', segments })),
+    );
     const { rerender } = renderMap(trip);
     await waitFor(() => expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('button', { name: /Marker Doha/ })).not.toBeInTheDocument();
     // The others keep the numbers of the plan (Doha is 1 there).
     expect(screen.getByRole('button', { name: 'Marker Castelo' })).toHaveTextContent('2');
+    await waitFor(() => expect(polylineOptions.some((o) => o.path)).toBe(true));
+    const paths = polylineOptions.flatMap((o) => (o.path ? [o.path as google.maps.LatLngLiteral[]] : []));
+    expect(paths.every((path) => path.every((p) => p.lat !== 25.2731))).toBe(true);
+    expect(paths).toContainEqual([
+      { lat: 38.71, lng: -9.13 },
+      { lat: 38.712, lng: -9.13 },
+    ]);
+    expect(screen.getByRole('list', { name: 'Linien auf der Karte' })).toHaveTextContent('Luftlinie, geschätzt');
 
     // Showing it again fits the view anew (hiding is about what the map covers).
     const shown = {
@@ -230,5 +295,49 @@ describe('TripMap', () => {
     act(() => rerender(shown));
     expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('button', { name: /Marker Doha/ })).toBeInTheDocument();
+
+    // And so does hiding one.
+    const hidden = {
+      ...shown,
+      sections: [
+        shown.sections[0]!,
+        { ...day, items: [{ ...doha, hiddenOnMap: false }, { ...castelo!, hiddenOnMap: true }, alfama!] },
+      ],
+    };
+    act(() => rerender(hidden));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole('button', { name: 'Marker Castelo' })).not.toBeInTheDocument();
+  });
+
+  it('does not refit when hidden places come or go, or change on a day the map does not show', async () => {
+    const trip = buildTrip();
+    const day = trip.sections[1]!;
+    const doha = item(day.id, { place: place('Doha Hamad Airport', 25.2731, 51.6081), hiddenOnMap: true });
+    day.items = [doha, ...day.items];
+    const other = section({ type: 'day', date: '2026-05-02', title: '' });
+    other.items = [item(other.id, { place: place('Sintra', 38.8, -9.39) })];
+    trip.sections.push(other);
+    const { rerender } = renderMap(trip);
+    await waitFor(() => expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1));
+
+    // Deleting the hidden place, and undoing that.
+    const deleted = { ...trip, sections: [trip.sections[0]!, { ...day, items: day.items.slice(1) }, other] };
+    act(() => rerender(deleted));
+    act(() => rerender(trip));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+    // Deleting the day that holds it.
+    act(() => rerender({ ...trip, sections: [trip.sections[0]!, other] }));
+    act(() => rerender(trip));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+
+    // Hiding a place of day 2 while the map shows day 1.
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Tag 1' }));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+    const sintraHidden = {
+      ...trip,
+      sections: [trip.sections[0]!, day, { ...other, items: [{ ...other.items[0]!, hiddenOnMap: true }] }],
+    };
+    act(() => rerender(sintraHidden));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
   });
 });

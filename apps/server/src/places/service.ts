@@ -1,5 +1,12 @@
 import type { FastifyBaseLogger } from 'fastify';
-import type { AutocompleteSuggestion, LatLng, PlaceDetails, PlaceSnapshot, TravelMode } from '@itinera/shared';
+import {
+  haversineMeters,
+  type AutocompleteSuggestion,
+  type LatLng,
+  type PlaceDetails,
+  type PlaceSnapshot,
+  type TravelMode,
+} from '@itinera/shared';
 import type { Db } from '../db/database';
 import { HttpError } from '../http/errors';
 import { estimateRoute } from './estimate';
@@ -9,8 +16,19 @@ const DAY_MS = 86_400_000;
 const DETAILS_TTL_MS = 7 * DAY_MS;
 const SEARCH_TTL_MS = 7 * DAY_MS;
 const ROUTE_TTL_MS = 30 * DAY_MS;
-/** Legs Google could not route (common for transit) are retried after a day, not on every view. */
+/** Legs Google could not route are retried after a day, not on every view. */
 const NO_ROUTE_TTL_MS = DAY_MS;
+/**
+ * Transit is always asked for the next 10:00, so "no connection" hardly changes from one day to the
+ * next (Google has no transit data for whole regions): asked again after a week.
+ */
+const TRANSIT_NO_ROUTE_TTL_MS = 7 * DAY_MS;
+/**
+ * Beyond this straight-line distance a transit leg is a flight (Frankfurt → Doha) or an overnight
+ * train: no car route stands in for it, which would cost a Routes call and show a days-long drive as
+ * if it were the real thing. Long Shinkansen legs (Tokyo → Hakata, about 880 km) stay below it.
+ */
+const MAX_FALLBACK_METERS = 1_000_000;
 const PHOTO_TTL_MS = 60 * 60 * 1000;
 const PHOTO_CACHE_LIMIT = 2000;
 const PHOTO_NAME = /^places\/([A-Za-z0-9_-]+)\/photos\/[A-Za-z0-9_-]+$/;
@@ -237,12 +255,13 @@ export class PlacesService {
   /**
    * Always answers: a failed or unsupported Routes call degrades to a marked estimate rather than
    * breaking the day. Google has no transit data for many regions (Japan among them), so a transit
-   * leg it cannot route takes the car route instead of a straight line, marked as such.
+   * leg it cannot route takes the car route instead of a straight line, marked as such (up to
+   * flight distances, which keep the estimate).
    */
   async route(origin: LatLng, destination: LatLng, mode: TravelMode): Promise<RoutedLeg> {
     const result = await this.lookupRoute(origin, destination, mode);
     if (result) return { ...result, estimated: false, fallbackMode: null };
-    if (result === null && mode === 'TRANSIT') {
+    if (result === null && mode === 'TRANSIT' && haversineMeters(origin, destination) <= MAX_FALLBACK_METERS) {
       const drive = await this.lookupRoute(origin, destination, 'DRIVE');
       if (drive) return { ...drive, estimated: false, fallbackMode: 'DRIVE' };
     }
@@ -255,7 +274,7 @@ export class PlacesService {
     const key = `route:${mode}:${coord(origin)}:${coord(destination)}`;
     const cached = this.cacheGet<CachedRoute>(key, ROUTE_TTL_MS);
     if (cached && !('none' in cached)) return cached;
-    if (cached && this.cacheGet<CachedRoute>(key, NO_ROUTE_TTL_MS)) return null;
+    if (cached && this.cacheGet<CachedRoute>(key, mode === 'TRANSIT' ? TRANSIT_NO_ROUTE_TTL_MS : NO_ROUTE_TTL_MS)) return null;
     try {
       const result = await this.provider.route(origin, destination, mode);
       this.cacheSet(key, result ?? { none: true });

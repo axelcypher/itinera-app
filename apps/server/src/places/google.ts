@@ -1,5 +1,6 @@
 import {
   addDays,
+  zonedDate,
   zonedToUtc,
   type AutocompleteSuggestion,
   type LatLng,
@@ -122,9 +123,7 @@ const TRANSIT_DEPARTURE = '10:00';
 export function transitDepartureTime(origin: LatLng, now = new Date()): string | null {
   const zone = timeZoneAt(origin.lat, origin.lng);
   if (!zone) return null;
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(
-    now,
-  );
+  const today = zonedDate(now, zone);
   for (const date of [today, addDays(today, 1)]) {
     const departure = zonedToUtc(date, TRANSIT_DEPARTURE, zone);
     if (departure > now) return departure.toISOString();

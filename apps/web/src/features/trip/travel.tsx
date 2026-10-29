@@ -39,14 +39,20 @@ export function legsByItem(items: Item[], segments: RouteSegment[]): Map<string,
 /** Why a leg shows another mode's route: "keine ÖPNV-Verbindung gefunden". */
 export const fallbackReason = (mode: TravelMode) => `keine ${TRAVEL_MODE_INFO[mode].label}-Verbindung gefunden`;
 
-/** A leg Google could not route in its own mode shows the car route instead; this says so. */
+/** The stand-in route with its reason in short: "Auto-Route (kein ÖPNV)". */
+export const fallbackLabel = (mode: TravelMode, fallbackMode: TravelMode) =>
+  `${TRAVEL_MODE_INFO[fallbackMode].label}-Route (kein ${TRAVEL_MODE_INFO[mode].label})`;
+
+/**
+ * A leg Google could not route in its own mode shows the car route instead; this says so, with the
+ * reason in short on the card (a tooltip alone never shows on a phone).
+ */
 function FallbackNote({ mode, fallbackMode }: { mode: TravelMode; fallbackMode: TravelMode }) {
   const { icon: Icon, label } = TRAVEL_MODE_INFO[fallbackMode];
   return (
     <span title={`${label}-Route – ${fallbackReason(mode)}`} className="inline-flex items-center gap-1">
       <Icon className="h-3.5 w-3.5" aria-hidden />
-      {label}-Route
-      <span className="sr-only"> – {fallbackReason(mode)}</span>
+      {fallbackLabel(mode, fallbackMode)}
     </span>
   );
 }

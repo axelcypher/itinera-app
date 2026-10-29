@@ -114,7 +114,7 @@ describe('PlacesService', () => {
     expect(route.mock.calls.map((call) => call[2])).toEqual(['DRIVE', 'TRANSIT']);
   });
 
-  it('asks for transit again a day after it had no route', async () => {
+  it('asks for transit again a week after it had no route', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const route = vi.fn(async (_o: unknown, _d: unknown, mode: string) =>
@@ -125,7 +125,10 @@ describe('PlacesService', () => {
       const b = { lat: 35.71, lng: 139.8 };
       await places.route(a, b, 'TRANSIT');
       route.mockImplementation(async () => ({ durationSeconds: 1200, distanceMeters: 8000, polyline: 'train' }));
-      vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
+      // Asked for the same 10:00 departure, the answer would hardly differ the next day.
+      vi.setSystemTime(Date.now() + 2 * 24 * 60 * 60 * 1000);
+      expect(await places.route(a, b, 'TRANSIT')).toMatchObject({ fallbackMode: 'DRIVE', polyline: 'car' });
+      vi.setSystemTime(Date.now() + 6 * 24 * 60 * 60 * 1000);
       expect(await places.route(a, b, 'TRANSIT')).toEqual({
         durationSeconds: 1200,
         distanceMeters: 8000,
@@ -166,6 +169,21 @@ describe('PlacesService', () => {
     );
     expect(await places.route(a, b, 'TRANSIT')).toMatchObject({ estimated: false, fallbackMode: 'DRIVE', polyline: 'car' });
     expect(route.mock.calls.map((call) => call[2])).toEqual(['TRANSIT', 'DRIVE', 'DRIVE']);
+  });
+
+  it('keeps the estimate for a flight-length transit leg instead of asking for a days-long drive', async () => {
+    const route = vi.fn(async (_o: unknown, _d: unknown, mode: string) =>
+      mode === 'DRIVE' ? { durationSeconds: 200_000, distanceMeters: 5_000_000, polyline: 'road' } : null,
+    );
+    const { places } = service(fakeProvider({ route }));
+    const frankfurt = { lat: 50.03, lng: 8.56 };
+    const doha = { lat: 25.27, lng: 51.61 };
+    expect(await places.route(frankfurt, doha, 'TRANSIT')).toMatchObject({ estimated: true, fallbackMode: null, polyline: null });
+    expect(route.mock.calls.map((call) => call[2])).toEqual(['TRANSIT']);
+    // Tokyo → Kyoto (about 370 km) still gets the car route.
+    expect(await places.route({ lat: 35.68, lng: 139.77 }, { lat: 34.99, lng: 135.76 }, 'TRANSIT')).toMatchObject({
+      fallbackMode: 'DRIVE',
+    });
   });
 
   it('only falls back to the car for transit', async () => {
