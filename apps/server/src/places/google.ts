@@ -1,4 +1,12 @@
-import type { AutocompleteSuggestion, LatLng, PlaceDetails, TravelMode } from '@itinera/shared';
+import {
+  addDays,
+  zonedToUtc,
+  type AutocompleteSuggestion,
+  type LatLng,
+  type PlaceDetails,
+  type TravelMode,
+} from '@itinera/shared';
+import { timeZoneAt } from '../trips/timezone';
 import {
   ProviderError,
   type AutocompleteRequest,
@@ -102,6 +110,27 @@ export function mapGooglePlace(place: GooglePlace): PlaceDetails | null {
 const circle = (center: LatLng) => ({
   circle: { center: { latitude: center.lat, longitude: center.lng }, radius: BIAS_RADIUS_M },
 });
+
+/** Local time at the origin a transit leg is asked for. */
+const TRANSIT_DEPARTURE = '10:00';
+
+/**
+ * Transit is asked for the next 10:00 at the origin instead of for "now": a plan is looked at in the
+ * evening as well, and many legs have no connection at night. Google accepts departure times up to
+ * 100 days ahead. Null where the origin's zone is unknown; Google then departs now.
+ */
+export function transitDepartureTime(origin: LatLng, now = new Date()): string | null {
+  const zone = timeZoneAt(origin.lat, origin.lng);
+  if (!zone) return null;
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(
+    now,
+  );
+  for (const date of [today, addDays(today, 1)]) {
+    const departure = zonedToUtc(date, TRANSIT_DEPARTURE, zone);
+    if (departure > now) return departure.toISOString();
+  }
+  return null;
+}
 
 type FetchFn = typeof fetch;
 
@@ -214,6 +243,7 @@ export class GooglePlacesProvider implements PlacesProvider {
 
   async route(origin: LatLng, destination: LatLng, mode: TravelMode): Promise<RouteResult | null> {
     const waypoint = (p: LatLng) => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } });
+    const departureTime = mode === 'TRANSIT' ? transitDepartureTime(origin) : null;
     const data = await this.request<{
       routes?: { duration?: string; distanceMeters?: number; polyline?: { encodedPolyline?: string } }[];
     }>(ROUTES_URL, {
@@ -225,6 +255,7 @@ export class GooglePlacesProvider implements PlacesProvider {
         travelMode: mode,
         // Traffic-aware routing costs more and changes by the minute; a plan needs typical times.
         ...(mode === 'DRIVE' ? { routingPreference: 'TRAFFIC_UNAWARE' } : {}),
+        ...(departureTime ? { departureTime } : {}),
         languageCode: this.language,
         units: 'METRIC',
       },

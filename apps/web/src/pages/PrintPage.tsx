@@ -10,7 +10,7 @@ import { useSectionRoute, useTrip } from '../lib/queries';
 import { budgetLines, CATEGORY_INFO, sum, totalsByCategory } from '../features/trip/budget';
 import { dayReservations, dayTimeline, type DayReservation } from '../features/trip/dayReservations';
 import { RESERVATION_INFO } from '../features/trip/reservationTypes';
-import { legsByItem, routeTotals, TRAVEL_MODE_INFO } from '../features/trip/travel';
+import { fallbackReason, legsByItem, routeTotals, TRAVEL_MODE_INFO } from '../features/trip/travel';
 import { NotFoundPage } from './NotFoundPage';
 
 /**
@@ -95,7 +95,11 @@ function DayBlock({ trip, section, number }: { trip: TripDetail; section: Sectio
                 </div>
                 {leg && (
                   <p className="mt-1 pl-[6.75rem] text-xs text-ink-muted">
-                    ↓ {TRAVEL_MODE_INFO[leg.mode].label}, {leg.estimated && 'ca. '}
+                    ↓{' '}
+                    {leg.fallbackMode
+                      ? `${TRAVEL_MODE_INFO[leg.fallbackMode].label}-Route (${fallbackReason(leg.mode)})`
+                      : TRAVEL_MODE_INFO[leg.mode].label}
+                    , {leg.estimated && 'ca. '}
                     {formatDuration(leg.durationSeconds)} · {formatDistance(leg.distanceMeters)}
                   </p>
                 )}

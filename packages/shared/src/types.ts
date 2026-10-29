@@ -321,6 +321,11 @@ export interface RouteSegment {
   polyline: string | null;
   /** True when the leg comes from a straight-line estimate instead of the Routes API. */
   estimated: boolean;
+  /**
+   * The mode whose route is shown instead of `mode` (the car route for a transit leg Google cannot
+   * route); null when the leg is the requested mode's own route or an estimate.
+   */
+  fallbackMode: TravelMode | null;
 }
 
 export interface SectionRoute {

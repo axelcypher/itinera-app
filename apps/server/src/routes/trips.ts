@@ -163,6 +163,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
         distanceMeters: leg.distanceMeters,
         polyline: leg.polyline,
         estimated: leg.estimated,
+        fallbackMode: leg.fallbackMode,
       };
     });
     return { sectionId: section.id, mode: section.travelMode, segments } satisfies SectionRoute;

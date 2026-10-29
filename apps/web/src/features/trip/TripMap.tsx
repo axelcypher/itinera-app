@@ -45,8 +45,25 @@ declare global {
   }
 }
 
+// Line patterns drawn as repeated symbols on an invisible stroke.
+const DASHES = { icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.8, scale: 3 }, offset: '0', repeat: '14px' };
+const DOTS = {
+  icon: { path: 'M 0,-1 A 1,1 0 1 1 0,1 A 1,1 0 1 1 0,-1', fillOpacity: 0.9, strokeOpacity: 0, scale: 2.5 },
+  offset: '0',
+  repeat: '9px',
+};
+
+interface PolylineProps {
+  encoded: string | null;
+  from: LatLng;
+  to: LatLng;
+  color: string;
+  /** Another mode's route stands in for the leg's own (the car route for transit). */
+  fallback: boolean;
+}
+
 /** One leg on the map. Decoding is memoised on the encoded string, so re-renders do not touch the map object. */
-function Polyline({ encoded, from, to, color }: { encoded: string | null; from: LatLng; to: LatLng; color: string }) {
+function Polyline({ encoded, from, to, color, fallback }: PolylineProps) {
   const map = useMap();
   const line = useRef<google.maps.Polyline | null>(null);
   const { lat: fromLat, lng: fromLng } = from;
@@ -72,16 +89,17 @@ function Polyline({ encoded, from, to, color }: { encoded: string | null; from: 
   }, [map]);
 
   useEffect(() => {
-    const dashed = !encoded;
+    // Estimated legs are straight lines: drawn dashed so they do not pass for real routes. A car route
+    // standing in for transit follows the roads, but is dotted so it does not pass for a transit route.
+    const pattern = !encoded ? DASHES : fallback ? DOTS : null;
     line.current?.setOptions({
       path,
       strokeColor: color,
       strokeWeight: 4,
-      // Estimated legs are straight lines: drawn dashed so they do not pass for real routes.
-      strokeOpacity: dashed ? 0 : 0.85,
-      icons: dashed ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.8, scale: 3 }, offset: '0', repeat: '14px' }] : [],
+      strokeOpacity: pattern ? 0 : 0.85,
+      icons: pattern ? [pattern] : [],
     });
-  }, [path, color, encoded]);
+  }, [path, color, encoded, fallback]);
   return null;
 }
 
@@ -389,6 +407,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
                 from={from}
                 to={to}
                 color={color}
+                fallback={segment.fallbackMode !== null}
               />
             );
           });
