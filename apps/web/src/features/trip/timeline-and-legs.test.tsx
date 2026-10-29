@@ -72,6 +72,7 @@ describe('TravelLeg', () => {
     distanceMeters: 4000,
     polyline: null,
     estimated: false,
+    fallbackMode: null,
   };
 
   it('offers the travel mode of this leg as radio items and reports the choice', async () => {
@@ -92,6 +93,24 @@ describe('TravelLeg', () => {
     await user.click(screen.getByRole('menuitemradio', { name: 'Zu Fuß' }));
     expect(onChangeMode).toHaveBeenCalledWith('WALK');
     expect(screen.getByRole('button', { name: /Verkehrsmittel dieser Etappe/ })).toHaveFocus();
+  });
+
+  it('says when the car route stands in for a transit leg without a connection', () => {
+    const fallback: RouteSegment = { ...segment, mode: 'TRANSIT', polyline: 'abc', fallbackMode: 'DRIVE' };
+    const leg = (s: RouteSegment, legMode: 'WALK' | null = null) => (
+      <TravelLeg segment={s} from={place('A')} to={place('B')} dayMode="TRANSIT" legMode={legMode} onChangeMode={vi.fn()} />
+    );
+    const { rerender } = render(leg(fallback));
+    expect(screen.getByTitle('Auto-Route – keine ÖPNV-Verbindung gefunden')).toHaveTextContent(
+      'Auto-Route – keine ÖPNV-Verbindung gefunden',
+    );
+    expect(screen.getByText(/10 Min\. · 4 km/)).not.toHaveTextContent('ca.');
+
+    // A leg on its own route says nothing, nor does the old answer while another mode is loading.
+    rerender(leg({ ...segment, mode: 'TRANSIT' }));
+    expect(screen.queryByText(/Auto-Route/)).not.toBeInTheDocument();
+    rerender(leg(fallback, 'WALK'));
+    expect(screen.queryByText(/Auto-Route/)).not.toBeInTheDocument();
   });
 });
 

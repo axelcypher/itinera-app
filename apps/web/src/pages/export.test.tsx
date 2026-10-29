@@ -236,6 +236,7 @@ describe('PrintPage', () => {
         distanceMeters: 800,
         polyline: null,
         estimated: false,
+        fallbackMode: null,
       },
     ]);
     expect(screen.getByRole('heading', { name: 'Lissabon im Mai', level: 1 })).toBeInTheDocument();
@@ -260,6 +261,24 @@ describe('PrintPage', () => {
     expect(screen.getByText('LX Factory')).toBeInTheDocument();
     expect(screen.getByText('Reisepass')).toBeInTheDocument();
     expect(screen.getByText(/Ausgegeben 195 € von 800 €/)).toBeInTheDocument();
+  });
+
+  it('names the car route that stands in for a transit leg', async () => {
+    const trip = buildTrip();
+    const [a, b] = trip.sections[2]!.items;
+    renderAt(`/trips/${trip.id}/print`, trip, [
+      {
+        fromItemId: a!.id,
+        toItemId: b!.id,
+        mode: 'TRANSIT',
+        durationSeconds: 1500,
+        distanceMeters: 12000,
+        polyline: 'abc',
+        estimated: false,
+        fallbackMode: 'DRIVE',
+      },
+    ]);
+    expect(await screen.findByText(/Auto-Route \(keine ÖPNV-Verbindung gefunden\), 25 Min\. · 12 km/)).toBeInTheDocument();
   });
 
   it('prints from its button and links back to the plan', async () => {

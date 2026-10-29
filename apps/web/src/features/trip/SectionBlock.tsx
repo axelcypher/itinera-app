@@ -149,8 +149,8 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
                   {' · '}
                   {segments.some((s) => s.estimated) && 'ca. '}
                   {formatDuration(totals.seconds)}
-                  {/* The mode word only fits when every leg uses the same one. */}
-                  {segments.every((s) => s.mode === section.travelMode) &&
+                  {/* The mode word only fits when every leg uses the same one (a car route standing in for transit does not). */}
+                  {segments.every((s) => s.mode === section.travelMode && !s.fallbackMode) &&
                     ` ${TRAVEL_MODE_INFO[section.travelMode].label.toLowerCase()}`}
                   {' · '}
                   {formatDistance(totals.meters)}

@@ -38,9 +38,12 @@ vi.mock('@vis.gl/react-google-maps', () => ({
 class FakeBounds {
   extend() {}
 }
+const polylineOptions: google.maps.PolylineOptions[] = [];
 class FakePolyline {
   setMap() {}
-  setOptions() {}
+  setOptions(options: google.maps.PolylineOptions) {
+    polylineOptions.push(options);
+  }
 }
 
 const json = (body: unknown) =>
@@ -114,6 +117,7 @@ describe('TripMap', () => {
       }),
     );
     Object.values(fakeMap).forEach((fn) => fn.mockClear());
+    polylineOptions.length = 0;
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -124,6 +128,23 @@ describe('TripMap', () => {
     expect(screen.getByRole('button', { name: 'Marker Alfama' })).toHaveTextContent('2');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Marker Unterkunft: Hotel Baixa' }));
     expect(onOpenReservation).toHaveBeenCalledWith(trip.reservations[0]);
+  });
+
+  it('draws the car route standing in for transit along the road, dotted', async () => {
+    const trip = buildTrip();
+    const [a, b] = trip.sections[1]!.items;
+    const leg = { fromItemId: a!.id, toItemId: b!.id, durationSeconds: 600, distanceMeters: 4000, estimated: false };
+    const segments = [{ ...leg, mode: 'TRANSIT', polyline: '_p~iF~ps|U_ulLnnqC', fallbackMode: 'DRIVE' }];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ sectionId: '', mode: 'TRANSIT', segments })),
+    );
+    renderMap(trip);
+    await waitFor(() => expect(polylineOptions.some((o) => o.path)).toBe(true));
+    const drawn = polylineOptions.filter((o) => o.path).at(-1)!;
+    expect(drawn.path).toHaveLength(2);
+    expect(drawn.strokeOpacity).toBe(0);
+    expect(drawn.icons?.[0]?.icon?.fillOpacity).toBeGreaterThan(0);
   });
 
   it('adds a clicked Google place to a chosen day', async () => {

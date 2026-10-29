@@ -36,6 +36,21 @@ export function legsByItem(items: Item[], segments: RouteSegment[]): Map<string,
   return result;
 }
 
+/** Why a leg shows another mode's route: "keine ÖPNV-Verbindung gefunden". */
+export const fallbackReason = (mode: TravelMode) => `keine ${TRAVEL_MODE_INFO[mode].label}-Verbindung gefunden`;
+
+/** A leg Google could not route in its own mode shows the car route instead; this says so. */
+function FallbackNote({ mode, fallbackMode }: { mode: TravelMode; fallbackMode: TravelMode }) {
+  const { icon: Icon, label } = TRAVEL_MODE_INFO[fallbackMode];
+  return (
+    <span title={`${label}-Route – ${fallbackReason(mode)}`} className="inline-flex items-center gap-1">
+      <Icon className="h-3.5 w-3.5" aria-hidden />
+      {label}-Route
+      <span className="sr-only"> – {fallbackReason(mode)}</span>
+    </span>
+  );
+}
+
 interface TravelLegProps {
   segment: RouteSegment;
   from: PlaceSnapshot;
@@ -88,6 +103,14 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, onChangeMode }:
           </button>
         )}
       />
+      {segment.fallbackMode && !loading && (
+        <>
+          <FallbackNote mode={segment.mode} fallbackMode={segment.fallbackMode} />
+          <span className="text-gray-300" aria-hidden>
+            ·
+          </span>
+        </>
+      )}
       <span title={segment.estimated ? 'Luftlinie geschätzt' : undefined} className={loading ? 'opacity-50' : undefined}>
         {segment.estimated && 'ca. '}
         {formatDuration(segment.durationSeconds)} · {formatDistance(segment.distanceMeters)}

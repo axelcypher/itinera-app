@@ -119,6 +119,7 @@ describe('TripPage', () => {
               distanceMeters: 2300,
               polyline: null,
               estimated: false,
+              fallbackMode: null,
             },
           ],
         }),

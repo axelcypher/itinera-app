@@ -17,6 +17,8 @@ const PHOTO_NAME = /^places\/([A-Za-z0-9_-]+)\/photos\/[A-Za-z0-9_-]+$/;
 
 export interface RoutedLeg extends RouteResult {
   estimated: boolean;
+  /** The mode whose route stands in for the requested one, null when the leg is the requested mode's. */
+  fallbackMode: TravelMode | null;
 }
 
 type CachedRoute = RouteResult | { none: true };
@@ -231,22 +233,36 @@ export class PlacesService {
     })();
   }
 
-  /** Always answers: a failed or unsupported Routes call degrades to a marked estimate rather than breaking the day. */
+  /**
+   * Always answers: a failed or unsupported Routes call degrades to a marked estimate rather than
+   * breaking the day. Google has no transit data for many regions (Japan among them), so a transit
+   * leg it cannot route takes the car route instead of a straight line, marked as such.
+   */
   async route(origin: LatLng, destination: LatLng, mode: TravelMode): Promise<RoutedLeg> {
+    const result = await this.lookupRoute(origin, destination, mode);
+    if (result) return { ...result, estimated: false, fallbackMode: null };
+    if (result === null && mode === 'TRANSIT') {
+      const drive = await this.lookupRoute(origin, destination, 'DRIVE');
+      if (drive) return { ...drive, estimated: false, fallbackMode: 'DRIVE' };
+    }
+    return { ...estimateRoute(origin, destination, mode), estimated: true, fallbackMode: null };
+  }
+
+  /** A leg from the cache or Google: null when Google has no route for it, undefined when the lookup failed. */
+  private async lookupRoute(origin: LatLng, destination: LatLng, mode: TravelMode): Promise<RouteResult | null | undefined> {
     const coord = (p: LatLng) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
     const key = `route:${mode}:${coord(origin)}:${coord(destination)}`;
     const cached = this.cacheGet<CachedRoute>(key, ROUTE_TTL_MS);
-    const estimate = (): RoutedLeg => ({ ...estimateRoute(origin, destination, mode), estimated: true });
-    if (cached && !('none' in cached)) return { ...cached, estimated: false };
-    if (cached && this.cacheGet<CachedRoute>(key, NO_ROUTE_TTL_MS)) return estimate();
+    if (cached && !('none' in cached)) return cached;
+    if (cached && this.cacheGet<CachedRoute>(key, NO_ROUTE_TTL_MS)) return null;
     try {
       const result = await this.provider.route(origin, destination, mode);
       this.cacheSet(key, result ?? { none: true });
-      if (result) return { ...result, estimated: false };
+      return result;
     } catch (error) {
       // Not cached: an outage should be retried on the next view.
       this.log.warn({ err: error, mode }, 'route lookup failed, using estimate');
+      return undefined;
     }
-    return estimate();
   }
 }

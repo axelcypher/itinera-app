@@ -92,9 +92,87 @@ describe('PlacesService', () => {
     const { places } = service(provider);
     const a = { lat: 1, lng: 1 };
     const b = { lat: 1.01, lng: 1.01 };
+    // Neither transit nor the car route it falls back to: the straight-line estimate, in transit speed.
+    expect(await places.route(a, b, 'TRANSIT')).toMatchObject({ estimated: true, fallbackMode: null, polyline: null });
     expect((await places.route(a, b, 'TRANSIT')).estimated).toBe(true);
-    expect((await places.route(a, b, 'TRANSIT')).estimated).toBe(true);
-    expect(provider.route).toHaveBeenCalledTimes(1);
+    expect(provider.route).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(provider.route).mock.calls.map((call) => call[2])).toEqual(['TRANSIT', 'DRIVE']);
+  });
+
+  it('shows the car route for a transit leg Google cannot route, from the car leg’s cache', async () => {
+    const drive = { durationSeconds: 900, distanceMeters: 7000, polyline: 'car' };
+    const route = vi.fn(async (_o: unknown, _d: unknown, mode: string) => (mode === 'DRIVE' ? drive : null));
+    const provider = fakeProvider({ route });
+    const { places } = service(provider);
+    const a = { lat: 35.68, lng: 139.76 };
+    const b = { lat: 35.71, lng: 139.8 };
+    // The day was planned by car first: that leg is cached.
+    expect(await places.route(a, b, 'DRIVE')).toEqual({ ...drive, estimated: false, fallbackMode: null });
+    expect(await places.route(a, b, 'TRANSIT')).toEqual({ ...drive, estimated: false, fallbackMode: 'DRIVE' });
+    expect(await places.route(a, b, 'TRANSIT')).toEqual({ ...drive, estimated: false, fallbackMode: 'DRIVE' });
+    // One car lookup, one transit lookup; the transit "no route" is remembered as well.
+    expect(route.mock.calls.map((call) => call[2])).toEqual(['DRIVE', 'TRANSIT']);
+  });
+
+  it('asks for transit again a day after it had no route', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const route = vi.fn(async (_o: unknown, _d: unknown, mode: string) =>
+        mode === 'DRIVE' ? { durationSeconds: 900, distanceMeters: 7000, polyline: 'car' } : null,
+      );
+      const { places } = service(fakeProvider({ route }));
+      const a = { lat: 35.68, lng: 139.76 };
+      const b = { lat: 35.71, lng: 139.8 };
+      await places.route(a, b, 'TRANSIT');
+      route.mockImplementation(async () => ({ durationSeconds: 1200, distanceMeters: 8000, polyline: 'train' }));
+      vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
+      expect(await places.route(a, b, 'TRANSIT')).toEqual({
+        durationSeconds: 1200,
+        distanceMeters: 8000,
+        polyline: 'train',
+        estimated: false,
+        fallbackMode: null,
+      });
+      expect(route.mock.calls.map((call) => call[2])).toEqual(['TRANSIT', 'DRIVE', 'TRANSIT']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not stand the car route in for transit when the transit lookup failed, and retries it', async () => {
+    const route = vi.fn(async (_o: unknown, _d: unknown, mode: string) => {
+      if (mode === 'TRANSIT') throw new ProviderError('Google ist gerade nicht erreichbar', 500);
+      return { durationSeconds: 900, distanceMeters: 7000, polyline: 'car' };
+    });
+    const { places } = service(fakeProvider({ route }));
+    const a = { lat: 35.68, lng: 139.76 };
+    const b = { lat: 35.71, lng: 139.8 };
+    expect(await places.route(a, b, 'TRANSIT')).toMatchObject({ estimated: true, fallbackMode: null, polyline: null });
+    await places.route(a, b, 'TRANSIT');
+    expect(route.mock.calls.map((call) => call[2])).toEqual(['TRANSIT', 'TRANSIT']);
+  });
+
+  it('keeps the estimate when the car lookup for a transit leg fails, and retries only the car route', async () => {
+    const route = vi.fn<PlacesProvider['route']>(async (_o, _d, mode) => {
+      if (mode === 'DRIVE') throw new Error('timeout');
+      return null;
+    });
+    const { places } = service(fakeProvider({ route }));
+    const a = { lat: 35.68, lng: 139.76 };
+    const b = { lat: 35.71, lng: 139.8 };
+    expect(await places.route(a, b, 'TRANSIT')).toMatchObject({ estimated: true, fallbackMode: null });
+    route.mockImplementation(async (_o, _d, mode) =>
+      mode === 'DRIVE' ? { durationSeconds: 900, distanceMeters: 7000, polyline: 'car' } : null,
+    );
+    expect(await places.route(a, b, 'TRANSIT')).toMatchObject({ estimated: false, fallbackMode: 'DRIVE', polyline: 'car' });
+    expect(route.mock.calls.map((call) => call[2])).toEqual(['TRANSIT', 'DRIVE', 'DRIVE']);
+  });
+
+  it('only falls back to the car for transit', async () => {
+    const route = vi.fn(async () => null);
+    const { places } = service(fakeProvider({ route }));
+    expect(await places.route({ lat: 1, lng: 1 }, { lat: 1.01, lng: 1.01 }, 'WALK')).toMatchObject({ estimated: true });
+    expect(route).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to an estimate when routing throws, and retries next time', async () => {

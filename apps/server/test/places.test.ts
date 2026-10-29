@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GooglePlacesProvider } from '../src/places/google';
+import type { TravelMode } from '@itinera/shared';
+import { GooglePlacesProvider, transitDepartureTime } from '../src/places/google';
 import { ProviderError } from '../src/places/provider';
 import { Client, createTestApp, type TestApp } from './helpers';
 
@@ -122,6 +123,27 @@ describe('GooglePlacesProvider', () => {
     expect(body.travelMode).toBe('WALK');
     expect(body.routingPreference).toBeUndefined();
     expect(leg).toEqual({ durationSeconds: 754, distanceMeters: 5300, polyline: 'abc' });
+  });
+
+  it('asks for transit at the next 10:00 at the origin, not at night', async () => {
+    const tokyo = { lat: 35.68, lng: 139.76 };
+    // 00:00 in Tokyo: the same day's 10:00. 11:00 in Tokyo: the next day's.
+    expect(transitDepartureTime(tokyo, new Date('2026-10-29T15:00:00Z'))).toBe('2026-10-30T01:00:00.000Z');
+    expect(transitDepartureTime(tokyo, new Date('2026-10-30T02:00:00Z'))).toBe('2026-10-31T01:00:00.000Z');
+    // Lisbon on the day clocks go back (UTC+1 → UTC+0).
+    expect(transitDepartureTime({ lat: 38.72, lng: -9.14 }, new Date('2026-10-25T05:00:00Z'))).toBe('2026-10-25T10:00:00.000Z');
+
+    const fetchFn = vi.fn(async () => jsonResponse({}));
+    const provider = new GooglePlacesProvider('k', 'de', fetchFn as unknown as typeof fetch);
+    const body = async (mode: TravelMode) => {
+      fetchFn.mockClear();
+      expect(await provider.route(tokyo, { lat: 35.71, lng: 139.8 }, mode)).toBeNull();
+      return JSON.parse((fetchFn.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    };
+    const departure = Date.parse((await body('TRANSIT')).departureTime);
+    expect(departure).toBeGreaterThan(Date.now());
+    expect(departure - Date.now()).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+    expect((await body('DRIVE')).departureTime).toBeUndefined();
   });
 
   it('keeps Google error text out of the user-facing message', async () => {
