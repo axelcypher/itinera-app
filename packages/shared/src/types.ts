@@ -365,6 +365,20 @@ export interface AppConfig {
   photos: { webUrl: string } | null;
 }
 
+/** A personal access token for the API and the MCP endpoint (AI assistants); the secret itself is never listed. */
+export interface ApiToken {
+  id: string;
+  name: string;
+  createdAt: string;
+  /** Updated at most once a minute; null until the token is first used. */
+  lastUsedAt: string | null;
+}
+
+/** A new access token: the secret is only ever returned here. */
+export interface CreatedApiToken extends ApiToken {
+  token: string;
+}
+
 export interface ApiErrorBody {
   error: string;
   message: string;

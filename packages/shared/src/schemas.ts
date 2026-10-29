@@ -255,6 +255,14 @@ export type CreateSavedPlaceInput = z.infer<typeof createSavedPlaceSchema>;
 export const updateSavedPlaceSchema = z.object({ notes: z.string().max(10_000) });
 export type UpdateSavedPlaceInput = z.infer<typeof updateSavedPlaceSchema>;
 
+/** Access tokens for AI assistants: one per device or tool is plenty. */
+export const MAX_API_TOKENS = 20;
+/** Marks the secret as an Itinera token (and lets secret scanners recognise it). */
+export const API_TOKEN_PREFIX = 'itn_';
+
+export const createApiTokenSchema = z.object({ name: shortText(100).min(1, 'Bitte einen Namen angeben') });
+export type CreateApiTokenInput = z.infer<typeof createApiTokenSchema>;
+
 export const createShareSchema = z.object({ notes: z.boolean().default(false) });
 export type CreateShareInput = z.input<typeof createShareSchema>;
 

@@ -12,7 +12,8 @@ interface UserRow {
 }
 
 const toUser = (row: UserRow): User => ({ id: row.id, email: row.email, name: row.name });
-const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
+/** Secrets (session cookies, access tokens) are only stored as this hash. */
+export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export class AuthStore {
   constructor(

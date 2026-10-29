@@ -7,6 +7,7 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { AuthStore } from './auth/store';
+import { ApiTokenStore } from './auth/tokens';
 import type { Config } from './config';
 import type { AppContext } from './context';
 import { snapshotDatabase } from './db/backup';
@@ -20,9 +21,11 @@ import { PlacesService } from './places/service';
 import { authRoutes, SESSION_COOKIE, setSessionCookie } from './routes/auth';
 import { exportRoutes } from './routes/export';
 import { extrasRoutes } from './routes/extras';
+import { MCP_PATH, mcpRoutes } from './routes/mcp';
 import { photoRoutes } from './routes/photos';
 import { savedPlacesRoutes } from './routes/saved';
 import { shareRoutes } from './routes/share';
+import { tokenRoutes } from './routes/tokens';
 import { SavedPlacesStore } from './saved/store';
 import { placesRoutes } from './routes/places';
 import { tripRoutes } from './routes/trips';
@@ -34,6 +37,15 @@ const HOUSEKEEPING_INTERVAL_MS = 60 * 60 * 1000;
 
 export const CSRF_HEADER = 'x-requested-with';
 export const CSRF_VALUE = 'itinera';
+
+/** Routes a Bearer token never reaches: signing in and out, and managing the tokens themselves. */
+const SESSION_ONLY_ROUTES = /^\/api\/(auth|tokens)(\/|$)/;
+
+/** The credentials of an `Authorization: Bearer …` header ('' when empty); null for no or another scheme. */
+function bearerToken(header: string | undefined): string | null {
+  const match = header ? /^Bearer(?:\s+(.*))?$/i.exec(header.trim()) : null;
+  return match ? (match[1] ?? '').trim() : null;
+}
 
 export interface BuildOptions {
   db?: Db;
@@ -107,6 +119,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     config,
     db,
     auth: new AuthStore(db, config.sessionDays),
+    tokens: new ApiTokenStore(db),
     trips: new TripStore(db),
     extras: new TripExtrasStore(db),
     places: new PlacesService(db, options.provider ?? createProvider(config), config.placesLanguage, app.log),
@@ -177,7 +190,23 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   app.addHook('onRequest', async (request, reply) => {
     // The matched route decides, not the raw URL: "/%61pi/…" reaches the same handlers as "/api/…".
     const route = request.routeOptions.url;
-    if (!route?.startsWith('/api/')) return;
+    const mcp = route === MCP_PATH;
+    if (!route?.startsWith('/api/') && !mcp) return;
+    const bearer = bearerToken(request.headers.authorization);
+    if (bearer !== null || mcp) {
+      // A token request ignores cookies, and needs no CSRF header: a cross-site page cannot make the
+      // browser send an Authorization header, so it is no ambient credential.
+      if (SESSION_ONLY_ROUTES.test(route)) {
+        throw new HttpError(403, 'session_required', 'Nur mit einer Anmeldung im Browser möglich, nicht mit einem Zugriffstoken');
+      }
+      const user = bearer ? ctx.tokens.resolve(bearer) : undefined;
+      if (!user) {
+        void reply.header('WWW-Authenticate', 'Bearer');
+        throw new HttpError(401, 'invalid_token', bearer ? 'Zugriffstoken ungültig oder widerrufen' : 'Zugriffstoken fehlt');
+      }
+      request.user = user;
+      return;
+    }
     // A custom header cannot be set cross-site without a CORS preflight, which this API never grants;
     // together with SameSite=Lax cookies that blocks CSRF on every state-changing call.
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && request.headers[CSRF_HEADER] !== CSRF_VALUE) {
@@ -209,6 +238,8 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     await photoRoutes(api, ctx);
     await shareRoutes(api, ctx);
     await savedPlacesRoutes(api, ctx);
+    await tokenRoutes(api, ctx);
+    await mcpRoutes(api, ctx);
   });
 
   const webDist = config.webDist;

@@ -16,6 +16,7 @@
     "@fastify/multipart": "^9.0.3",
     "@fastify/rate-limit": "^10.2.2",
     "@fastify/static": "^10.1.8",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@photostructure/tz-lookup": "^11.7.0",
     "better-sqlite3": "^11.8.1",
     "fastify": "^5.2.1",
