@@ -163,6 +163,9 @@ describe('MCP endpoint', () => {
     expect(route.data.legs).toHaveLength(2);
     expect(route.data.legs[0]).toMatchObject({ mode: 'DRIVE', estimated: true });
     expect(route.data.legs[0]).not.toHaveProperty('polyline');
+    // Days are named by their date.
+    expect(route.data).toMatchObject({ date: '2026-05-01' });
+    expect(route.data).not.toHaveProperty('title');
 
     const optimized = await call('optimize_day', { tripId: trip.id, sectionId: day.id });
     expect(optimized.data.previousOrder).toHaveLength(3);
@@ -348,6 +351,10 @@ describe('MCP endpoint', () => {
     expect(broken.statusCode).toBe(400);
     expect(broken.json()).toEqual({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' }, id: null });
     expect((await t.app.inject({ method: 'POST', url: '/mcp', headers, payload: '' })).json().error.code).toBe(-32700);
+    const huge = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: { padding: 'x'.repeat(1024 * 1024) } };
+    const tooLarge = await t.app.inject({ method: 'POST', url: '/mcp', headers, payload: huge });
+    expect(tooLarge.statusCode).toBe(413);
+    expect(tooLarge.json()).toEqual({ jsonrpc: '2.0', error: { code: -32600, message: 'Request too large' }, id: null });
     for (const method of ['PUT', 'PATCH'] as const) {
       expect((await t.app.inject({ method, url: '/mcp', headers, payload: {} })).statusCode).toBe(405);
     }
@@ -372,7 +379,10 @@ describe('MCP endpoint', () => {
     inject.mockRestore();
 
     for (let i = 2; i <= 120; i++) await viaMcp(i);
-    expect((await viaMcp(121)).statusCode).toBe(429);
+    const limited = await viaMcp(121);
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json()).toMatchObject({ jsonrpc: '2.0', error: { code: -32000 }, id: null });
+    expect(limited.headers['retry-after']).toBeDefined();
     expect((await post('tools/list')).statusCode).toBe(200);
   });
 });

@@ -154,7 +154,6 @@ describe('personal access tokens', () => {
       ['GET', '/api/photos/albums'],
       ['PATCH', `/api/saved-places/${trip.id}`, { notes: 'x' }],
       ['GET', '/api/places/autocomplete?q=Lissabon'],
-      ['GET', '/api/config'],
     ] as const;
     for (const [method, url, payload] of refused) {
       const response = await call(method, url, payload);
@@ -166,6 +165,20 @@ describe('personal access tokens', () => {
     // The allowed ones work without a CSRF header.
     expect((await call('GET', `/api/trips/${trip.id}`)).statusCode).toBe(200);
     expect((await call('GET', '/api/saved-places')).statusCode).toBe(200);
+  });
+
+  it('ignores a token on routes that need no user, answering as to anyone', async () => {
+    const { token } = await create();
+    for (const header of [`Bearer ${token}`, 'Bearer itn_unbekannt']) {
+      const get = (url: string) => t.app.inject({ method: 'GET', url, headers: { authorization: header } });
+      expect((await get('/api/health')).statusCode).toBe(200);
+      const config = await get('/api/config');
+      expect(config.statusCode).toBe(200);
+      // Anonymous, as without the header: no browser key, no photo library.
+      expect(config.json()).toMatchObject({ mapsApiKey: null, photos: null });
+      expect((await get(`/api/public/${'x'.repeat(43)}`)).json()).toMatchObject({ error: 'not_found' });
+      expect((await get(`/api/calendar/${'x'.repeat(43)}.ics`)).statusCode).toBe(404);
+    }
   });
 
   it('lists only routes that exist in the allow-list', async () => {

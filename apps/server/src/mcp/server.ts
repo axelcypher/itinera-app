@@ -538,7 +538,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       const meters = route.segments.reduce((sum, s) => sum + s.distanceMeters, 0);
       return {
         sectionId: section.id,
-        title: section.title,
+        ...(section.title ? { title: section.title } : {}),
         ...(section.date ? { date: section.date } : {}),
         sectionMode: route.mode,
         legs,

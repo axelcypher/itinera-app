@@ -18,10 +18,12 @@ const parseError = () => jsonRpcError(-32700, 'Parse error');
 
 export async function mcpRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   await app.register(async (mcp) => {
-    // A client speaking JSON-RPC expects a JSON-RPC answer to a body that is no JSON; the guard's
-    // 401 and everything else keep the API's error body.
+    // A client speaking JSON-RPC expects JSON-RPC answers to what goes wrong before the transport
+    // (broken JSON, an oversized body, the rate limit); the guard's 401 and the rest keep the API's body.
     mcp.setErrorHandler((error: FastifyError, request, reply) => {
       if (error.code === 'FST_ERR_CTP_INVALID_JSON_BODY') return reply.status(400).send(parseError());
+      if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') return reply.status(413).send(jsonRpcError(-32600, 'Request too large'));
+      if (error.statusCode === 429) return reply.status(429).send(jsonRpcError(-32000, error.message || 'Too many requests'));
       sendError(error, request, reply);
     });
 

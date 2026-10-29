@@ -39,6 +39,17 @@ const HOUSEKEEPING_INTERVAL_MS = 60 * 60 * 1000;
 export const CSRF_HEADER = 'x-requested-with';
 export const CSRF_VALUE = 'itinera';
 
+/** Routes that need no user: a Bearer header there is ignored and they answer as to anyone. */
+const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
+  '/api/health',
+  '/api/config',
+  '/api/calendar/:file',
+  '/api/public/:token',
+  '/api/public/:token/places/:placeId',
+  '/api/public/:token/place-photo',
+  '/api/public/:token/photos/:photoId',
+]);
+
 /** The credentials of an `Authorization: Bearer …` header ('' when empty); null for no or another scheme. */
 function bearerToken(header: string | undefined): string | null {
   const match = header ? /^Bearer(?:\s+(.*))?$/i.exec(header.trim()) : null;
@@ -191,6 +202,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     const mcp = route === MCP_PATH;
     if (!route?.startsWith('/api/') && !mcp) return;
     const bearer = bearerToken(request.headers.authorization);
+    if (bearer !== null && PUBLIC_ROUTES.has(route)) return;
     if (bearer !== null || mcp) {
       // A token request ignores cookies, and needs no CSRF header: a cross-site page cannot make the
       // browser send an Authorization header, so it is no ambient credential.

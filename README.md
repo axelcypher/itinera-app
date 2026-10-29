@@ -126,8 +126,8 @@ sonst jemand eine eingetragene Adresse zuerst registrieren.
    Rate-Limits); Änderungen erscheinen sofort im Planer, gelöschte Einträge lassen sich 24 h wiederherstellen.
 
 Ein Token sieht und ändert alle Reisen seines Kontos, aber nur über diese Werkzeuge: Reisen löschen oder teilen,
-Kalender-Abos, Exporte, Anhänge, Fotos, Konto und Tokens bleiben der Anmeldung im Browser vorbehalten. Im selben Dialog stehen alle Zugriffe mit letzter Nutzung; nicht mehr
-gebrauchte dort widerrufen (höchstens 20 pro Konto).
+Kalender-Abos, Exporte, Anhänge, Fotos, Konto und Tokens bleiben der Anmeldung im Browser vorbehalten. Im selben Dialog
+stehen alle Zugriffe mit letzter Nutzung; nicht mehr gebrauchte dort widerrufen (höchstens 20 pro Konto).
 
 ## Deployment (Komodo)
 
