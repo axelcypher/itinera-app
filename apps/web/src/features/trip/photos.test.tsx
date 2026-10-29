@@ -229,6 +229,9 @@ describe('photos from Immich', () => {
       'src',
       '/api/photos/assets/p1/thumbnail?size=preview',
     );
+    // Shown whole, portrait photos too: never cropped to the frame.
+    expect(within(viewer).getByRole('img', { name: 'Castelo de São Jorge, Foto 1 von 2' })).toHaveClass('object-contain');
+    expect(within(viewer).getByRole('img', { name: 'Castelo de São Jorge, Foto 1 von 2' })).not.toHaveClass('object-cover');
     expect(within(viewer).getByText('Fr., 1. Mai, 10:00 Uhr')).toBeInTheDocument();
     await user.click(within(viewer).getByRole('button', { name: 'Nächstes Foto' }));
     expect(screen.getByRole('dialog', { name: 'Castelo de São Jorge · 2/2' })).toBeInTheDocument();

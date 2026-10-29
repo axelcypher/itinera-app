@@ -18,11 +18,14 @@ function LibraryImage({
   assetId,
   size,
   alt,
+  fit = 'cover',
   className,
 }: {
   assetId: string;
   size: 'thumbnail' | 'preview';
   alt: string;
+  /** cover fills a thumbnail's square; contain shows the whole photo (portrait ones too). */
+  fit?: 'cover' | 'contain';
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
@@ -41,7 +44,8 @@ function LibraryImage({
       alt={alt}
       loading="lazy"
       onError={() => setFailed(true)}
-      className={clsx('bg-gray-100 object-cover', className)}
+      // One fit class only: with both, the stylesheet's order decides, and object-cover wins.
+      className={clsx('bg-gray-100', fit === 'contain' ? 'object-contain' : 'object-cover', className)}
     />
   );
 }
@@ -136,7 +140,8 @@ function PhotoViewer({
             assetId={current.assetId}
             size="preview"
             alt={`${placeName}, ${label}`}
-            className={clsx('max-h-[65vh] min-h-48 w-full rounded-lg object-contain', current.hidden && 'opacity-50')}
+            fit="contain"
+            className={clsx('max-h-[65vh] min-h-48 w-full rounded-lg', current.hidden && 'opacity-50')}
           />
           {current.hidden && (
             <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-ink/80 px-2.5 py-1 text-xs font-semibold text-white">
