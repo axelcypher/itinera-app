@@ -4,6 +4,7 @@ import {
   createShareSchema,
   photoNameSchema,
   placeIdSchema,
+  shownPhotos,
   type PublicTrip,
   type ShareLinkResult,
   type TripDetail,
@@ -15,7 +16,7 @@ import { PhotoLibraryError } from '../photos/immich';
 import { mayUsePhotos } from './photos';
 
 const SHARE_TOKEN = /^[A-Za-z0-9_-]{43}$/;
-/** Loading the presentation and stepping through it; a viewer never needs more. */
+/** Loading the plan or the presentation and stepping through it; a viewer never needs more. */
 const PUBLIC_RATE_LIMIT = { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
 const PUBLIC_THUMBNAIL_LIMIT = { config: { rateLimit: { max: 1200, timeWindow: '1 minute' } } };
 
@@ -27,15 +28,16 @@ const publicPlacePhotoSchema = z.object({
 });
 
 /**
- * The trip as the public link shows it, which is exactly what the presentation can show: the days'
- * places, and places from lists only where they have photos (lists are ideas, often private ones).
- * No notes or to-dos, bookings, costs, files or trip notes; the places' notes only when the link was
- * made with them; the photos only while the owner may use the photo library, and without their Immich
- * ids (the link addresses them by their own id).
+ * The trip as the public link shows it, in the plan and the presentation alike: the days' places,
+ * and places from lists only where they have photos (lists are ideas, often private ones). No notes
+ * or to-dos, bookings, costs, files or trip notes; the places' notes only when the link was made
+ * with them; the photos only while the owner may use the photo library, never the hidden ones, and
+ * without their Immich ids (the link addresses them by their own id).
  */
 export function toPublicTrip(trip: TripDetail, { notes, photos }: { notes: boolean; photos: boolean }): PublicTrip {
-  const shownPhotos = photos ? trip.photos : [];
-  const withPhotos = new Set(shownPhotos.map((p) => p.itemId));
+  // A list place whose photos are all hidden is left out like one without photos.
+  const shown = photos ? shownPhotos(trip.photos) : [];
+  const withPhotos = new Set(shown.map((p) => p.itemId));
   const sections = trip.sections
     .filter((section) => section.type !== 'checklist')
     // List sections stay (empty if need be): their order decides the colours of the remaining lists.
@@ -53,7 +55,7 @@ export function toPublicTrip(trip: TripDetail, { notes, photos }: { notes: boole
     endDate: trip.endDate,
     coverPhotoName: trip.coverPhotoName,
     sections,
-    photos: shownPhotos.filter((p) => places.has(p.itemId)).map((p) => ({ ...p, assetId: '' })),
+    photos: shown.filter((p) => places.has(p.itemId)).map((p) => ({ ...p, assetId: '' })),
   };
 }
 

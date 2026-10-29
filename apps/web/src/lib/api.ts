@@ -9,6 +9,7 @@ import type {
   CreateSavedPlaceInput,
   CreateSectionInput,
   CreateTripInput,
+  HidePhotosInput,
   PhotoAlbum,
   PhotoAsset,
   PlaceDetails,
@@ -116,7 +117,7 @@ export const photoUrl = (photoName: string, width = 400) => `/api/places/photo?$
 /** A photo of the Immich library through the server, which holds the API key. */
 export const libraryPhotoUrl = (assetId: string, size: 'thumbnail' | 'preview' = 'thumbnail') =>
   `/api/photos/assets/${assetId}/thumbnail?${query({ size })}`;
-/** The media of a public presentation link, through its own proxies (they serve only the shared trip). */
+/** The media of a public link, through its own proxies (they serve only the shared trip). */
 export const publicUrls = (token: string) => {
   const base = `/api/public/${encodeURIComponent(token)}`;
   return {
@@ -222,6 +223,8 @@ export const api = {
   albumPhotos: (albumId: string) => request<PhotoAsset[]>(`/photos/albums/${albumId}`),
   savePhotos: (tripId: string, input: SavePhotosInput) =>
     request<TripMutationResult>(`/trips/${tripId}/photos`, { method: 'PUT', body: input }),
+  hidePhotos: (tripId: string, input: HidePhotosInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/photos`, { method: 'PATCH', body: input }),
   deletePhoto: (tripId: string, photoId: string) =>
     request<TripMutationResult>(`/trips/${tripId}/photos/${photoId}`, { method: 'DELETE' }),
 };

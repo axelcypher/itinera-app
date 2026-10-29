@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AppConfig, PhotoAlbum, PhotoAsset, TripDetail, TripMutationResult } from '@itinera/shared';
 import { loadConfig } from '../src/config';
+import { migrate, openDatabase } from '../src/db/database';
+import { migrations } from '../src/db/migrations';
 import { ImmichLibrary, PhotoLibraryError, type PhotoLibrary, type ThumbnailSize } from '../src/photos/immich';
 import { Client, createTestApp, type TestApp } from './helpers';
 
@@ -244,6 +246,85 @@ describe('photos from the photo library', () => {
     expect(unlinked.trip.photos).toEqual([]);
   });
 
+  it('hides photos from the presentation, and keeps them hidden through a save', async () => {
+    const saved = (
+      (
+        await save({
+          albumId: ALBUM,
+          assignments: [
+            { assetId: asset(1), itemId: tower },
+            { assetId: asset(2), itemId: tower },
+          ],
+        })
+      ).json() as TripMutationResult
+    ).trip;
+    expect(saved.photos.map((p) => p.hidden)).toEqual([false, false]);
+    const hide = (photoIds: string[], hidden: boolean) => client.patch(`/api/trips/${trip.id}/photos`, { photoIds, hidden });
+    const hidden = await hide([saved.photos[0]!.id], true);
+    expect(hidden.statusCode).toBe(200);
+    expect((hidden.json() as TripMutationResult).trip.photos.map((p) => [p.assetId, p.hidden])).toEqual([
+      [asset(1), true],
+      [asset(2), false],
+    ]);
+
+    // The dialog saves again without a flag (and moves the hidden photo to another place): it stays hidden.
+    await save({
+      albumId: ALBUM,
+      assignments: [
+        { assetId: asset(1), itemId: monastery },
+        { assetId: asset(2), itemId: tower },
+        { assetId: asset(3), itemId: tower },
+      ],
+    });
+    expect((await photosOf()).map((p) => [p.assetId, p.itemId, p.hidden])).toEqual([
+      [asset(1), monastery, true],
+      [asset(2), tower, false],
+      [asset(3), tower, false],
+    ]);
+
+    // A flag in the save wins; another album starts over.
+    await save({
+      albumId: ALBUM,
+      assignments: [
+        { assetId: asset(1), itemId: monastery, hidden: false },
+        { assetId: asset(2), itemId: tower, hidden: true },
+      ],
+    });
+    expect((await photosOf()).map((p) => [p.assetId, p.hidden])).toEqual([
+      [asset(1), false],
+      [asset(2), true],
+    ]);
+    await save({ albumId: OTHER_ALBUM, assignments: [{ assetId: asset(9), itemId: tower }] });
+    await save({ albumId: ALBUM, assignments: [{ assetId: asset(2), itemId: tower }] });
+    expect((await photosOf()).map((p) => p.hidden)).toEqual([false]);
+
+    // Showing again, in bulk.
+    const all = (await photosOf()).map((p) => p.id);
+    await hide(all, true);
+    expect((await photosOf()).every((p) => p.hidden)).toBe(true);
+    await hide(all, false);
+    expect((await photosOf()).some((p) => p.hidden)).toBe(false);
+  });
+
+  it('hides only the trip’s own photos, all or none', async () => {
+    const saved = (
+      (await save({ albumId: ALBUM, assignments: [{ assetId: asset(1), itemId: tower }] })).json() as TripMutationResult
+    ).trip;
+    const own = saved.photos[0]!.id;
+    const patch = (body: unknown, tripId = trip.id) => client.patch(`/api/trips/${tripId}/photos`, body);
+    // An id that is not a photo of this trip changes nothing, not even the photos that are.
+    expect((await patch({ photoIds: [own, asset(77)], hidden: true })).statusCode).toBe(404);
+    expect((await photosOf())[0]!.hidden).toBe(false);
+    expect((await patch({ photoIds: [], hidden: true })).statusCode).toBe(400);
+    expect((await patch({ photoIds: [own] })).statusCode).toBe(400);
+
+    const other = await client.createTrip();
+    expect((await patch({ photoIds: [own], hidden: true }, other.id)).statusCode).toBe(404);
+    const guest = await new Client(t.app).register('gast@example.com');
+    expect((await guest.patch(`/api/trips/${trip.id}/photos`, { photoIds: [own], hidden: true })).statusCode).toBe(404);
+    expect((await photosOf())[0]!.hidden).toBe(false);
+  });
+
   it('deleting the trip or purging a place removes its photos', async () => {
     await save({ albumId: ALBUM, assignments: [{ assetId: asset(1), itemId: tower }] });
     await client.delete(`/api/trips/${trip.id}/items/${tower}`);
@@ -275,6 +356,32 @@ describe('photos from the photo library', () => {
     expect(response.statusCode).toBe(502);
     expect(response.json()).toMatchObject({ error: 'photos_unavailable', message: 'Immich ist nicht erreichbar' });
     expect(response.body).not.toContain('10.0.0.5');
+  });
+});
+
+describe('migration 9 (hidden photos)', () => {
+  it('adds the flag to existing assignments, shown', () => {
+    const db = openDatabase(':memory:');
+    migrate(
+      db,
+      migrations.filter((m) => m.id < 9),
+    );
+    db.exec(`
+      INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u', 'a@b.c', 'A', 'x', 'now');
+      INSERT INTO trips (id, owner_id, title, destination_name, destination_lat, destination_lng, start_date, end_date, created_at, updated_at)
+        VALUES ('t', 'u', 'T', 'L', 0, 0, '2026-05-01', '2026-05-01', 'now', 'now');
+      INSERT INTO sections (id, trip_id, type, position) VALUES ('s', 't', 'day', 0);
+      INSERT INTO items (id, trip_id, section_id, type, position, created_at) VALUES ('i', 't', 's', 'place', 0, 'now');
+      INSERT INTO item_photos (id, trip_id, item_id, asset_id, created_at) VALUES ('p', 't', 'i', 'a', 'now');
+    `);
+    expect(
+      migrate(
+        db,
+        migrations.filter((m) => m.id <= 9),
+      ),
+    ).toEqual([9]);
+    expect(db.prepare('SELECT hidden FROM item_photos').all()).toEqual([{ hidden: 0 }]);
+    db.close();
   });
 });
 

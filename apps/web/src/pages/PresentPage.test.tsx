@@ -24,9 +24,9 @@ function buildTrip() {
     sections: [day],
     photoAlbumId: 'album',
     photos: [
-      { id: 'x1', itemId: castelo.id, assetId: 'a1', takenAt: '2026-05-01T09:15' },
-      { id: 'x2', itemId: castelo.id, assetId: 'a2', takenAt: '2026-05-01T10:30' },
-      { id: 'x3', itemId: alfama.id, assetId: 'a3', takenAt: '2026-05-01T12:00' },
+      { id: 'x1', itemId: castelo.id, assetId: 'a1', takenAt: '2026-05-01T09:15', hidden: false },
+      { id: 'x2', itemId: castelo.id, assetId: 'a2', takenAt: '2026-05-01T10:30', hidden: false },
+      { id: 'x3', itemId: alfama.id, assetId: 'a3', takenAt: '2026-05-01T12:00', hidden: false },
     ],
   });
   return { trip, castelo, alfama };
@@ -169,6 +169,23 @@ describe('presentation mode', () => {
     expect(live()).toHaveTextContent('Ende der Präsentation');
     await user.click(screen.getByRole('button', { name: 'Von vorn' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Lissabon im Mai' })).toBeInTheDocument();
+  });
+
+  it('leaves out the photos the owner hid', async () => {
+    const user = userEvent.setup();
+    const { trip } = buildTrip();
+    trip.photos = trip.photos.map((p) => ({ ...p, hidden: p.id !== 'x1' }));
+    renderPresentation(trip);
+    // Alfama's only photo is hidden: it is a place without photos now.
+    expect(await screen.findByText('1 Foto')).toBeInTheDocument();
+    expect(screen.getByText('1 Station')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Präsentation starten/ }));
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('button', { name: 'Eigenes Foto ansehen' })).toBeInTheDocument();
+    await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('img', { name: 'Castelo, Foto 1 von 1' })).toBeInTheDocument();
+    await user.keyboard('{ArrowRight}');
+    expect(live()).toHaveTextContent('Ende der Präsentation');
   });
 
   it('has buttons for photos and stations, and a progress bar to jump to any station', async () => {

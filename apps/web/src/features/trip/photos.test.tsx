@@ -52,11 +52,12 @@ function buildTrip(overrides: Partial<TripDetail> = {}) {
   return { trip, castelo, alfama };
 }
 
-const photo = (id: string, itemId: string, assetId: string, takenAt: string | null = null): ItemPhoto => ({
+const photo = (id: string, itemId: string, assetId: string, takenAt: string | null = null, hidden = false): ItemPhoto => ({
   id,
   itemId,
   assetId,
   takenAt,
+  hidden,
 });
 
 const LIBRARY: AppConfig['photos'] = { webUrl: 'https://immich.example.net' };
@@ -161,8 +162,8 @@ describe('photos from Immich', () => {
     expect(JSON.parse(String((put![1] as RequestInit).body))).toEqual({
       albumId: LISBON,
       assignments: [
-        { assetId: 'p1', itemId: castelo.id },
-        { assetId: 'p2', itemId: alfama.id },
+        { assetId: 'p1', itemId: castelo.id, hidden: false },
+        { assetId: 'p2', itemId: alfama.id, hidden: false },
       ],
     });
     expect(await screen.findByText('2 Fotos zugeordnet')).toBeInTheDocument();
@@ -353,7 +354,84 @@ describe('photos from Immich', () => {
     await waitFor(() => expect(requests(fetchMock, 'PUT')).toHaveLength(1));
     expect(JSON.parse(String((requests(fetchMock, 'PUT')[0]![1] as RequestInit).body))).toEqual({
       albumId: LISBON,
-      assignments: [{ assetId: 'p1', itemId: castelo.id }],
+      assignments: [{ assetId: 'p1', itemId: castelo.id, hidden: false }],
+    });
+  });
+
+  it('hides and shows photos in the viewer, and all of a place from its menu', async () => {
+    const user = userEvent.setup();
+    const { trip, castelo } = buildTrip();
+    trip.photoAlbumId = LISBON;
+    trip.photos = [photo('x1', castelo.id, 'p1'), photo('x2', castelo.id, 'p2')];
+    let current = trip;
+    const { fetchMock } = renderTrip(trip, (url, init) => {
+      if (init?.method !== 'PATCH') return undefined;
+      const { photoIds, hidden } = JSON.parse(String(init.body)) as { photoIds: string[]; hidden: boolean };
+      current = { ...current, photos: current.photos.map((p) => (photoIds.includes(p.id) ? { ...p, hidden } : p)) };
+      return json({ trip: current });
+    });
+    const strip = await screen.findByRole('list', { name: 'Fotos von Castelo de São Jorge' });
+    await user.click(within(strip).getByRole('button', { name: 'Foto 1 von 2 ansehen' }));
+    const viewer = screen.getByRole('dialog', { name: 'Castelo de São Jorge · 1/2' });
+    await user.click(within(viewer).getByRole('button', { name: 'Ausblenden' }));
+    expect(await within(viewer).findByRole('button', { name: 'Einblenden' })).toBeInTheDocument();
+    expect(within(viewer).getByText(/nicht in der Präsentation und nicht im geteilten Link/)).toBeInTheDocument();
+    // Still on the place, dimmed and marked.
+    expect(within(strip).getByRole('button', { name: 'Foto 1 von 2 ansehen (ausgeblendet)' })).toBeInTheDocument();
+
+    await user.click(within(viewer).getByRole('button', { name: 'Einblenden' }));
+    expect(await within(viewer).findByRole('button', { name: 'Ausblenden' })).toBeInTheDocument();
+    const bodies = requests(fetchMock, 'PATCH').map(([url, init]) => [url, JSON.parse(String((init as RequestInit).body))]);
+    expect(bodies).toEqual([
+      [`/api/trips/${trip.id}/photos`, { photoIds: ['x1'], hidden: true }],
+      [`/api/trips/${trip.id}/photos`, { photoIds: ['x1'], hidden: false }],
+    ]);
+    await user.click(within(viewer).getByRole('button', { name: 'Schließen' }));
+
+    await user.click(screen.getByRole('button', { name: 'Optionen für Castelo de São Jorge' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Alle Fotos ausblenden' }));
+    await waitFor(() => expect(requests(fetchMock, 'PATCH')).toHaveLength(3));
+    expect(JSON.parse(String((requests(fetchMock, 'PATCH')[2]![1] as RequestInit).body))).toEqual({
+      photoIds: ['x1', 'x2'],
+      hidden: true,
+    });
+    await user.click(screen.getByRole('button', { name: 'Optionen für Castelo de São Jorge' }));
+    expect(screen.getByRole('menuitem', { name: 'Alle Fotos einblenden' })).toBeInTheDocument();
+  });
+
+  it('hides and shows selected photos in the dialog, saved with the assignments', async () => {
+    const user = userEvent.setup();
+    const { trip, castelo, alfama } = buildTrip();
+    trip.photoAlbumId = LISBON;
+    trip.photos = [photo('x1', castelo.id, 'p1', null, true), photo('x2', alfama.id, 'p2')];
+    const { fetchMock } = renderTrip(trip, (url, init) => (init?.method === 'PUT' ? json({ trip }) : undefined));
+    const dialog = await openDialog(user);
+    const castle = await within(dialog).findByRole('button', { name: /castelo\.jpg.*ausgeblendet/ });
+    expect(within(dialog).getByText(/2 von 2 Fotos zugeordnet, davon 1 ausgeblendet/)).toBeInTheDocument();
+    const evening = within(dialog).getByRole('button', { name: /abend\.jpg/ });
+    expect(evening).not.toHaveAccessibleName(/ausgeblendet/);
+
+    // Both selected: one is hidden, one is not, so both ways are offered.
+    await user.click(castle);
+    await user.click(evening);
+    await user.click(within(dialog).getByRole('button', { name: 'Ausblenden' }));
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      '2 Fotos ausgeblendet – nicht in der Präsentation und im geteilten Link.',
+    );
+    expect(within(dialog).getByRole('button', { name: /abend\.jpg.*ausgeblendet/ })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: /castelo\.jpg/ }));
+    expect(within(dialog).queryByRole('button', { name: 'Ausblenden' })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Einblenden' }));
+    expect(within(dialog).getByRole('status')).toHaveTextContent('1 Foto wieder eingeblendet.');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(requests(fetchMock, 'PUT')).toHaveLength(1));
+    expect(JSON.parse(String((requests(fetchMock, 'PUT')[0]![1] as RequestInit).body))).toEqual({
+      albumId: LISBON,
+      assignments: [
+        { assetId: 'p1', itemId: castelo.id, hidden: false },
+        { assetId: 'p2', itemId: alfama.id, hidden: true },
+      ],
     });
   });
 });

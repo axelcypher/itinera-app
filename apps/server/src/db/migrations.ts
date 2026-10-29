@@ -225,7 +225,14 @@ export const migrations: Migration[] = [
       );
     `,
   },
-  // Id 9 is taken by the photo preselection (hidden photos), developed alongside.
+  {
+    id: 9,
+    name: 'hidden photos',
+    sql: `
+      -- Left out of the presentation and the public link; still assigned, and shown to the owner.
+      ALTER TABLE item_photos ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
   {
     id: 10,
     name: 'places hidden on the map',

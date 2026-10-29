@@ -3,11 +3,12 @@ import type { ItemPhoto } from '@itinera/shared';
 import { item, place, section, trip as makeTrip } from '../../test/fixtures';
 import { buildPresentation, stationStep } from './slides';
 
-const photo = (itemId: string, n: number, takenAt: string | null): ItemPhoto => ({
+const photo = (itemId: string, n: number, takenAt: string | null, hidden = false): ItemPhoto => ({
   id: `photo-${itemId}-${n}`,
   itemId,
   assetId: `asset-${itemId}-${n}`,
   takenAt,
+  hidden,
 });
 
 function build() {
@@ -77,6 +78,19 @@ describe('buildPresentation', () => {
     const names = buildPresentation(trip, { withoutPhotos: true }).stations.map((s) => s.item.place.name);
     expect(names).toEqual(['Castelo', 'Café', 'Alfama', 'Ohne Fotos', 'Pena', 'Später']);
     expect(names).not.toContain('Nie besucht');
+  });
+
+  it('skips hidden photos, and places whose photos are all hidden unless places without photos are shown', () => {
+    const { trip, castelo, cafe, pena } = build();
+    const hide = new Set([`photo-${castelo.id}-2`, `photo-${cafe.id}-1`, `photo-${pena.id}-1`]);
+    const hidden = { ...trip, photos: trip.photos.map((p) => ({ ...p, hidden: hide.has(p.id) })) };
+    const { stations, slides } = buildPresentation(hidden, { withoutPhotos: false });
+    expect(stations.map((s) => s.item.place.name)).toEqual(['Castelo', 'Alfama', 'Später']);
+    expect(stations[0]!.photos.map((p) => p.id)).toEqual([`photo-${castelo.id}-1`]);
+    expect(slides.some((s) => [...hide].some((id) => s.key === `photo:${id}`))).toBe(false);
+    // A day place whose photos are hidden is a place without photos; a list place drops out.
+    const all = buildPresentation(hidden, { withoutPhotos: true }).stations.map((s) => s.item.place.name);
+    expect(all).toEqual(['Castelo', 'Alfama', 'Ohne Fotos', 'Pena', 'Später']);
   });
 
   it('leaves out days that have nothing to show', () => {

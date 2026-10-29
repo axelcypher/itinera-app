@@ -265,7 +265,8 @@ export const savePhotosSchema = z
   .object({
     /** Null unlinks the album (and so needs an empty list). */
     albumId: idSchema.nullable(),
-    assignments: z.array(z.object({ assetId: idSchema, itemId: idSchema })).max(MAX_TRIP_PHOTOS),
+    /** `hidden` left out keeps what the photo had (a new one is shown). */
+    assignments: z.array(z.object({ assetId: idSchema, itemId: idSchema, hidden: z.boolean().optional() })).max(MAX_TRIP_PHOTOS),
   })
   .superRefine((value, ctx) => {
     if (value.albumId === null && value.assignments.length > 0) {
@@ -276,6 +277,13 @@ export const savePhotosSchema = z
     }
   });
 export type SavePhotosInput = z.infer<typeof savePhotosSchema>;
+
+/** Hides assigned photos from the presentation and the public link, or shows them again. */
+export const hidePhotosSchema = z.object({
+  photoIds: z.array(idSchema).min(1).max(MAX_TRIP_PHOTOS),
+  hidden: z.boolean(),
+});
+export type HidePhotosInput = z.infer<typeof hidePhotosSchema>;
 
 export const autocompleteQuerySchema = z.object({
   q: z.string().trim().min(1).max(200),

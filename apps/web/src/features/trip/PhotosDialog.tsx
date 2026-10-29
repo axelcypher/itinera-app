@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Check, ImageOff, Wand2 } from 'lucide-react';
+import { Check, EyeOff, ImageOff, Wand2 } from 'lucide-react';
 import clsx from 'clsx';
 import { useQuery } from '@tanstack/react-query';
 import { photoTargets, suggestPhotoPlaces, type PhotoAlbum, type PhotoAsset, type TripDetail } from '@itinera/shared';
@@ -10,12 +10,14 @@ import { api, ApiError, errorMessage, libraryPhotoUrl } from '../../lib/api';
 import { formatDateRange, formatDateTime } from '../../lib/format';
 import { keys } from '../../lib/queries';
 import { sectionLabel } from '../../lib/sections';
+import { HIDDEN_HINT } from './PlacePhotos';
 import type { TripActions } from './useTripActions';
 
 /** Photo id → place item id (null: not assigned). */
 type Assignment = Map<string, string | null>;
 
 const UNASSIGNED = '';
+const NONE = new Set<string>();
 
 /** Albums whose photos overlap the trip, and the others; both in the server's order (newest first). */
 export function sortAlbums(albums: PhotoAlbum[], trip: Pick<TripDetail, 'startDate' | 'endDate'>) {
@@ -23,20 +25,24 @@ export function sortAlbums(albums: PhotoAlbum[], trip: Pick<TripDetail, 'startDa
   return { matching: albums.filter(overlaps), other: albums.filter((a) => !overlaps(a)) };
 }
 
-const photoLabel = (photo: PhotoAsset) =>
-  [photo.fileName || 'Foto', photo.takenAt ? formatDateTime(photo.takenAt) : null].filter(Boolean).join(', ');
+const photoLabel = (photo: PhotoAsset, hidden: boolean) =>
+  [photo.fileName || 'Foto', photo.takenAt ? formatDateTime(photo.takenAt) : null, hidden ? 'ausgeblendet' : null]
+    .filter(Boolean)
+    .join(', ');
 
 const countPhotos = (n: number) => (n === 1 ? '1 Foto' : `${n} Fotos`);
 
 function PhotoTile({
   photo,
   selected,
+  hidden,
   tabbable,
   onToggle,
   onFocus,
 }: {
   photo: PhotoAsset;
   selected: boolean;
+  hidden: boolean;
   tabbable: boolean;
   onToggle: () => void;
   onFocus: () => void;
@@ -48,8 +54,8 @@ function PhotoTile({
       data-photo-tile
       tabIndex={tabbable ? 0 : -1}
       aria-pressed={selected}
-      aria-label={photoLabel(photo)}
-      title={photoLabel(photo)}
+      aria-label={photoLabel(photo, hidden)}
+      title={hidden ? `${photoLabel(photo, false)} – ${HIDDEN_HINT}` : photoLabel(photo, false)}
       onClick={onToggle}
       onFocus={onFocus}
       className={clsx(
@@ -65,8 +71,16 @@ function PhotoTile({
           alt=""
           loading="lazy"
           onError={() => setFailed(true)}
-          className={clsx('h-full w-full object-cover transition-opacity', selected && 'opacity-80')}
+          className={clsx(
+            'h-full w-full object-cover transition-opacity',
+            hidden ? 'opacity-40 grayscale' : selected && 'opacity-80',
+          )}
         />
+      )}
+      {hidden && (
+        <span className="absolute bottom-1 left-1 inline-flex items-center gap-0.5 rounded-full bg-ink/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+          <EyeOff className="h-3 w-3" aria-hidden /> ausgeblendet
+        </span>
       )}
       {selected && (
         <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-white shadow-card">
@@ -91,12 +105,14 @@ function PhotoGroup({
   title,
   photos,
   selected,
+  hidden,
   onToggle,
   onSelectAll,
 }: {
   title: string;
   photos: PhotoAsset[];
   selected: Set<string>;
+  hidden: Set<string>;
   onToggle: (id: string) => void;
   onSelectAll: (ids: string[]) => void;
 }) {
@@ -131,6 +147,7 @@ function PhotoGroup({
             key={photo.id}
             photo={photo}
             selected={selected.has(photo.id)}
+            hidden={hidden.has(photo.id)}
             tabbable={i === current}
             onToggle={() => onToggle(photo.id)}
             onFocus={() => setActive(i)}
@@ -142,8 +159,9 @@ function PhotoGroup({
 }
 
 /**
- * Assigns the photos of an Immich album to the places of the plan. New albums start from suggestions
- * (where and when each photo was taken); the trip's own album starts from what was saved.
+ * Assigns the photos of an Immich album to the places of the plan, and picks the ones the presentation
+ * and the shared link leave out. New albums start from suggestions (where and when each photo was
+ * taken); the trip's own album starts from what was saved.
  */
 export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; actions: TripActions; onClose: () => void }) {
   const toast = useToast();
@@ -160,7 +178,13 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
   });
   const targets = useMemo(() => photoTargets(trip.sections), [trip.sections]);
   const visible = useMemo(() => new Set(targets.map((t) => t.item.id)), [targets]);
-  const [draft, setDraft] = useState<{ albumId: string; assignment: Assignment; changed: boolean } | null>(null);
+  const [draft, setDraft] = useState<{
+    albumId: string;
+    assignment: Assignment;
+    /** Photo ids left out of the presentation and the shared link. */
+    hidden: Set<string>;
+    changed: boolean;
+  } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [target, setTarget] = useState(UNASSIGNED);
   const [status, setStatus] = useState('');
@@ -171,16 +195,18 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
   useEffect(() => {
     if (!chosen || !photos.data || draft?.albumId === chosen) return;
     let assignment: Assignment;
+    let hidden = new Set<string>();
     if (chosen === trip.photoAlbumId) {
       const saved = new Map(trip.photos.map((p) => [p.assetId, p.itemId]));
       assignment = new Map(photos.data.map((p) => [p.id, saved.get(p.id) ?? null]));
+      hidden = new Set(trip.photos.filter((p) => p.hidden).map((p) => p.assetId));
       setStatus('');
     } else {
       assignment = suggestPhotoPlaces(trip.sections, photos.data);
       const count = [...assignment.values()].filter(Boolean).length;
       setStatus(`${count} von ${photos.data.length} Fotos nach Ort und Zeit vorgeschlagen – bitte prüfen.`);
     }
-    setDraft({ albumId: chosen, assignment, changed: false });
+    setDraft({ albumId: chosen, assignment, hidden, changed: false });
     setSelected(new Set());
   }, [chosen, photos.data, draft?.albumId, trip]);
 
@@ -204,6 +230,7 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
   };
 
   const assignment = draft?.albumId === chosen ? draft.assignment : null;
+  const hidden = draft?.albumId === chosen ? draft.hidden : NONE;
   const list = photos.data ?? [];
   // A place removed meanwhile (or before) has no group: its photos count as not assigned.
   const placeOf = (photoId: string) => {
@@ -220,6 +247,8 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
     }
   }
   const assignedCount = list.length - unassigned.length;
+  const hiddenCount = list.filter((p) => placeOf(p.id) && hidden.has(p.id)).length;
+  const selectedHidden = [...selected].filter((id) => hidden.has(id)).length;
 
   const update = (change: (next: Assignment) => void) => {
     if (!draft) return;
@@ -242,13 +271,30 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
       return next;
     });
 
+  // The toolbar with the pressed button goes away; keep focus in the dialog, on what just happened.
+  const done = (message: string) => {
+    setStatus(message);
+    setSelected(new Set());
+    requestAnimationFrame(() => statusRef.current?.focus());
+  };
+
   const assignSelected = (itemId: string | null) => {
     const name = targets.find((t) => t.item.id === itemId)?.item.place.name;
     update((next) => selected.forEach((id) => next.set(id, itemId)));
-    setStatus(`${countPhotos(selected.size)} ${itemId ? `„${name}“ zugeordnet` : 'nicht mehr zugeordnet'}.`);
-    setSelected(new Set());
-    // The toolbar with the pressed button goes away; keep focus in the dialog, on what just happened.
-    requestAnimationFrame(() => statusRef.current?.focus());
+    done(`${countPhotos(selected.size)} ${itemId ? `„${name}“ zugeordnet` : 'nicht mehr zugeordnet'}.`);
+  };
+
+  // Hidden photos stay assigned; only the presentation and the shared link leave them out.
+  const hideSelected = (value: boolean) => {
+    if (!draft) return;
+    const next = new Set(draft.hidden);
+    selected.forEach((id) => (value ? next.add(id) : next.delete(id)));
+    setDraft({ ...draft, hidden: next, changed: true });
+    done(
+      value
+        ? `${countPhotos(selected.size)} ausgeblendet – nicht in der Präsentation und im geteilten Link.`
+        : `${countPhotos(selected.size)} wieder eingeblendet.`,
+    );
   };
 
   const suggestRest = () => {
@@ -266,7 +312,7 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
     setBusy(true);
     const assignments = list.flatMap((photo) => {
       const itemId = placeOf(photo.id);
-      return itemId ? [{ assetId: photo.id, itemId }] : [];
+      return itemId ? [{ assetId: photo.id, itemId, hidden: hidden.has(photo.id) }] : [];
     });
     const result = await actions.mutate(() => api.savePhotos(trip.id, { albumId: chosen, assignments }));
     setBusy(false);
@@ -335,6 +381,7 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
               title={`${item.place.name} · ${sectionLabel(trip, section)}`}
               photos={own}
               selected={selected}
+              hidden={hidden}
               onToggle={toggle}
               onSelectAll={(ids) =>
                 selectGroup(
@@ -350,6 +397,7 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
             title="Nicht zugeordnet"
             photos={unassigned}
             selected={selected}
+            hidden={hidden}
             onToggle={toggle}
             onSelectAll={(ids) =>
               selectGroup(
@@ -412,8 +460,9 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
         </div>
         {assignment && list.length > 0 && (
           <p className="text-sm text-ink-muted">
-            {assignedCount} von {list.length} Fotos zugeordnet. Fotos antippen (Pfeiltasten wechseln innerhalb einer Gruppe), dann
-            einem Ort zuordnen; Esc hebt die Auswahl auf.
+            {assignedCount} von {list.length} Fotos zugeordnet{hiddenCount > 0 && `, davon ${hiddenCount} ausgeblendet`}. Fotos
+            antippen (Pfeiltasten wechseln innerhalb einer Gruppe), dann einem Ort zuordnen oder für Präsentation und geteilten
+            Link ausblenden; Esc hebt die Auswahl auf.
           </p>
         )}
         <p ref={statusRef} tabIndex={-1} role="status" className="text-sm font-semibold text-ink outline-none">
@@ -448,6 +497,16 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
             <Button size="sm" variant="ghost" onClick={() => assignSelected(null)}>
               Zuordnung lösen
             </Button>
+            {selectedHidden < selected.size && (
+              <Button size="sm" variant="ghost" onClick={() => hideSelected(true)}>
+                Ausblenden
+              </Button>
+            )}
+            {selectedHidden > 0 && (
+              <Button size="sm" variant="ghost" onClick={() => hideSelected(false)}>
+                Einblenden
+              </Button>
+            )}
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
               Auswahl aufheben
             </Button>

@@ -1,5 +1,6 @@
 // Browser features that only exist on secure origins (HTTPS, localhost). On a LAN address over plain
 // http (http://192.168.1.20:8420) they are missing, so each has a fallback that works everywhere.
+// Also storage, which private windows and blocked site data take away.
 
 /** A random UUID (version 4). `crypto.randomUUID` is secure-origin only; `getRandomValues` is not. */
 export function randomId(): string {
@@ -42,4 +43,22 @@ export async function copyText(text: string): Promise<boolean> {
   field.remove();
   previous?.focus?.();
   return copied;
+}
+
+/** A remembered setting of this browser; null when there is none or storage is not available. */
+export function readSetting(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** Remembers a setting where the browser allows it; otherwise it lasts as long as the page. */
+export function writeSetting(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Blocked or full: nothing to remember it in.
+  }
 }
