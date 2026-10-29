@@ -46,8 +46,9 @@ deploy/homelab  Vorlagen für gitops-homelab (Komodo-Stack, Compose mit Traefik,
   Zufallsnamen und riskante Typen nur als Download, jede Reise nur für ihre Besitzerin/ihren Besitzer sichtbar – außer über einen
   selbst erstellten Präsentationslink (geheim, nur gehasht gespeichert, nur lesend, jederzeit beendbar, `noindex`),
   optionaler `SETUP_TOKEN` für die Registrierung, Google-Fehlertexte nur im Log. Zugriffstokens für KI-Assistenten
-  (`Authorization: Bearer`) werden nur gehasht gespeichert, ignorieren Cookies, können keine weiteren Tokens anlegen und
-  erreichen weder Anmeldung noch Reisen-Löschen, Anhänge oder Fotos über MCP.
+  (`Authorization: Bearer`) werden nur gehasht gespeichert und ignorieren Cookies; sie erreichen nur `/mcp` und die
+  API-Routen, die dessen Werkzeuge aufrufen (Liste `TOKEN_ROUTES`) – nicht Anmeldung, Tokens, Freigabelinks, Kalender-Abos,
+  Exporte, Anhänge, Fotos oder das Löschen von Reisen.
 - **Betrieb**: Migrationen beim Start, stündliches Housekeeping (Sessions, Cache, gelöschte Einträge), täglicher
   konsistenter SQLite-Snapshot in `/data/backups`, Suchbegriffe aus Query-Strings landen nicht im Log.
 
@@ -114,14 +115,18 @@ sonst jemand eine eingetragene Adresse zuerst registrieren.
 2. Den angezeigten Befehl im Terminal ausführen, z. B.:
 
    ```bash
-   claude mcp add --transport http itinera https://itinera.pendzialek.net/mcp --header "Authorization: Bearer itn_…"
+   claude mcp add --transport http --scope user itinera https://itinera.pendzialek.net/mcp --header "Authorization: Bearer itn_…"
    ```
+
+   `--scope user` macht den Server in jedem Ordner verfügbar (ohne gilt er nur im aktuellen). Der Befehl landet samt Token
+   im Verlauf der Shell.
 
 3. In Claude Code stehen dann Werkzeuge wie `list_trips`, `get_trip`, `search_places`, `add_place`, `update_item`,
    `get_day_route` und `optimize_day` bereit. Sie laufen über dieselbe API wie die Web-App (gleiche Prüfungen, Rechte und
    Rate-Limits); Änderungen erscheinen sofort im Planer, gelöschte Einträge lassen sich 24 h wiederherstellen.
 
-Ein Token sieht und ändert alle Reisen seines Kontos. Im selben Dialog stehen alle Zugriffe mit letzter Nutzung; nicht mehr
+Ein Token sieht und ändert alle Reisen seines Kontos, aber nur über diese Werkzeuge: Reisen löschen oder teilen,
+Kalender-Abos, Exporte, Anhänge, Fotos, Konto und Tokens bleiben der Anmeldung im Browser vorbehalten. Im selben Dialog stehen alle Zugriffe mit letzter Nutzung; nicht mehr
 gebrauchte dort widerrufen (höchstens 20 pro Konto).
 
 ## Deployment (Komodo)
@@ -133,6 +138,8 @@ Vorbereitet, aber **noch nicht aktiv** – nichts davon liegt bisher in `gitops-
   `ghcr.io/axelcypher/itinera-app` pushen (Tags `sha-…`, `latest`, Semver) und – bei öffentlichem Repository – attestieren. Der Job, der den Tag im
   GitOps-Repo hochsetzt, bleibt aus, bis `ITINERA_DEPLOY_REPOSITORY` gesetzt ist.
 - [.github/dependabot.yml](.github/dependabot.yml) – hält gepinnte Actions, das per Digest gepinnte Basis-Image und npm aktuell.
+  Das MCP-SDK (`@modelcontextprotocol/sdk`) bringt rund 80 Pakete ins Produktions-Image (u. a. express, hono, ajv, jose),
+  die bei seinen Updates mitkommen.
 - [deploy/homelab](deploy/homelab) – Vorlagen im Layout von `gitops-homelab` (Bind-Mount unter `DATA_ROOT` für das
   restic-Backup, Init-Chown wie bei closeby, Vault-Template, Komodo-Stack auf `vm-docker-01` mit `auto-deploy`). Die Reihenfolge der
   Aktivierung (Vault zuerst!) steht in [deploy/homelab/apps/docker/itinera/README.md](deploy/homelab/apps/docker/itinera/README.md).
