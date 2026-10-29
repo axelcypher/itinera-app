@@ -451,6 +451,7 @@ export class TripStore {
       leg_mode: patch.legMode,
       // Clearing the mode clears its target; setting one always comes with the target (schema).
       leg_to: patch.legMode === null ? null : patch.legTo,
+      hidden_on_map: patch.hiddenOnMap === undefined ? undefined : patch.hiddenOnMap ? 1 : 0,
     });
     return this.getItem(itemId);
   }

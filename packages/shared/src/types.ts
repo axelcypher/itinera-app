@@ -143,6 +143,11 @@ export interface Item {
    */
   legMode: TravelMode | null;
   legTo: string | null;
+  /**
+   * Left out of the map (no marker, no route line, not part of the fitted view), e.g. a stopover on
+   * another continent; it stays in the plan.
+   */
+  hiddenOnMap: boolean;
   createdAt: string;
 }
 

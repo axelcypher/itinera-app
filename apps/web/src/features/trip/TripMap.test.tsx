@@ -172,6 +172,7 @@ describe('TripMap', () => {
   });
 
   it('fits the view once, keeps the user’s view on edits and refits when the day filter changes', async () => {
+    fakeMap.panTo.mockClear();
     const trip = buildTrip();
     const { rerender } = renderMap(trip);
     await waitFor(() => expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1));
@@ -182,7 +183,7 @@ describe('TripMap', () => {
     act(() => rerender(reordered));
     expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
 
-    // A new place outside the view triggers a refit.
+    // A new place outside the view is panned to at the same zoom, not fitted together with everything.
     fakeMap.getBounds.mockReturnValue({ contains: () => false });
     const added = {
       ...reordered,
@@ -192,9 +193,42 @@ describe('TripMap', () => {
       ],
     };
     act(() => rerender(added));
-    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+    expect(fakeMap.panTo).toHaveBeenLastCalledWith({ lat: 41.15, lng: -8.61 });
+
+    // Any other edit, even with places out of view, leaves the view alone.
+    fakeMap.panTo.mockClear();
+    const renamed = { ...added, title: 'Anders' };
+    act(() => rerender(renamed));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+    expect(fakeMap.panTo).not.toHaveBeenCalled();
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Tag 1' }));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+    // And on request.
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Ansicht anpassen' }));
     expect(fakeMap.fitBounds).toHaveBeenCalledTimes(3);
+    fakeMap.getBounds.mockReturnValue({ contains: () => true });
+  });
+
+  it('leaves places hidden on the map out: no marker, no route line, not in the fitted view', async () => {
+    const trip = buildTrip();
+    const day = trip.sections[1]!;
+    const doha = item(day.id, { place: place('Doha Hamad Airport', 25.2731, 51.6081), hiddenOnMap: true });
+    day.items = [doha, ...day.items];
+    const { rerender } = renderMap(trip);
+    await waitFor(() => expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: /Marker Doha/ })).not.toBeInTheDocument();
+    // The others keep the numbers of the plan (Doha is 1 there).
+    expect(screen.getByRole('button', { name: 'Marker Castelo' })).toHaveTextContent('2');
+
+    // Showing it again fits the view anew (hiding is about what the map covers).
+    const shown = {
+      ...trip,
+      sections: [trip.sections[0]!, { ...day, items: [{ ...doha, hiddenOnMap: false }, ...day.items.slice(1)] }],
+    };
+    act(() => rerender(shown));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: /Marker Doha/ })).toBeInTheDocument();
   });
 });

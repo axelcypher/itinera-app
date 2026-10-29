@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { AdvancedMarker, APIProvider, Map as GoogleMap, useMap, type MapMouseEvent } from '@vis.gl/react-google-maps';
-import { BedDouble, Loader2, MapPinOff, Plus, Star, X } from 'lucide-react';
+import { BedDouble, Loader2, MapPinOff, Plus, Scan, Star, X } from 'lucide-react';
 import clsx from 'clsx';
 import {
   decodePolyline,
@@ -103,20 +103,30 @@ function Polyline({ encoded, from, to, color, fallback }: PolylineProps) {
   return null;
 }
 
+const pointKey = (p: LatLng) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+
 /**
- * Fits the map to the visible places on first load and when the day filter changes. Later edits
- * (adding, reordering) keep the user's pan and zoom, unless a place ends up outside the view.
+ * Fits the map to the visible places on first load, when the day filter or the hidden places change,
+ * and on request. Other edits keep the user's pan and zoom: a place added outside the view is only
+ * panned to, at the same zoom, instead of zooming out to everything.
  */
 function FitBounds({ points, fallback, filterKey }: { points: LatLng[]; fallback: LatLng; filterKey: string }) {
   const map = useMap();
   const fittedFor = useRef<string | null>(null);
+  const known = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!map) return;
+    const keys = new Set(points.map(pointKey));
     if (fittedFor.current === filterKey) {
+      const added = points.filter((p) => !known.current.has(pointKey(p)));
+      known.current = keys;
       const bounds = map.getBounds();
-      if (!bounds || points.every((p) => bounds.contains(p))) return;
+      const outside = added.filter((p) => bounds && !bounds.contains(p));
+      if (outside.length > 0) map.panTo(outside[outside.length - 1]!);
+      return;
     }
     fittedFor.current = filterKey;
+    known.current = keys;
     if (points.length === 0) {
       map.setCenter(fallback);
       map.setZoom(12);
@@ -324,18 +334,27 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
       let n = 0;
       for (const item of section.items) {
         if (!item.place) continue;
+        // Counted all the same, so the markers keep the numbers the plan shows.
+        const number = section.type === 'day' ? ++n : null;
+        if (item.hiddenOnMap) continue;
         result.push({
           itemId: item.id,
           sectionId: section.id,
           place: item.place,
           color: sectionColor(trip, section),
-          number: section.type === 'day' ? ++n : null,
+          number,
         });
       }
     }
     return result;
   }, [trip, ui.mapSectionId]);
   const points = useMemo(() => places.map((p) => ({ lat: p.place.lat, lng: p.place.lng })), [places]);
+  // Hiding (or showing) a place is about what the map should cover: fit again when it changes.
+  const hiddenKey = trip.sections
+    .flatMap((s) => s.items.filter((i) => i.hiddenOnMap).map((i) => i.id))
+    .sort()
+    .join(',');
+  const [fitRequest, setFitRequest] = useState(0);
 
   const lodging = trip.reservations.filter((r) => r.type === 'lodging' && r.place);
   const visibleDays = days.filter((d) => !ui.mapSectionId || d.id === ui.mapSectionId);
@@ -389,11 +408,16 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
         onClick={onMapClick}
       >
         {/* A phone shows the map only on demand; it was 0×0 until then, so fit again when it appears. */}
-        <FitBounds points={points} fallback={fallback} filterKey={`${ui.mapSectionId ?? 'all'}|${ui.mobileMap}`} />
+        <FitBounds
+          points={points}
+          fallback={fallback}
+          filterKey={`${ui.mapSectionId ?? 'all'}|${ui.mobileMap}|${hiddenKey}|${fitRequest}`}
+        />
         <PanToSelected position={selectedPosition} />
 
         {visibleDays.map((section) => {
-          const items = section.items.filter((i) => i.place);
+          // A leg to or from a hidden place would draw the far-away stopover back onto the map.
+          const items = section.items.filter((i) => i.place && !i.hiddenOnMap);
           const color = sectionColor(trip, section);
           // While new legs load the previous ones are kept; draw only those that still connect neighbours.
           return [...legsByItem(section.items, segmentsBySection.get(section.id) ?? []).values()].map((segment) => {
@@ -432,6 +456,15 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
         ))}
       </GoogleMap>
 
+      {places.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setFitRequest((n) => n + 1)}
+          className="absolute bottom-6 left-3 inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-2 text-xs font-semibold text-ink shadow-card hover:bg-gray-50"
+        >
+          <Scan className="h-4 w-4" aria-hidden /> Ansicht anpassen
+        </button>
+      )}
       {days.length > 0 && (
         <div
           className="scrollbar-thin absolute left-3 right-3 top-3 flex gap-1.5 overflow-x-auto pb-1"

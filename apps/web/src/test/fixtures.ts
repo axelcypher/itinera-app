@@ -29,6 +29,7 @@ export const item = (sectionId: string, overrides: Partial<Item> = {}): Item => 
   place: place('Ort'),
   legMode: null,
   legTo: null,
+  hiddenOnMap: false,
   createdAt: '2026-01-01T00:00:00.000Z',
   ...overrides,
 });

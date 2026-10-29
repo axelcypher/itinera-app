@@ -6,6 +6,8 @@ import {
   Clock,
   ExternalLink,
   GripVertical,
+  MapPin,
+  MapPinOff,
   MoreHorizontal,
   StickyNote,
   Star,
@@ -233,6 +235,17 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
   const cost = trip.expenses.filter((e) => e.itemId === item.id).reduce((sum, e) => sum + e.amount, 0);
   const menu: (MenuItem | 'divider')[] = [
     ...bookmark,
+    item.hiddenOnMap
+      ? {
+          label: 'Auf der Karte zeigen',
+          icon: <MapPin className="h-4 w-4" />,
+          onSelect: () => void actions.updateItem(item.id, { hiddenOnMap: false }),
+        }
+      : {
+          label: 'Auf der Karte ausblenden',
+          icon: <MapPinOff className="h-4 w-4" />,
+          onSelect: () => void actions.updateItem(item.id, { hiddenOnMap: true }),
+        },
     ...(onAddExpense
       ? [{ label: 'Ausgabe hinzufügen', icon: <Wallet className="h-4 w-4" />, onSelect: () => onAddExpense(item) }]
       : []),
@@ -286,6 +299,11 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
               >
                 <h4 className="truncate font-bold leading-snug">{place.name}</h4>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
+                  {item.hiddenOnMap && (
+                    <span className="inline-flex items-center gap-0.5 font-semibold" title="Auf der Karte ausgeblendet">
+                      <MapPinOff className="h-3 w-3" aria-hidden /> nicht auf der Karte
+                    </span>
+                  )}
                   {place.category && <span>{place.category}</span>}
                   {place.rating !== null && (
                     <span className="inline-flex items-center gap-0.5">

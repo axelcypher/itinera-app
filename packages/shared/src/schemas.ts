@@ -134,6 +134,7 @@ export const updateItemSchema = z
     legMode: travelModeSchema.nullable(),
     /** The place the chosen leg mode is for (the next place as the client shows it). */
     legTo: idSchema.nullable(),
+    hiddenOnMap: z.boolean(),
   })
   .partial()
   .refine((v) => !v.legMode || !!v.legTo, { message: 'Zielort der Etappe fehlt', path: ['legTo'] })

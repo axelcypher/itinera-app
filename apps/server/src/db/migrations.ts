@@ -225,4 +225,13 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  // Id 9 is taken by the photo preselection (hidden photos), developed alongside.
+  {
+    id: 10,
+    name: 'places hidden on the map',
+    sql: `
+      -- A place left out of the map (a stopover far away), still part of the plan.
+      ALTER TABLE items ADD COLUMN hidden_on_map INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];

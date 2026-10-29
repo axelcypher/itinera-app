@@ -77,6 +77,19 @@ describe('trips', () => {
     expect(todo.statusCode).toBe(400);
   });
 
+  it('hides a place on the map and shows it again, keeping it in the plan', async () => {
+    const trip = await client.createTrip();
+    const day = trip.sections.find((s) => s.type === 'day')!;
+    const id = (await addPlace(trip.id, day.id, 'mock_alfama')).id as string;
+    const hidden = await client.patch(`/api/trips/${trip.id}/items/${id}`, { hiddenOnMap: true });
+    expect(hidden.statusCode).toBe(200);
+    const items = () => (hidden.json() as TripMutationResult).trip.sections.find((s) => s.id === day.id)!.items;
+    expect(items().map((i) => [i.id, i.hiddenOnMap])).toEqual([[id, true]]);
+    const shown = await client.patch(`/api/trips/${trip.id}/items/${id}`, { hiddenOnMap: false });
+    expect((shown.json() as TripMutationResult).trip.sections.find((s) => s.id === day.id)!.items[0]!.hiddenOnMap).toBe(false);
+    expect((await client.patch(`/api/trips/${trip.id}/items/${id}`, { hiddenOnMap: 'ja' })).statusCode).toBe(400);
+  });
+
   it('keeps checklists for todos only', async () => {
     const trip = await client.createTrip();
     const created = (await client.post(`/api/trips/${trip.id}/sections`, { type: 'checklist', title: 'Packliste' })).json();
@@ -85,6 +98,7 @@ describe('trips', () => {
     expect(todo.statusCode).toBe(201);
     const itemId = todo.json().id as string;
     const checked = await client.patch(`/api/trips/${trip.id}/items/${itemId}`, { checked: true });
+    expect(checked.json().trip.sections.find((s: Section) => s.id === checklistId).items[0].hiddenOnMap).toBe(false);
     expect(checked.json().trip.sections.find((s: Section) => s.id === checklistId).items[0].checked).toBe(true);
     const place = await client.post(`/api/trips/${trip.id}/sections/${checklistId}/items`, {
       type: 'place',
