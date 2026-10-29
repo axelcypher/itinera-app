@@ -118,6 +118,9 @@ export const createItemSchema = z.discriminatedUnion('type', [
     placeId: placeIdSchema,
     sessionToken: sessionTokenSchema,
     notes: z.string().max(10_000).optional(),
+    // Planned straight away (AI assistants), so a place never exists without the times it was added with.
+    startTime: timeOfDaySchema.optional(),
+    endTime: timeOfDaySchema.optional(),
   }),
   z.object({ type: z.literal('note'), text: z.string().trim().min(1).max(10_000) }),
   z.object({ type: z.literal('todo'), text: shortText(500).min(1) }),

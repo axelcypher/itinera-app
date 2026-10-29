@@ -78,6 +78,17 @@ export const EXPENSE_CATEGORIES = [
 ] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
+/** The budget category a reservation's cost counts under (the budget view and the MCP summary alike). */
+export const RESERVATION_EXPENSE_CATEGORIES: Record<ReservationType, ExpenseCategory> = {
+  flight: 'flights',
+  lodging: 'lodging',
+  rental_car: 'transport',
+  restaurant: 'food',
+  transport: 'transport',
+  activity: 'activities',
+  other: 'other',
+};
+
 export const PLACES_PROVIDERS = ['google', 'mock', 'disabled'] as const;
 export type PlacesProviderName = (typeof PLACES_PROVIDERS)[number];
 

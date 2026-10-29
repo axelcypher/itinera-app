@@ -1,6 +1,7 @@
 import { BedDouble, Car, Paperclip, Plane, Ticket, TrainFront, Utensils, type LucideIcon } from 'lucide-react';
 import {
   RESERVATION_DETAIL_FIELDS,
+  RESERVATION_EXPENSE_CATEGORIES,
   RESERVATION_TYPE_LABELS,
   type ExpenseCategory,
   type ReservationDetailField,
@@ -31,7 +32,7 @@ export const RESERVATION_INFO: Record<ReservationType, ReservationTypeInfo> = {
     hasPlace: false,
     placeLabel: '',
     details: RESERVATION_DETAIL_FIELDS.flight,
-    expenseCategory: 'flights',
+    expenseCategory: RESERVATION_EXPENSE_CATEGORIES.flight,
   },
   lodging: {
     label: RESERVATION_TYPE_LABELS.lodging,
@@ -42,7 +43,7 @@ export const RESERVATION_INFO: Record<ReservationType, ReservationTypeInfo> = {
     hasPlace: true,
     placeLabel: 'Hotel / Adresse',
     details: RESERVATION_DETAIL_FIELDS.lodging,
-    expenseCategory: 'lodging',
+    expenseCategory: RESERVATION_EXPENSE_CATEGORIES.lodging,
   },
   rental_car: {
     label: RESERVATION_TYPE_LABELS.rental_car,
@@ -53,7 +54,7 @@ export const RESERVATION_INFO: Record<ReservationType, ReservationTypeInfo> = {
     hasPlace: true,
     placeLabel: 'Abholort',
     details: RESERVATION_DETAIL_FIELDS.rental_car,
-    expenseCategory: 'transport',
+    expenseCategory: RESERVATION_EXPENSE_CATEGORIES.rental_car,
   },
   restaurant: {
     label: RESERVATION_TYPE_LABELS.restaurant,
@@ -64,7 +65,7 @@ export const RESERVATION_INFO: Record<ReservationType, ReservationTypeInfo> = {
     hasPlace: true,
     placeLabel: 'Restaurant',
     details: RESERVATION_DETAIL_FIELDS.restaurant,
-    expenseCategory: 'food',
+    expenseCategory: RESERVATION_EXPENSE_CATEGORIES.restaurant,
   },
   transport: {
     label: RESERVATION_TYPE_LABELS.transport,
@@ -75,7 +76,7 @@ export const RESERVATION_INFO: Record<ReservationType, ReservationTypeInfo> = {
     hasPlace: false,
     placeLabel: '',
     details: RESERVATION_DETAIL_FIELDS.transport,
-    expenseCategory: 'transport',
+    expenseCategory: RESERVATION_EXPENSE_CATEGORIES.transport,
   },
   activity: {
     label: RESERVATION_TYPE_LABELS.activity,
@@ -86,7 +87,7 @@ export const RESERVATION_INFO: Record<ReservationType, ReservationTypeInfo> = {
     hasPlace: true,
     placeLabel: 'Ort',
     details: RESERVATION_DETAIL_FIELDS.activity,
-    expenseCategory: 'activities',
+    expenseCategory: RESERVATION_EXPENSE_CATEGORIES.activity,
   },
   other: {
     label: RESERVATION_TYPE_LABELS.other,
@@ -97,7 +98,7 @@ export const RESERVATION_INFO: Record<ReservationType, ReservationTypeInfo> = {
     hasPlace: true,
     placeLabel: 'Ort',
     details: RESERVATION_DETAIL_FIELDS.other,
-    expenseCategory: 'other',
+    expenseCategory: RESERVATION_EXPENSE_CATEGORIES.other,
   },
 };
 

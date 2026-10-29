@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_API_TOKENS, type ApiToken, type CreatedApiToken, type TripDetail, type TripMutationResult } from '@itinera/shared';
+import type { HTTPMethods } from 'fastify';
 import { CSRF_HEADER, CSRF_VALUE } from '../src/app';
+import { TOKEN_ROUTES } from '../src/mcp/server';
 import { migrate, openDatabase } from '../src/db/database';
 import { migrations } from '../src/db/migrations';
 import { Client, createTestApp, type TestApp } from './helpers';
@@ -127,11 +129,50 @@ describe('personal access tokens', () => {
     expect((await call('GET', '/api/trips')).json()).toEqual([]);
     expect((await call('GET', `/api/trips/${trip.id}`)).statusCode).toBe(404);
     expect((await call('PATCH', `/api/trips/${trip.id}`, { title: 'Gekapert' })).statusCode).toBe(404);
-    expect((await call('DELETE', `/api/trips/${trip.id}`)).statusCode).toBe(404);
+    expect((await call('PATCH', `/api/trips/${trip.id}/sections/${trip.sections[0]!.id}`, { title: 'x' })).statusCode).toBe(404);
     // Nor revoke the owner's tokens (that needs a session anyway, and then it is only the own list).
     const own = await create();
     expect((await other.delete(`/api/tokens/${own.id}`)).statusCode).toBe(404);
     expect(((await client.get(`/api/trips/${trip.id}`)).json() as TripDetail).title).toBe(trip.title);
+  });
+
+  it('reaches only the API routes the MCP tools use', async () => {
+    const trip = await client.createTrip();
+    const { token } = await create();
+    const call = withToken(t, token);
+    const refused = [
+      ['POST', `/api/trips/${trip.id}/share`, {}],
+      ['DELETE', `/api/trips/${trip.id}/share`],
+      ['POST', `/api/trips/${trip.id}/calendar-feed`],
+      ['DELETE', `/api/trips/${trip.id}/calendar-feed`],
+      ['DELETE', `/api/trips/${trip.id}`],
+      ['GET', `/api/trips/${trip.id}/export/json`],
+      ['GET', `/api/trips/${trip.id}/export/ics`],
+      ['POST', `/api/trips/${trip.id}/attachments`],
+      ['GET', `/api/trips/${trip.id}/attachments/${trip.id}`],
+      ['PUT', `/api/trips/${trip.id}/photos`, { albumId: null, assignments: [] }],
+      ['GET', '/api/photos/albums'],
+      ['PATCH', `/api/saved-places/${trip.id}`, { notes: 'x' }],
+      ['GET', '/api/places/autocomplete?q=Lissabon'],
+      ['GET', '/api/config'],
+    ] as const;
+    for (const [method, url, payload] of refused) {
+      const response = await call(method, url, payload);
+      expect(response.statusCode, `${method} ${url}`).toBe(403);
+      expect(response.json()).toMatchObject({ error: 'session_required' });
+    }
+    const detail = (await client.get(`/api/trips/${trip.id}`)).json() as TripDetail;
+    expect(detail).toMatchObject({ publicShare: null, calendarFeedActive: false });
+    // The allowed ones work without a CSRF header.
+    expect((await call('GET', `/api/trips/${trip.id}`)).statusCode).toBe(200);
+    expect((await call('GET', '/api/saved-places')).statusCode).toBe(200);
+  });
+
+  it('lists only routes that exist in the allow-list', async () => {
+    for (const entry of TOKEN_ROUTES) {
+      const [method, url] = entry.split(' ') as [HTTPMethods, string];
+      expect(t.app.hasRoute({ method, url }), entry).toBe(true);
+    }
   });
 
   it('records the last use at most once a minute', async () => {

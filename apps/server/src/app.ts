@@ -21,6 +21,7 @@ import { PlacesService } from './places/service';
 import { authRoutes, SESSION_COOKIE, setSessionCookie } from './routes/auth';
 import { exportRoutes } from './routes/export';
 import { extrasRoutes } from './routes/extras';
+import { TOKEN_ROUTES } from './mcp/server';
 import { MCP_PATH, mcpRoutes } from './routes/mcp';
 import { photoRoutes } from './routes/photos';
 import { savedPlacesRoutes } from './routes/saved';
@@ -37,9 +38,6 @@ const HOUSEKEEPING_INTERVAL_MS = 60 * 60 * 1000;
 
 export const CSRF_HEADER = 'x-requested-with';
 export const CSRF_VALUE = 'itinera';
-
-/** Routes a Bearer token never reaches: signing in and out, and managing the tokens themselves. */
-const SESSION_ONLY_ROUTES = /^\/api\/(auth|tokens)(\/|$)/;
 
 /** The credentials of an `Authorization: Bearer …` header ('' when empty); null for no or another scheme. */
 function bearerToken(header: string | undefined): string | null {
@@ -196,7 +194,8 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     if (bearer !== null || mcp) {
       // A token request ignores cookies, and needs no CSRF header: a cross-site page cannot make the
       // browser send an Authorization header, so it is no ambient credential.
-      if (SESSION_ONLY_ROUTES.test(route)) {
+      // Only what the MCP tools use: a leaked token must not mint tokens, share or delete trips.
+      if (!mcp && !TOKEN_ROUTES.has(`${request.method} ${route}`)) {
         throw new HttpError(403, 'session_required', 'Nur mit einer Anmeldung im Browser möglich, nicht mit einem Zugriffstoken');
       }
       const user = bearer ? ctx.tokens.resolve(bearer) : undefined;
@@ -266,7 +265,10 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     // Files (hashed assets of an older build, favicon, …) get a real 404: an HTML page in their place
     // would only produce a confusing MIME error in the browser.
     const isFile = pathname.startsWith('/assets/') || /\.[a-z0-9]{1,8}$/i.test(pathname);
-    const isPageRequest = (request.method === 'GET' || request.method === 'HEAD') && !pathname.startsWith('/api/') && !isFile;
+    // Nor do /.well-known/ lookups: an MCP client probing for OAuth metadata after a 401 needs a plain "no".
+    const isMetadata = pathname.startsWith('/.well-known/');
+    const isPageRequest =
+      (request.method === 'GET' || request.method === 'HEAD') && !pathname.startsWith('/api/') && !isFile && !isMetadata;
     if (isPageRequest && indexHtml && fs.existsSync(indexHtml)) {
       // Client-side routes: every unknown page path gets the SPA shell. A public presentation link is
       // a secret: search engines must not index it even when it gets posted somewhere.

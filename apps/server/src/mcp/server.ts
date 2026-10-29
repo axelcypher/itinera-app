@@ -4,10 +4,16 @@ import type { ShapeOutput, ZodRawShapeCompat } from '@modelcontextprotocol/sdk/s
 import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
+  currencySchema,
   EXPENSE_CATEGORIES,
   haversineMeters,
+  isoDateSchema,
+  localDateTimeSchema,
+  placeIdSchema,
   RECOMMENDATION_CATEGORIES,
   RESERVATION_TYPES,
+  sectionAccepts,
+  timeOfDaySchema,
   TRAVEL_MODES,
   type ApiErrorBody,
   type Expense,
@@ -21,6 +27,7 @@ import {
   type TripDetail,
   type TripMutationResult,
   type TripSummary,
+  type UpdateItemInput,
 } from '@itinera/shared';
 import type { AppContext } from '../context';
 import { HttpError } from '../http/errors';
@@ -58,6 +65,39 @@ Model:
 - The saved places list ("Merkliste") holds places to visit one day, independent of any trip.
 
 Work from get_trip: it returns all ids. Tool errors carry the app's message (in German); fix the input instead of retrying the same call. Ask the user before deleting things or making large changes to an existing plan.`;
+
+/**
+ * The API routes (method and route pattern) the tools call; a Bearer token reaches these and nothing
+ * else of /api. Share links, calendar feeds, exports, attachments, photos, deleting trips, the account
+ * and the tokens themselves stay with the browser session.
+ */
+export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
+  'GET /api/trips',
+  'POST /api/trips',
+  'GET /api/trips/:tripId',
+  'PATCH /api/trips/:tripId',
+  'GET /api/trips/:tripId/recommendations',
+  'POST /api/trips/:tripId/sections',
+  'PATCH /api/trips/:tripId/sections/:sectionId',
+  'DELETE /api/trips/:tripId/sections/:sectionId',
+  'POST /api/trips/:tripId/sections/:sectionId/optimize',
+  'GET /api/trips/:tripId/sections/:sectionId/route',
+  'POST /api/trips/:tripId/sections/:sectionId/items',
+  'PATCH /api/trips/:tripId/items/:itemId',
+  'DELETE /api/trips/:tripId/items/:itemId',
+  'POST /api/trips/:tripId/items/:itemId/restore',
+  'PUT /api/trips/:tripId/items/order',
+  'POST /api/trips/:tripId/reservations',
+  'PATCH /api/trips/:tripId/reservations/:reservationId',
+  'DELETE /api/trips/:tripId/reservations/:reservationId',
+  'POST /api/trips/:tripId/expenses',
+  'PATCH /api/trips/:tripId/expenses/:expenseId',
+  'DELETE /api/trips/:tripId/expenses/:expenseId',
+  'GET /api/places/:placeId',
+  'GET /api/saved-places',
+  'POST /api/saved-places',
+  'DELETE /api/saved-places/:savedId',
+]);
 
 /** A failed call, answered to the model as a tool error with the app's message. */
 class ToolError extends Error {}
@@ -118,16 +158,11 @@ const json = (value: unknown): CallToolResult => ({ content: [{ type: 'text', te
 const tripId = z.string().describe('Trip id (from list_trips)');
 const sectionId = z.string().describe('Section id (from get_trip)');
 const itemId = z.string().describe('Item id (from get_trip)');
-const placeId = z.string().describe('Google place id (from search_places, get_recommendations or list_saved_places)');
-const time = z
-  .string()
-  .regex(/^\d{2}:\d{2}$/, 'HH:MM')
-  .nullable()
-  .describe('Local time HH:MM in the trip time zone; null clears it');
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'YYYY-MM-DD');
-const localDateTime = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, 'YYYY-MM-DDTHH:MM')
+// The app's own field schemas, so a value the API would refuse never gets past the tool's input check.
+const placeId = placeIdSchema.describe('Google place id (from search_places, get_recommendations or list_saved_places)');
+const time = timeOfDaySchema.describe('Local time HH:MM (00:00–23:59) in the trip time zone');
+const date = isoDateSchema.describe('YYYY-MM-DD');
+const localDateTime = localDateTimeSchema
   .nullable()
   .describe('Local date and time YYYY-MM-DDTHH:MM at the reservation place; null clears it');
 const position = z.number().int().min(0).optional().describe('0-based index in the section; default: at the end');
@@ -249,11 +284,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       endDate: date.optional(),
       notes: z.string().max(50_000).optional().describe('Replaces the trip notes'),
       budget: z.number().min(0).nullable().optional(),
-      currency: z
-        .string()
-        .regex(/^[A-Z]{3}$/)
-        .optional()
-        .describe('ISO code, e.g. EUR'),
+      currency: currencySchema.optional().describe('ISO code, e.g. EUR'),
       timeZone: z.string().max(64).nullable().optional(),
     },
     async ({ tripId: id, ...patch }) => {
@@ -321,8 +352,8 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
     },
     async ({ tripId: id, sectionId: sid, ...patch }) => {
       const { trip } = await mutate('PATCH', `${tripPath(id)}/sections/${enc(sid)}`, patch);
-      const section = findSection(trip, sid);
-      return { ...compactSection(section), items: undefined, itemCount: section.items.length };
+      const { items, ...section } = compactSection(findSection(trip, sid));
+      return { ...section, itemCount: items.length };
     },
   );
 
@@ -341,7 +372,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'add_place',
-    'Adds a Google place to a list or day, optionally with times and notes. Returns the new item and the order of its section.',
+    'Adds a Google place to a list or day, optionally with times (endTime not before startTime) and notes. Returns the new item and the order of its section.',
     { ...ADD, openWorldHint: true },
     {
       tripId,
@@ -353,18 +384,15 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       position,
     },
     async (args) => {
-      if (args.startTime && args.endTime && args.endTime < args.startTime) throw new ToolError('Endzeit liegt vor der Startzeit');
+      // One call with the times, so a refused time never leaves a place behind.
       const created = await mutate('POST', `${tripPath(args.tripId)}/sections/${enc(args.sectionId)}/items`, {
         type: 'place',
         placeId: args.placeId,
         notes: args.notes,
+        startTime: args.startTime,
+        endTime: args.endTime,
       });
-      let trip = created.trip;
-      if (args.startTime || args.endTime) {
-        const times = { startTime: args.startTime ?? undefined, endTime: args.endTime ?? undefined };
-        trip = (await mutate('PATCH', `${tripPath(trip.id)}/items/${created.id}`, times)).trip;
-      }
-      trip = await placeAt(trip, findSection(trip, args.sectionId), created.id!, args.position);
+      const trip = await placeAt(created.trip, findSection(created.trip, args.sectionId), created.id!, args.position);
       return itemView(trip, created.id!);
     },
   );
@@ -399,8 +427,8 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       itemId,
       text: z.string().max(10_000).optional(),
       notes: z.string().max(10_000).optional(),
-      startTime: time.optional(),
-      endTime: time.optional(),
+      startTime: time.nullable().optional().describe('Local time HH:MM in the trip time zone; null clears it'),
+      endTime: time.nullable().optional().describe('Local time HH:MM, not before startTime; null clears it'),
       checked: z.boolean().optional(),
       legModeToNext: travelMode.nullable().optional(),
       hiddenOnMap: z.boolean().optional(),
@@ -408,32 +436,43 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       position,
     },
     async ({ tripId: id, itemId: iid, legModeToNext, sectionId: target, position: index, ...fields }) => {
-      let trip = await getTrip(id);
-      const { item } = findItem(trip, iid);
-      if (Object.values(fields).some((v) => v !== undefined)) {
-        trip = (await mutate('PATCH', `${tripPath(id)}/items/${item.id}`, fields)).trip;
+      const trip = await getTrip(id);
+      const { item, section: from } = findItem(trip, iid);
+      const to = target === undefined ? from : findSection(trip, target);
+      const moving = target !== undefined || index !== undefined;
+      // Everything is checked before the first write, so a refused change never leaves half of it saved.
+      if (to.id !== from.id && !sectionAccepts(to.type, item.type)) {
+        throw new ToolError('Dieser Eintrag passt nicht in diesen Abschnitt');
       }
-      if (target !== undefined || index !== undefined) {
-        const from = findItem(trip, item.id).section;
-        const to = findSection(trip, target ?? from.id);
-        const ids = to.items.map((i) => i.id).filter((i) => i !== item.id);
-        ids.splice(Math.min(index ?? ids.length, ids.length), 0, item.id);
-        const sections = [{ sectionId: to.id, itemIds: ids }];
-        if (from.id !== to.id)
-          sections.push({ sectionId: from.id, itemIds: from.items.map((i) => i.id).filter((i) => i !== item.id) });
-        trip = (await mutate('PUT', `${tripPath(id)}/items/order`, { sections })).trip;
-      }
+      const start = fields.startTime === undefined ? item.startTime : fields.startTime;
+      const end = fields.endTime === undefined ? item.endTime : fields.endTime;
+      if (start && end && end < start) throw new ToolError('Endzeit liegt vor der Startzeit');
+      const order = to.items.filter((i) => i.id !== item.id);
+      if (moving) order.splice(Math.min(index ?? order.length, order.length), 0, item);
+      else order.splice(to.items.indexOf(item), 0, item);
+
+      const patch: UpdateItemInput = { ...fields };
       if (legModeToNext !== undefined) {
-        // A leg mode belongs to the pair of places it was chosen for: the place that follows now.
-        const { section } = findItem(trip, item.id);
         if (!item.place) throw new ToolError('Etappen gibt es nur zwischen zwei Orten dieser Reise');
-        const places = section.items.filter((i) => i.place);
-        const next = places[places.findIndex((i) => i.id === item.id) + 1];
+        // A leg mode belongs to the pair of places it was chosen for: the place that follows after the move.
+        const places = order.filter((i) => i.place);
+        const next = places[places.indexOf(item) + 1];
         if (legModeToNext && !next) throw new ToolError('Nach diesem Ort folgt in seinem Abschnitt kein weiterer Ort');
-        const patch = legModeToNext ? { legMode: legModeToNext, legTo: next!.id } : { legMode: null };
-        trip = (await mutate('PATCH', `${tripPath(id)}/items/${item.id}`, patch)).trip;
+        Object.assign(patch, legModeToNext ? { legMode: legModeToNext, legTo: next!.id } : { legMode: null });
       }
-      return itemView(trip, item.id);
+
+      let result = trip;
+      if (Object.values(patch).some((v) => v !== undefined)) {
+        result = (await mutate('PATCH', `${tripPath(id)}/items/${item.id}`, patch)).trip;
+      }
+      if (moving) {
+        const sections = [{ sectionId: to.id, itemIds: order.map((i) => i.id) }];
+        if (from.id !== to.id) {
+          sections.push({ sectionId: from.id, itemIds: from.items.filter((i) => i.id !== item.id).map((i) => i.id) });
+        }
+        result = (await mutate('PUT', `${tripPath(id)}/items/order`, { sections })).trip;
+      }
+      return itemView(result, item.id);
     },
   );
 

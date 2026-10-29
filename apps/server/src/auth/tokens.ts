@@ -22,7 +22,7 @@ const toApiToken = (row: ApiTokenRow): ApiToken => ({
   lastUsedAt: row.last_used_at,
 });
 
-/** Personal access tokens (Bearer) for the API and the MCP endpoint. */
+/** Personal access tokens (Bearer) for the MCP endpoint and the API routes its tools call (TOKEN_ROUTES). */
 export class ApiTokenStore {
   constructor(private readonly db: Db) {}
 

@@ -77,6 +77,18 @@ describe('trips', () => {
     expect(todo.statusCode).toBe(400);
   });
 
+  it('adds a place with its times in one request, refusing an end before the start', async () => {
+    const trip = await client.createTrip();
+    const day = days(trip)[0]!;
+    const add = (times: object) =>
+      client.post(`/api/trips/${trip.id}/sections/${day.id}/items`, { type: 'place', placeId: 'mock_alfama', ...times });
+    expect((await add({ startTime: '11:00', endTime: '10:00' })).json().message).toBe('Endzeit liegt vor der Startzeit');
+    expect((await add({ startTime: '24:00' })).statusCode).toBe(400);
+    expect(((await client.get(`/api/trips/${trip.id}`)).json() as TripDetail).sections[1]!.items).toEqual([]);
+    const created = (await add({ startTime: '10:00', endTime: '11:30' })).json() as TripMutationResult;
+    expect(created.trip.sections.find((s) => s.id === day.id)!.items[0]).toMatchObject({ startTime: '10:00', endTime: '11:30' });
+  });
+
   it('hides a place on the map and shows it again, keeping it in the plan', async () => {
     const trip = await client.createTrip();
     const day = trip.sections.find((s) => s.type === 'day')!;

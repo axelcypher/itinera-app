@@ -4,8 +4,8 @@ import { idParam, requireUser, type AppContext } from '../context';
 import { notFound, parse } from '../http/errors';
 
 /**
- * Personal access tokens for AI assistants (MCP). Managed with the browser session only: the request
- * guard refuses Bearer requests here, so a leaked token cannot mint more tokens or outlive its revocation.
+ * Personal access tokens for AI assistants (MCP). Managed with the browser session only: these routes
+ * are not in TOKEN_ROUTES, so a leaked token cannot mint more tokens or outlive its revocation.
  */
 export async function tokenRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   app.get('/api/tokens', async (request): Promise<ApiToken[]> => ctx.tokens.list(requireUser(request).id));

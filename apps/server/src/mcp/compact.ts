@@ -4,6 +4,7 @@
 import {
   effectiveLegMode,
   haversineMeters,
+  RESERVATION_EXPENSE_CATEGORIES,
   type Expense,
   type Item,
   type LatLng,
@@ -115,8 +116,8 @@ export function compactSection(section: Section, photos: Map<string, number> = n
   return {
     id: section.id,
     type: section.type,
-    title: section.title,
-    ...prune({ subtitle: section.subtitle, date: section.date }),
+    // Days are untitled by default: their date names them.
+    ...prune({ title: section.title, subtitle: section.subtitle, date: section.date }),
     ...(section.type === 'checklist' ? {} : { travelMode: section.travelMode }),
     items: section.items.map((item) => compactItem(item, next.get(item.id), photos.get(item.id))),
   };
@@ -127,8 +128,7 @@ export function sectionOutline(section: Section) {
   return {
     id: section.id,
     type: section.type,
-    title: section.title,
-    ...prune({ date: section.date }),
+    ...prune({ title: section.title, date: section.date }),
     items: section.items.map((item) =>
       prune({
         id: item.id,
@@ -176,10 +176,14 @@ export function compactExpense(expense: Expense) {
 
 /** Totals as the budget view adds them up: manual expenses plus the costs entered on reservations. */
 export function expenseSummary(trip: TripDetail) {
-  const byCategory: Record<string, number> = {};
-  for (const expense of trip.expenses) byCategory[expense.category] = (byCategory[expense.category] ?? 0) + cents(expense.amount);
+  const byCategory = new Map<string, number>();
+  const add = (category: string, amount: number) => byCategory.set(category, (byCategory.get(category) ?? 0) + cents(amount));
+  for (const expense of trip.expenses) add(expense.category, expense.amount);
+  // A reservation's cost counts under its type's category, as in the budget view.
+  const booked = trip.reservations.filter((r) => r.cost !== null && r.cost > 0);
+  for (const r of booked) add(RESERVATION_EXPENSE_CATEGORIES[r.type], r.cost!);
   const expenses = trip.expenses.reduce((sum, e) => sum + cents(e.amount), 0);
-  const reservations = trip.reservations.reduce((sum, r) => sum + cents(r.cost ?? 0), 0);
+  const reservations = booked.reduce((sum, r) => sum + cents(r.cost!), 0);
   const total = expenses + reservations;
   return {
     currency: trip.currency,
@@ -189,7 +193,8 @@ export function expenseSummary(trip: TripDetail) {
     reservationCostsTotal: reservations / 100,
     total: total / 100,
     ...(trip.budget !== null ? { remaining: (cents(trip.budget) - total) / 100 } : {}),
-    expensesByCategory: Object.fromEntries(Object.entries(byCategory).map(([category, sum]) => [category, sum / 100])),
+    // Largest first, like the budget view.
+    byCategory: Object.fromEntries([...byCategory].sort((a, b) => b[1] - a[1]).map(([category, sum]) => [category, sum / 100])),
   };
 }
 
