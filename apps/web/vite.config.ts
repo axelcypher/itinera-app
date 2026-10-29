@@ -8,6 +8,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': { target: 'http://localhost:8080', changeOrigin: false },
+      // The MCP endpoint, so the address the app shows for AI assistants works in development too.
+      '/mcp': { target: 'http://localhost:8080', changeOrigin: false },
     },
   },
   build: {

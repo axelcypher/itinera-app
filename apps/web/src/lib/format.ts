@@ -30,6 +30,8 @@ export function formatDateRange(start: string, end: string): string {
 export const formatDayHeader = (date: string) => f(parseIsoDate(date), 'EEEE, d. MMMM');
 export const formatDayShort = (date: string) => f(parseIsoDate(date), 'EEE d.M.');
 export const formatDateShort = (date: string) => f(parseIsoDate(date), 'EEE, d. MMM');
+/** A moment (ISO instant, e.g. createdAt) in the browser's time zone. */
+export const formatTimestamp = (iso: string) => f(new Date(iso), "d. MMM yyyy, HH:mm 'Uhr'");
 export const formatDateTime = (value: string) => f(parseLocalDateTime(value), "EEE, d. MMM, HH:mm 'Uhr'");
 export const formatTime = (value: string) => f(parseLocalDateTime(value), 'HH:mm');
 

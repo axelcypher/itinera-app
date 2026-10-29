@@ -20,6 +20,7 @@ export const keys = {
   recommendations: (tripId: string, category: RecommendationCategory) => ['recommendations', tripId, category] as const,
   photoAlbums: ['photo-albums'] as const,
   savedPlaces: ['saved-places'] as const,
+  apiTokens: ['api-tokens'] as const,
   albumPhotos: (albumId: string) => ['album-photos', albumId] as const,
 };
 

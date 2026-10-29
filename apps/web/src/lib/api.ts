@@ -1,8 +1,10 @@
 import type {
   ApiErrorBody,
+  ApiToken,
   AppConfig,
   AutocompleteSuggestion,
   CalendarFeedResult,
+  CreatedApiToken,
   CreateExpenseInput,
   CreateItemInput,
   CreateReservationInput,
@@ -139,6 +141,10 @@ export const api = {
       (r) => r.user,
     ),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
+
+  apiTokens: () => request<ApiToken[]>('/tokens'),
+  createApiToken: (name: string) => request<CreatedApiToken>('/tokens', { method: 'POST', body: { name } }),
+  deleteApiToken: (id: string) => request<void>(`/tokens/${id}`, { method: 'DELETE' }),
 
   autocomplete: (
     params: { q: string; session?: string; lat?: number; lng?: number; scope?: 'all' | 'regions' },
