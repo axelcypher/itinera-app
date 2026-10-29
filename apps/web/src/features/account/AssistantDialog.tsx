@@ -12,7 +12,7 @@ import { keys } from '../../lib/queries';
 
 export const mcpUrl = () => `${window.location.origin}/mcp`;
 export const claudeCommand = (token: string) =>
-  `claude mcp add --transport http itinera ${mcpUrl()} --header "Authorization: Bearer ${token}"`;
+  `claude mcp add --transport http --scope user itinera ${mcpUrl()} --header "Authorization: Bearer ${token}"`;
 
 /** A read-only value with its copy button. */
 function CopyField({
@@ -66,12 +66,32 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<CreatedApiToken | null>(null);
   const copyButton = useRef<HTMLButtonElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const listHeading = useRef<HTMLHeadingElement>(null);
+  const revokeButtons = useRef(new Map<string, HTMLButtonElement>());
+  /** Where focus goes once the next render is in: 'name', 'list' or the id of a token's revoke button. */
+  const [focusNext, setFocusNext] = useState<string | null>(null);
   const nameId = useId();
 
   // The form that made the token is replaced by it: move focus to what comes next.
   useEffect(() => {
     if (created) copyButton.current?.focus();
   }, [created]);
+
+  // The element that had focus (the "Fertig" or a revoke button) is gone after these changes.
+  useEffect(() => {
+    if (!focusNext) return;
+    const target =
+      focusNext === 'name'
+        ? nameInput.current
+        : focusNext === 'list'
+          ? listHeading.current
+          : revokeButtons.current.get(focusNext);
+    target?.focus();
+    setFocusNext(null);
+  }, [focusNext]);
+
+  const list = tokens.data ?? [];
 
   const close = () => {
     setCreated(null);
@@ -100,8 +120,11 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
     }
     try {
       await api.deleteApiToken(token.id);
-      queryClient.setQueryData<ApiToken[]>(keys.apiTokens, (list) => list?.filter((t) => t.id !== token.id));
+      const index = list.findIndex((t) => t.id === token.id);
+      const neighbour = list[index + 1] ?? list[index - 1];
+      queryClient.setQueryData<ApiToken[]>(keys.apiTokens, (current) => current?.filter((t) => t.id !== token.id));
       if (created?.id === token.id) setCreated(null);
+      setFocusNext(neighbour?.id ?? 'list');
       toast.success(`„${token.name}“ widerrufen`);
     } catch (error) {
       toast.error(errorMessage(error));
@@ -109,7 +132,6 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
     }
   };
 
-  const list = tokens.data ?? [];
   return (
     <Modal
       open={open}
@@ -118,7 +140,14 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
       size="lg"
       footer={
         created ? (
-          <Button onClick={() => setCreated(null)}>Fertig</Button>
+          <Button
+            onClick={() => {
+              setCreated(null);
+              setFocusNext('name');
+            }}
+          >
+            Fertig
+          </Button>
         ) : (
           <Button variant="secondary" onClick={close}>
             Schließen
@@ -129,8 +158,9 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
       <div className="space-y-5 text-sm">
         <p>
           Über das Model Context Protocol (MCP) kann ein KI-Assistent wie Claude Code deine Reisen lesen und bearbeiten: Orte
-          suchen und einplanen, Tage umsortieren und optimieren, Reservierungen und Ausgaben pflegen. Reisen löschen, Anhänge,
-          Fotos und dein Konto bleiben außen vor.
+          suchen und einplanen, Tage umsortieren und optimieren, Reservierungen, Ausgaben und die Merkliste pflegen. Mehr erlaubt
+          der Token nicht: Reisen löschen oder teilen, Kalender-Abos, Exporte, Anhänge, Fotos, dein Konto und die Zugriffe selbst
+          gehen nur hier im Browser.
         </p>
         <CopyField label="MCP-Adresse" value={mcpUrl()} copied="Adresse kopiert" />
 
@@ -144,8 +174,9 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
             <CopyField label="Zugriffstoken" value={created.token} copied="Token kopiert" buttonRef={copyButton} />
             <CopyField label="Befehl für Claude Code" value={claudeCommand(created.token)} copied="Befehl kopiert" />
             <p className="text-ink-muted">
-              Den Befehl im Terminal ausführen; danach kennt Claude Code den Server „itinera“. Wer den Token hat, kann deine
-              Reisen ändern – gib ihn nicht weiter und widerrufe ihn, wenn du ihn nicht mehr brauchst.
+              Den Befehl im Terminal ausführen; danach kennt Claude Code den Server „itinera“ in jedem Ordner. Der Befehl samt
+              Token landet dabei im Verlauf der Shell. Wer den Token hat, kann deine Reisen ändern – gib ihn nicht weiter und
+              widerrufe ihn, wenn du ihn nicht mehr brauchst.
             </p>
           </div>
         ) : (
@@ -155,6 +186,7 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
             </label>
             <div className="flex gap-2">
               <input
+                ref={nameInput}
                 id={nameId}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
@@ -175,7 +207,7 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
         )}
 
         <section aria-labelledby={`${nameId}-list`} className="space-y-2">
-          <h3 id={`${nameId}-list`} className="font-semibold">
+          <h3 ref={listHeading} id={`${nameId}-list`} tabIndex={-1} className="font-semibold focus:outline-none">
             Aktive Zugriffe
           </h3>
           {tokens.isPending ? (
@@ -196,6 +228,10 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
                     </p>
                   </div>
                   <IconButton
+                    ref={(button) => {
+                      if (button) revokeButtons.current.set(token.id, button);
+                      else revokeButtons.current.delete(token.id);
+                    }}
                     label={`„${token.name}“ widerrufen`}
                     onClick={() => void revoke(token)}
                     className="hover:text-red-600"

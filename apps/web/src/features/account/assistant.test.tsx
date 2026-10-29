@@ -98,7 +98,7 @@ describe('AI assistant (MCP) tokens', () => {
     // Announced to screen readers.
     expect(screen.getByText('Zugriffstoken „Claude am Laptop“ erstellt.')).toHaveAttribute('role', 'status');
     expect(screen.getByLabelText('Befehl für Claude Code')).toHaveValue(
-      `claude mcp add --transport http itinera ${window.location.origin}/mcp --header "Authorization: Bearer ${SECRET}"`,
+      `claude mcp add --transport http --scope user itinera ${window.location.origin}/mcp --header "Authorization: Bearer ${SECRET}"`,
     );
     const copy = screen.getByRole('button', { name: 'Zugriffstoken kopieren' });
     expect(copy).toHaveFocus();
@@ -111,6 +111,8 @@ describe('AI assistant (MCP) tokens', () => {
     // Gone for good once the dialog is done with it.
     await user.click(screen.getByRole('button', { name: 'Fertig' }));
     expect(screen.queryByLabelText('Zugriffstoken')).not.toBeInTheDocument();
+    // The button is gone: focus goes back to the form.
+    expect(screen.getByLabelText('Neuer Zugriff')).toHaveFocus();
     rerender(false);
     rerender(true);
     expect(await screen.findByLabelText('Neuer Zugriff')).toBeInTheDocument();
@@ -133,5 +135,22 @@ describe('AI assistant (MCP) tokens', () => {
     expect(await screen.findByText('„Laptop“ widerrufen')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('list')).not.toBeInTheDocument());
     expect(screen.getByText('Noch kein Zugriff erstellt.')).toBeInTheDocument();
+    // The last one gone: focus lands on the list's heading instead of getting lost.
+    expect(screen.getByRole('heading', { name: 'Aktive Zugriffe' })).toHaveFocus();
+  });
+
+  it('moves focus to the next token after revoking one', async () => {
+    const user = userEvent.setup();
+    const desktop = { ...laptop, id: '70ce0000-0000-4000-8000-000000000003', name: 'Desktop' };
+    const tablet = { ...laptop, id: '70ce0000-0000-4000-8000-000000000004', name: 'Tablet' };
+    setup([laptop, desktop, tablet]);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await user.click(await screen.findByRole('button', { name: '„Desktop“ widerrufen' }));
+    await waitFor(() => expect(screen.queryByText('Desktop')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '„Tablet“ widerrufen' })).toHaveFocus();
+    // At the end of the list, the one before it.
+    await user.click(screen.getByRole('button', { name: '„Tablet“ widerrufen' }));
+    await waitFor(() => expect(screen.queryByText('Tablet')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: '„Laptop“ widerrufen' })).toHaveFocus();
   });
 });
