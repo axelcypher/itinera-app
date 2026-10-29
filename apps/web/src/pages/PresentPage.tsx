@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Maximize, Minimize, Pause, Play, SkipBack, S
 import clsx from 'clsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { PresentedTrip, TripDetail } from '@itinera/shared';
+import { shownPhotos, type PresentedTrip, type TripDetail } from '@itinera/shared';
 import { FullPageSpinner } from '../components/FullPageSpinner';
 import { ApiError } from '../lib/api';
 import { useConfig, useTrip } from '../lib/queries';
@@ -94,13 +94,24 @@ function scrollsFirst(target: EventTarget | null, direction: 1 | -1): boolean {
 
 /**
  * The presentation itself, for the owner and for a public link alike. `library`: the trip's own
- * photos can be shown; `onExit` is absent on a public link (there is no planner to go back to).
+ * photos can be shown; `onExit` leaves it (to the planner, or to a public link's plan), and
+ * `exitLabel` names where to.
  */
-export function Presentation({ trip, library, onExit }: { trip: PresentedTrip; library: boolean; onExit?: () => void }) {
+export function Presentation({
+  trip,
+  library,
+  onExit,
+  exitLabel = 'Zur Reise',
+}: {
+  trip: PresentedTrip;
+  library: boolean;
+  onExit?: () => void;
+  exitLabel?: string;
+}) {
   const queryClient = useQueryClient();
   const media = useMedia();
-  // Without a library the thumbnails cannot load: present the places alone.
-  const photos = useMemo(() => (library ? trip.photos : []), [library, trip.photos]);
+  // Without a library the thumbnails cannot load: present the places alone. Hidden photos are the owner's choice.
+  const photos = useMemo(() => (library ? shownPhotos(trip.photos) : []), [library, trip.photos]);
   const [params, setParams] = useSearchParams();
   const withoutPhotos = photos.length === 0 || params.get('alle') === '1';
   const deck = useMemo(() => buildPresentation({ ...trip, photos }, { withoutPhotos }), [trip, photos, withoutPhotos]);
@@ -315,6 +326,7 @@ export function Presentation({ trip, library, onExit }: { trip: PresentedTrip; l
             deck={deck}
             photoCount={photoCount}
             library={library}
+            canExit={!!onExit}
             withoutPhotos={withoutPhotos}
             onToggleWithoutPhotos={(value) => setParam('alle', value ? '1' : null)}
             onStart={() => step(1)}
@@ -333,7 +345,14 @@ export function Presentation({ trip, library, onExit }: { trip: PresentedTrip; l
           />
         )}
         {slide.kind === 'end' && (
-          <EndSlide trip={trip} deck={deck} photoCount={photoCount} onRestart={() => go(0)} onExit={onExit ? exit : undefined} />
+          <EndSlide
+            trip={trip}
+            deck={deck}
+            photoCount={photoCount}
+            onRestart={() => go(0)}
+            onExit={onExit ? exit : undefined}
+            exitLabel={exitLabel}
+          />
         )}
       </main>
 

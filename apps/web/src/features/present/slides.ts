@@ -1,4 +1,4 @@
-import { photoTargets, type ItemPhoto, type PhotoTarget, type PresentedTrip, type Section } from '@itinera/shared';
+import { photoTargets, shownPhotos, type ItemPhoto, type PhotoTarget, type PresentedTrip, type Section } from '@itinera/shared';
 import { dayIndex, sectionColor } from '../../lib/sections';
 
 /** A place of the trip as the presentation shows it: an overview page, then its own photos. */
@@ -31,11 +31,12 @@ const timeOf = (station: Pick<Station, 'item' | 'photos'>) =>
  * The trip in the order it happened: the days by date, each with its places in plan order. Places
  * from lists join the day their first photo was taken, before the first place that started later;
  * list places with photos from outside the trip's days come last. List places without photos stay
- * out, as do day places without photos unless `withoutPhotos` is set.
+ * out, as do day places without photos unless `withoutPhotos` is set. Hidden photos do not count.
  */
 export function buildPresentation(trip: PresentedTrip, { withoutPhotos }: { withoutPhotos: boolean }): Presentation {
   const photosByItem = new Map<string, ItemPhoto[]>();
-  for (const photo of trip.photos) photosByItem.set(photo.itemId, [...(photosByItem.get(photo.itemId) ?? []), photo]);
+  for (const photo of shownPhotos(trip.photos))
+    photosByItem.set(photo.itemId, [...(photosByItem.get(photo.itemId) ?? []), photo]);
 
   const days = trip.sections.filter((s) => s.type === 'day' && s.date).sort((a, b) => a.date!.localeCompare(b.date!));
   const byDay = new Map<string, Station[]>(days.map((d) => [d.id, []]));

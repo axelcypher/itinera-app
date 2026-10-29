@@ -231,6 +231,11 @@ export interface ItemPhoto {
   assetId: string;
   /** Local time the photo was taken (YYYY-MM-DDTHH:mm), when known. */
   takenAt: string | null;
+  /**
+   * Left out of the presentation and the public link; it stays assigned and the owner still sees it
+   * in the planner. Belongs to the photo, so it stays when the photo moves to another place.
+   */
+  hidden: boolean;
 }
 
 /** An album in the photo library. */
@@ -263,7 +268,7 @@ export interface TripDetail extends Trip {
   publicShare: { notes: boolean } | null;
   /** The Immich album the trip's photos come from. */
   photoAlbumId: string | null;
-  /** Photos assigned to places, oldest first. Photos of removed places are left out. */
+  /** Photos assigned to places, oldest first, hidden ones included. Photos of removed places are left out. */
   photos: ItemPhoto[];
   sections: Section[];
   reservations: Reservation[];
@@ -277,15 +282,16 @@ export interface TripMutationResult {
   id?: string;
 }
 
-/** What the presentation shows of a trip; the public link gets exactly this, nothing more. */
+/** What the presentation (and the public plan) shows of a trip; the public link gets exactly this, nothing more. */
 export type PresentedTrip = Pick<
   TripDetail,
   'title' | 'destination' | 'startDate' | 'endDate' | 'coverPhotoName' | 'sections' | 'photos'
 >;
 
 /**
- * A trip behind a public presentation link: days and lists with their places only (no notes or
- * to-dos, no bookings, costs, files or trip notes); the places' notes only when the link was made with them.
+ * A trip behind a public link: days and lists with their places only (no notes or to-dos, no
+ * bookings, costs, files or trip notes); the places' notes only when the link was made with them;
+ * no hidden photos.
  */
 export type PublicTrip = PresentedTrip;
 

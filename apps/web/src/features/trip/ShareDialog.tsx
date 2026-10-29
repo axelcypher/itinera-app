@@ -9,8 +9,8 @@ import { copyText } from '../../lib/browser';
 import { useTripMutation } from '../../lib/queries';
 
 /**
- * A public, read-only link to the trip's presentation, for people without an account. Like the
- * calendar subscription, the server only keeps a hash: the link is shown once, a new one replaces it.
+ * A public, read-only link to the trip (its plan and its presentation), for people without an account.
+ * Like the calendar subscription, the server only keeps a hash: the link is shown once, a new one replaces it.
  */
 export function ShareDialog({ trip, open, onClose }: { trip: TripDetail; open: boolean; onClose: () => void }) {
   const mutate = useTripMutation(trip.id);
@@ -55,7 +55,7 @@ export function ShareDialog({ trip, open, onClose }: { trip: TripDetail; open: b
     <Modal
       open={open}
       onClose={close}
-      title="Präsentation teilen"
+      title="Reise teilen"
       footer={
         <>
           {trip.publicShare && (
@@ -75,16 +75,16 @@ export function ShareDialog({ trip, open, onClose }: { trip: TripDetail; open: b
     >
       {/* Stays mounted, so screen readers hear when the link appears. */}
       <p role="status" className="sr-only">
-        {url ? 'Link zur Präsentation erstellt.' : ''}
+        {url ? 'Link zur Reise erstellt.' : ''}
       </p>
       {url ? (
         <div className="space-y-3 text-sm">
-          <p>Diesen Link weitergeben. Er wird nur jetzt angezeigt – wer ihn kennt, kann die Präsentation ansehen.</p>
+          <p>Diesen Link weitergeben. Er wird nur jetzt angezeigt – wer ihn kennt, kann Plan und Präsentation ansehen.</p>
           <div className="flex gap-2">
             <input
               readOnly
               value={url}
-              aria-label="Link zur Präsentation"
+              aria-label="Link zur Reise"
               onFocus={(event) => event.currentTarget.select()}
               className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 font-mono text-xs"
             />
@@ -105,13 +105,15 @@ export function ShareDialog({ trip, open, onClose }: { trip: TripDetail; open: b
       ) : (
         <div className="space-y-3 text-sm">
           <p>
-            Mit einem Link können andere die Präsentation von „{trip.title}“ ansehen – ohne Konto und ohne etwas ändern zu können.
-            Sie zeigt immer den aktuellen Stand der Reise.
+            Mit einem Link können andere „{trip.title}“ ansehen – ohne Konto und ohne etwas ändern zu können, immer im aktuellen
+            Stand. Der Link öffnet den <strong>Plan</strong>: alle Tage mit Untertitel, ihren Orten (nummeriert wie hier) und
+            Uhrzeiten. Von dort geht es zur <strong>Präsentation</strong>, die die Reise Station für Station zeigt.
           </p>
           <p>
-            Zu sehen sind die Tage mit ihren Orten und Uhrzeiten, die Infos und Fotos von Google und deine zugeordneten
-            Immich-Fotos. Nicht enthalten sind Reservierungen, Buchungsnummern, Ausgaben, Anhänge, Checklisten, Notizen zur Reise
-            und Notiz-Einträge.
+            Zu sehen sind außerdem die Infos und Fotos von Google und deine zugeordneten Immich-Fotos, außer den ausgeblendeten.
+            Aus Listen erscheinen nur Orte mit eigenen Fotos. Wer den Link ansieht, kann die Fotos im Plan ausblenden. Nicht
+            enthalten sind Reservierungen, Buchungsnummern, Ausgaben, Anhänge, Checklisten, Notizen zur Reise, Notiz-Einträge,
+            Fahrzeiten und die Karte.
           </p>
           <label className="flex items-start gap-2">
             <input
@@ -134,7 +136,7 @@ export function ShareDialog({ trip, open, onClose }: { trip: TripDetail; open: b
             </p>
           ) : (
             <p className="text-ink-muted">
-              Der Link ist geheim: Wer ihn kennt, kann die Präsentation ansehen. Du kannst ihn jederzeit beenden.
+              Der Link ist geheim: Wer ihn kennt, kann Plan und Präsentation ansehen. Du kannst ihn jederzeit beenden.
             </p>
           )}
         </div>

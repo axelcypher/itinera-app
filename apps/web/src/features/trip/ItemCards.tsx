@@ -3,6 +3,8 @@ import {
   ArrowRightLeft,
   Clock,
   ExternalLink,
+  Eye,
+  EyeOff,
   GripVertical,
   MoreHorizontal,
   StickyNote,
@@ -18,6 +20,7 @@ import { InlineText } from '../../components/ui/InlineText';
 import { Menu, type MenuItem } from '../../components/ui/Menu';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { Popover } from '../../components/ui/Popover';
+import { api } from '../../lib/api';
 import { formatCount, formatMoney, formatRating } from '../../lib/format';
 import { useConfig } from '../../lib/queries';
 import { sectionLabel } from '../../lib/sections';
@@ -200,9 +203,21 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
   const photos = library ? trip.photos.filter((p) => p.itemId === item.id) : [];
   const selected = ui.selectedItemId === item.id;
   const cost = trip.expenses.filter((e) => e.itemId === item.id).reduce((sum, e) => sum + e.amount, 0);
+  const allHidden = photos.length > 0 && photos.every((p) => p.hidden);
   const menu: (MenuItem | 'divider')[] = [
     ...(onAddExpense
       ? [{ label: 'Ausgabe hinzufügen', icon: <Wallet className="h-4 w-4" />, onSelect: () => onAddExpense(item) }]
+      : []),
+    // For the presentation and the shared link; the photos stay on the card.
+    ...(photos.length > 0
+      ? [
+          {
+            label: allHidden ? 'Alle Fotos einblenden' : 'Alle Fotos ausblenden',
+            icon: allHidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />,
+            onSelect: () =>
+              void actions.mutate(() => api.hidePhotos(trip.id, { photoIds: photos.map((p) => p.id), hidden: !allHidden })),
+          },
+        ]
       : []),
     ...(place.googleMapsUri
       ? [

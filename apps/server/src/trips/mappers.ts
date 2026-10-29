@@ -111,6 +111,7 @@ export interface ItemPhotoRow {
   item_id: string;
   asset_id: string;
   taken_at: string | null;
+  hidden: number;
   created_at: string;
 }
 
@@ -202,4 +203,5 @@ export const toItemPhoto = (row: ItemPhotoRow): ItemPhoto => ({
   itemId: row.item_id,
   assetId: row.asset_id,
   takenAt: row.taken_at,
+  hidden: row.hidden === 1,
 });

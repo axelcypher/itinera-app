@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PlaceDetails, PublicTrip, TripDetail } from '@itinera/shared';
 import { ToastProvider } from '../components/ui/Toast';
@@ -13,16 +13,27 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const TOKEN = 'T'.repeat(43);
+const CASTLE_PHOTO = 'places/mock_castelo/photos/one';
 
 function publicTrip(): PublicTrip {
-  const day = section({ type: 'day', date: '2026-05-01' });
-  const castelo = item(day.id, { place: place('Castelo'), notes: '' });
-  day.items = [castelo];
+  const day = section({ type: 'day', date: '2026-05-01', subtitle: 'Altstadt' });
+  const castelo = item(day.id, {
+    place: { ...place('Castelo'), photoName: CASTLE_PHOTO, googleMapsUri: 'https://maps.example/castelo' },
+    startTime: '09:00',
+    endTime: '11:00',
+    notes: 'Früh da sein',
+  });
+  const alfama = item(day.id, { place: place('Alfama'), startTime: '14:00' });
+  day.items = [castelo, alfama];
+  const rest = section({ type: 'day', date: '2026-05-02' });
+  const ideas = section({ type: 'list', title: 'Ideen' });
+  const cafe = item(ideas.id, { place: place('Café') });
+  ideas.items = [cafe];
   const { title, destination, startDate, endDate, coverPhotoName, sections } = makeTrip({
     title: 'Lissabon im Mai',
     startDate: '2026-05-01',
-    endDate: '2026-05-01',
-    sections: [day],
+    endDate: '2026-05-02',
+    sections: [day, rest, ideas],
   });
   return {
     title,
@@ -31,7 +42,10 @@ function publicTrip(): PublicTrip {
     endDate,
     coverPhotoName,
     sections,
-    photos: [{ id: 'photo-1', itemId: castelo.id, assetId: 'asset-1', takenAt: '2026-05-01T10:00' }],
+    photos: [
+      { id: 'photo-1', itemId: castelo.id, assetId: '', takenAt: '2026-05-01T10:00', hidden: false },
+      { id: 'photo-2', itemId: cafe.id, assetId: '', takenAt: '2026-05-01T16:00', hidden: false },
+    ],
   };
 }
 
@@ -41,12 +55,16 @@ const details: PlaceDetails = {
   phone: null,
   openingHours: [],
   summary: 'Maurische Burg.',
-  photos: [{ name: 'places/mock_castelo/photos/one', attributions: [{ name: 'Ana', uri: null }] }],
+  photos: [{ name: CASTLE_PHOTO, attributions: [{ name: 'Ana', uri: null }] }],
   priceLevel: null,
   types: [],
 };
 
-function renderShare(handler: (url: string) => Response | undefined = () => undefined) {
+function Search() {
+  return <p data-testid="search">{useLocation().search}</p>;
+}
+
+function renderShare(handler: (url: string) => Response | undefined = () => undefined, search = '') {
   const fetchMock = vi.fn(async (url: string) => {
     const handled = handler(url);
     if (handled) return handled;
@@ -58,15 +76,153 @@ function renderShare(handler: (url: string) => Response | undefined = () => unde
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/share/${TOKEN}`]}>
+      <MemoryRouter initialEntries={[`/share/${TOKEN}${search}`]}>
         <Routes>
-          <Route path="/share/:token" element={<SharePage />} />
+          <Route
+            path="/share/:token"
+            element={
+              <>
+                <SharePage />
+                <Search />
+              </>
+            }
+          />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
   return { fetchMock };
 }
+
+const currentSearch = () => screen.getByTestId('search').textContent;
+
+describe('public plan', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('shows the whole plan read-only, with everything loaded through the link', async () => {
+    const { fetchMock } = renderShare();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Lissabon im Mai' })).toBeInTheDocument();
+    expect(document.title).toBe('Lissabon im Mai – Reiseplan');
+    expect(screen.getByRole('banner')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toBeInTheDocument();
+    const views = screen.getByRole('navigation', { name: 'Ansicht' });
+    expect(within(views).getByText('Plan')).toHaveAttribute('aria-current', 'page');
+    expect(within(views).getByRole('link', { name: 'Präsentation' })).toBeInTheDocument();
+
+    // The days in order, with subtitle, numbered places and times.
+    const day1 = screen.getByRole('region', { name: 'Tag 1 · Freitag, 1. Mai' });
+    expect(within(day1).getByText('Altstadt')).toBeInTheDocument();
+    const castle = within(day1).getByRole('heading', { level: 3, name: '1. Castelo' });
+    const card = castle.closest('article')!;
+    expect(within(card).getByText('09:00–11:00')).toBeInTheDocument();
+    expect(within(card).getByText('Sehenswürdigkeit')).toBeInTheDocument();
+    expect(within(card).getByText('4,5')).toBeInTheDocument();
+    expect(within(card).getByText('Castelo, Lissabon')).toBeInTheDocument();
+    expect(within(card).getByText('Früh da sein')).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: 'In Google Maps öffnen' })).toHaveAttribute(
+      'href',
+      'https://maps.example/castelo',
+    );
+    // Google's photo through the link's proxy, in a size the presentation uses too.
+    expect(within(card).getByRole('img', { name: 'Castelo (Foto von Google)' })).toHaveAttribute(
+      'src',
+      `/api/public/${TOKEN}/place-photo?name=places%2Fmock_castelo%2Fphotos%2Fone&w=800`,
+    );
+    const own = within(card).getByRole('list', { name: 'Fotos von Castelo' });
+    expect(within(own).getByRole('link', { name: 'Foto 1 von 1 ansehen' }).querySelector('img')).toHaveAttribute(
+      'src',
+      `/api/public/${TOKEN}/photos/photo-1?size=thumbnail`,
+    );
+    expect(within(day1).getByRole('heading', { level: 3, name: '2. Alfama' })).toBeInTheDocument();
+    expect(within(day1).getByText('ab 14:00')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: /^Tag 2/ })).getByText('Keine Orte geplant.')).toBeInTheDocument();
+    // Lists have no numbers.
+    expect(
+      within(screen.getByRole('region', { name: 'Ideen' })).getByRole('heading', { level: 3, name: 'Café' }),
+    ).toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Tage' })).getAllByRole('link')).toHaveLength(2);
+
+    // No session calls; the plan needs no Google lookups beyond the photos.
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls).toEqual([`/api/public/${TOKEN}`]);
+  });
+
+  it('lets the viewer switch the photos off, and remembers it', async () => {
+    const user = userEvent.setup();
+    renderShare();
+    const toggle = await screen.findByRole('switch', { name: 'Fotos anzeigen' });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByRole('img', { name: 'Castelo (Foto von Google)' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Fotos von Castelo' })).not.toBeInTheDocument();
+    // The places themselves stay.
+    expect(screen.getByRole('heading', { level: 3, name: '1. Castelo' })).toBeInTheDocument();
+    expect(currentSearch()).toBe('?fotos=0');
+    expect(localStorage.getItem('itinera.share.photos')).toBe('0');
+
+    // The next visit starts without photos; switching them on again is remembered too.
+    cleanup();
+    renderShare();
+    const again = await screen.findByRole('switch', { name: 'Fotos anzeigen' });
+    expect(again).not.toBeChecked();
+    await user.click(again);
+    expect(screen.getByRole('img', { name: 'Castelo (Foto von Google)' })).toBeInTheDocument();
+    expect(currentSearch()).toBe('');
+    expect(localStorage.getItem('itinera.share.photos')).toBe('1');
+  });
+
+  it('follows the link’s own photo setting over the remembered one', async () => {
+    localStorage.setItem('itinera.share.photos', '1');
+    renderShare(undefined, '?fotos=0');
+    expect(await screen.findByRole('switch', { name: 'Fotos anzeigen' })).not.toBeChecked();
+    expect(screen.queryByRole('list', { name: 'Fotos von Castelo' })).not.toBeInTheDocument();
+  });
+
+  it('still works when the browser keeps no settings', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    const user = userEvent.setup();
+    renderShare();
+    const toggle = await screen.findByRole('switch', { name: 'Fotos anzeigen' });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    expect(toggle).not.toBeChecked();
+  });
+
+  it('switches to the presentation and back, also straight to a photo', async () => {
+    const user = userEvent.setup();
+    renderShare();
+    await user.click(await screen.findByRole('link', { name: 'Präsentation' }));
+    expect(screen.getByRole('button', { name: /Präsentation starten/ })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Ansicht' })).not.toBeInTheDocument();
+    expect(document.title).toBe('Lissabon im Mai – Präsentation');
+    await user.click(screen.getByRole('button', { name: 'Präsentation beenden' }));
+    expect(await screen.findByRole('region', { name: 'Tag 1 · Freitag, 1. Mai' })).toBeInTheDocument();
+    expect(currentSearch()).toBe('');
+    expect(document.title).toBe('Lissabon im Mai – Reiseplan');
+
+    const own = screen.getByRole('list', { name: 'Fotos von Castelo' });
+    const thumbnail = within(own).getByRole('link', { name: 'Foto 1 von 1 ansehen' });
+    await user.click(thumbnail);
+    expect(screen.getByRole('img', { name: 'Castelo, Foto 1 von 1' })).toHaveAttribute(
+      'src',
+      `/api/public/${TOKEN}/photos/photo-1?size=preview`,
+    );
+    // Escape leads back to the plan, to where the viewer was.
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(thumbnail).toHaveFocus());
+    expect(screen.getByRole('heading', { level: 1, name: 'Lissabon im Mai' })).toBeInTheDocument();
+  });
+});
 
 describe('public presentation', () => {
   afterEach(() => {
@@ -76,14 +232,11 @@ describe('public presentation', () => {
 
   it('presents the shared trip read-only, with everything loaded through the link', async () => {
     const user = userEvent.setup();
-    const { fetchMock } = renderShare();
+    const { fetchMock } = renderShare(undefined, '?ansicht=praesentation');
     expect(await screen.findByRole('heading', { level: 1, name: 'Lissabon im Mai' })).toBeInTheDocument();
-    // Nothing that needs an account: no way "back to the trip", no session calls.
-    expect(screen.queryByRole('button', { name: 'Präsentation beenden' })).not.toBeInTheDocument();
-    // Viewers are told only what works for them.
-    expect(screen.getByText(/Leertaste weiter/)).not.toHaveTextContent('Esc');
-    await user.keyboard('{Escape}');
-    expect(screen.getByRole('heading', { level: 1, name: 'Lissabon im Mai' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Präsentation starten/ })).toBeInTheDocument();
+    // Viewers are told only what works for them: Escape leads to the plan.
+    expect(screen.getByText(/Leertaste weiter/)).toHaveTextContent('Esc beenden');
 
     await user.keyboard('{ArrowDown}');
     expect(screen.getByRole('heading', { name: 'Castelo' })).toBeInTheDocument();
@@ -100,9 +253,16 @@ describe('public presentation', () => {
     await user.keyboard('{End}');
     expect(screen.getByRole('button', { name: 'Von vorn' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Zur Reise' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Zum Plan' }));
+    expect(await screen.findByRole('region', { name: 'Tag 1 · Freitag, 1. Mai' })).toBeInTheDocument();
 
     const urls = fetchMock.mock.calls.map(([url]) => String(url));
     expect(urls.every((url) => url.startsWith(`/api/public/${TOKEN}`))).toBe(true);
+  });
+
+  it('opens a link to one of its slides in the presentation', async () => {
+    renderShare(undefined, '?s=photo:photo-1');
+    expect(await screen.findByRole('img', { name: 'Castelo, Foto 1 von 1' })).toBeInTheDocument();
   });
 
   it('explains a link that was ended or replaced', async () => {
@@ -111,7 +271,7 @@ describe('public presentation', () => {
   });
 });
 
-describe('sharing the presentation', () => {
+describe('sharing the trip', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -140,16 +300,21 @@ describe('sharing the presentation', () => {
       json({ trip: { ...trip, publicShare: { notes: true } }, path: `/share/${TOKEN}` }, 201),
     );
     await user.click(screen.getByRole('button', { name: 'Exportieren' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Präsentation teilen …' }));
-    const dialog = screen.getByRole('dialog', { name: 'Präsentation teilen' });
+    await user.click(screen.getByRole('menuitem', { name: 'Reise teilen …' }));
+    const dialog = screen.getByRole('dialog', { name: 'Reise teilen' });
+    // Both views, and what stays private.
+    expect(dialog).toHaveTextContent('Der Link öffnet den Plan');
+    expect(dialog).toHaveTextContent('Von dort geht es zur Präsentation');
+    expect(dialog).toHaveTextContent('außer den ausgeblendeten');
+    expect(dialog).toHaveTextContent('Aus Listen erscheinen nur Orte mit eigenen Fotos.');
     expect(dialog).toHaveTextContent('Nicht enthalten sind Reservierungen, Buchungsnummern, Ausgaben');
     await user.click(within(dialog).getByRole('checkbox', { name: /Notizen zu den Orten mitzeigen/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Link erstellen' }));
 
-    const link = await within(dialog).findByRole('textbox', { name: 'Link zur Präsentation' });
+    const link = await within(dialog).findByRole('textbox', { name: 'Link zur Reise' });
     expect(link).toHaveValue(`${window.location.origin}/share/${TOKEN}`);
     expect(within(dialog).getByRole('button', { name: 'Kopieren' })).toHaveFocus();
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Link zur Präsentation erstellt.');
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Link zur Reise erstellt.');
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(url).toBe(`/api/trips/${trip.id}/share`);
     expect(JSON.parse(String((init as RequestInit).body))).toEqual({ notes: true });
@@ -161,8 +326,8 @@ describe('sharing the presentation', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { fetchMock } = renderMenu(trip, () => json({ trip: { ...trip, publicShare: null } }));
     await user.click(screen.getByRole('button', { name: 'Exportieren' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Präsentation geteilt …' }));
-    const dialog = screen.getByRole('dialog', { name: 'Präsentation teilen' });
+    await user.click(screen.getByRole('menuitem', { name: 'Reise geteilt …' }));
+    const dialog = screen.getByRole('dialog', { name: 'Reise teilen' });
     expect(dialog).toHaveTextContent('Ein Link ist aktiv.');
     await user.click(within(dialog).getByRole('button', { name: 'Freigabe beenden' }));
     expect(confirm).toHaveBeenCalled();

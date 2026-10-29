@@ -289,11 +289,12 @@ export class TripStore {
   /**
    * Links the trip to an album and replaces the photo assignments of its places. Photos of removed
    * places stay for "Rückgängig", unless the album changes or the photo now goes to another place.
+   * A photo keeps its `hidden` flag unless the assignment sets one; another album starts over.
    */
   replacePhotos(
     tripId: string,
     albumId: string | null,
-    assignments: { assetId: string; itemId: string; takenAt: string | null }[],
+    assignments: { assetId: string; itemId: string; takenAt: string | null; hidden?: boolean }[],
   ): void {
     this.db.transaction(() => {
       const itemIds = [...new Set(assignments.map((a) => a.itemId))];
@@ -312,9 +313,14 @@ export class TripStore {
         { photo_album_id: string | null } | undefined;
       // Deleted while the album was being fetched.
       if (!current) throw new StoreError('not_found', 'Reise nicht gefunden');
+      const wasHidden = new Set<string>();
       if (current.photo_album_id !== albumId) {
         this.db.prepare('DELETE FROM item_photos WHERE trip_id = ?').run(tripId);
       } else {
+        const hidden = this.db.prepare('SELECT asset_id FROM item_photos WHERE trip_id = ? AND hidden = 1').all(tripId) as {
+          asset_id: string;
+        }[];
+        for (const row of hidden) wasHidden.add(row.asset_id);
         this.db
           .prepare('DELETE FROM item_photos WHERE trip_id = ? AND item_id IN (SELECT id FROM items WHERE deleted_at IS NULL)')
           .run(tripId);
@@ -322,11 +328,26 @@ export class TripStore {
         for (const a of assignments) drop.run(tripId, a.assetId);
       }
       const insert = this.db.prepare(
-        'INSERT INTO item_photos (id, trip_id, item_id, asset_id, taken_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO item_photos (id, trip_id, item_id, asset_id, taken_at, hidden, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       );
       const createdAt = now();
-      for (const a of assignments) insert.run(randomUUID(), tripId, a.itemId, a.assetId, a.takenAt, createdAt);
+      for (const a of assignments) {
+        const hidden = a.hidden ?? wasHidden.has(a.assetId);
+        insert.run(randomUUID(), tripId, a.itemId, a.assetId, a.takenAt, hidden ? 1 : 0, createdAt);
+      }
       this.db.prepare('UPDATE trips SET photo_album_id = ? WHERE id = ?').run(albumId, tripId);
+    })();
+  }
+
+  /** Hides photos from the presentation and the public link, or shows them again; all or none of them. */
+  setPhotosHidden(tripId: string, photoIds: string[], hidden: boolean): void {
+    const ids = [...new Set(photoIds)];
+    this.db.transaction(() => {
+      const changed = this.db
+        .prepare(`UPDATE item_photos SET hidden = ? WHERE trip_id = ? AND id IN (${ids.map(() => '?').join(',')})`)
+        .run(hidden ? 1 : 0, tripId, ...ids).changes;
+      // A photo taken off its place meanwhile (or another trip's): the client's view is out of date.
+      if (changed !== ids.length) throw new StoreError('not_found', 'Foto nicht gefunden – bitte neu laden');
     })();
   }
 

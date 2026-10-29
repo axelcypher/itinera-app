@@ -203,6 +203,39 @@ describe('public presentation link', () => {
     expect((await stranger.get(`/api/public/${link}/photos/${OTHER_ASSET}`)).statusCode).toBe(404);
   });
 
+  it('leaves hidden photos out, and list places whose photos are all hidden', async () => {
+    const ideas = trip.sections.find((s) => s.type === 'list')!;
+    const alfama = (
+      (
+        await owner.post(`/api/trips/${trip.id}/sections/${ideas.id}/items`, { type: 'place', placeId: 'mock_alfama' })
+      ).json() as TripMutationResult
+    ).id!;
+    const saved = (
+      (
+        await owner.put(`/api/trips/${trip.id}/photos`, {
+          albumId: ALBUM,
+          assignments: [
+            { assetId: ASSET, itemId: tower },
+            { assetId: OTHER_ASSET, itemId: alfama },
+          ],
+        })
+      ).json() as TripMutationResult
+    ).trip;
+    const link = token(await share());
+    const before = (await stranger.get(`/api/public/${link}`)).json() as PublicTrip;
+    expect(before.photos).toHaveLength(2);
+
+    await owner.patch(`/api/trips/${trip.id}/photos`, { photoIds: saved.photos.map((p) => p.id), hidden: true });
+    const shown = (await stranger.get(`/api/public/${link}`)).json() as PublicTrip;
+    expect(shown.photos).toEqual([]);
+    // The day's place stays (the plan shows it); the list place only had hidden photos.
+    expect(shown.sections.flatMap((s) => s.items).map((i) => i.id)).toEqual([tower]);
+    for (const photo of before.photos) {
+      expect((await stranger.get(`/api/public/${link}/photos/${photo.id}`)).statusCode).toBe(404);
+    }
+    expect(library.thumbnails).toEqual([]);
+  });
+
   it('leaves the photos out when the owner may not use the photo library', async () => {
     // Only the first account may use the library; a second one's trip has a photo row all the same.
     const guest = await new Client(t.app).register('gast@example.com');

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { savePhotosSchema, type PhotoAlbum, type PhotoAsset, type User } from '@itinera/shared';
+import { hidePhotosSchema, savePhotosSchema, type PhotoAlbum, type PhotoAsset, type User } from '@itinera/shared';
 import { idParam, requireTrip, requireUser, tripResult, type AppContext } from '../context';
 import { badRequest, HttpError, notFound, parse } from '../http/errors';
 import { PhotoLibraryError, type PhotoLibrary } from '../photos/immich';
@@ -66,7 +66,8 @@ export async function photoRoutes(app: FastifyInstance, ctx: AppContext): Promis
     return reply.header('Cache-Control', 'private, max-age=604800, immutable').type(image.contentType).send(image.data);
   });
 
-  // Replaces the trip's assignments. Only photos of the album are accepted, with the time Immich has for them.
+  // Replaces the trip's assignments. Only photos of the album are accepted, with the time Immich has for them;
+  // a photo keeps its hidden flag unless the assignment gives one.
   app.put('/api/trips/:tripId/photos', LIBRARY_RATE_LIMIT, async (request) => {
     const trip = requireTrip(ctx, request);
     const input = parse(savePhotosSchema, request.body);
@@ -84,6 +85,14 @@ export async function photoRoutes(app: FastifyInstance, ctx: AppContext): Promis
       input.albumId,
       input.assignments.map((a) => ({ ...a, takenAt: photos.get(a.assetId)!.takenAt })),
     );
+    return tripResult(ctx, trip.id);
+  });
+
+  // Hiding is the owner's choice for the presentation and the link; like removing, it needs no library.
+  app.patch('/api/trips/:tripId/photos', async (request) => {
+    const trip = requireTrip(ctx, request);
+    const { photoIds, hidden } = parse(hidePhotosSchema, request.body);
+    ctx.trips.setPhotosHidden(trip.id, photoIds, hidden);
     return tripResult(ctx, trip.id);
   });
 

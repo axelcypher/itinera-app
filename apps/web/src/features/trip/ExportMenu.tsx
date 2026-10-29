@@ -57,7 +57,7 @@ export function ExportMenu({ trip }: { trip: TripDetail }) {
           { label: 'Kalender (.ics)', icon: <CalendarPlus className="h-4 w-4" />, onSelect: get('ics') },
           { label: 'Kalender abonnieren …', icon: <Rss className="h-4 w-4" />, onSelect: () => setFeedOpen(true) },
           {
-            label: trip.publicShare ? 'Präsentation geteilt …' : 'Präsentation teilen …',
+            label: trip.publicShare ? 'Reise geteilt …' : 'Reise teilen …',
             icon: <Share2 className="h-4 w-4" />,
             onSelect: () => setShareOpen(true),
           },

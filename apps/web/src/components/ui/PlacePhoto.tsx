@@ -8,10 +8,12 @@ interface PlacePhotoProps {
   alt: string;
   width?: number;
   className?: string;
+  /** Where the picture comes from; a public link has its own proxy. */
+  url?: (photoName: string, width: number) => string;
 }
 
 /** Google place photo through the server proxy (the API key never reaches the browser), with a calm fallback. */
-export function PlacePhoto({ photoName, alt, width = 400, className }: PlacePhotoProps) {
+export function PlacePhoto({ photoName, alt, width = 400, className, url = photoUrl }: PlacePhotoProps) {
   const [failed, setFailed] = useState(false);
   if (!photoName || failed) {
     return (
@@ -24,7 +26,7 @@ export function PlacePhoto({ photoName, alt, width = 400, className }: PlacePhot
   }
   return (
     <img
-      src={photoUrl(photoName, width)}
+      src={url(photoName, width)}
       alt={alt}
       loading="lazy"
       onError={() => setFailed(true)}

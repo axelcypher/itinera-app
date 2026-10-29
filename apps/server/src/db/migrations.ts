@@ -209,4 +209,13 @@ export const migrations: Migration[] = [
       CREATE UNIQUE INDEX trips_share_token ON trips(share_token_hash) WHERE share_token_hash IS NOT NULL;
     `,
   },
+  // 8 is taken by the saved places (another branch); ids only need to be unique, not consecutive.
+  {
+    id: 9,
+    name: 'hidden photos',
+    sql: `
+      -- Left out of the presentation and the public link; still assigned, and shown to the owner.
+      ALTER TABLE item_photos ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];

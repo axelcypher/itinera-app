@@ -69,6 +69,7 @@ export function TitleSlide({
   deck,
   photoCount,
   library,
+  canExit,
   withoutPhotos,
   onToggleWithoutPhotos,
   onStart,
@@ -77,6 +78,8 @@ export function TitleSlide({
   deck: Presentation;
   photoCount: number;
   library: boolean;
+  /** Escape leaves the presentation. */
+  canExit: boolean;
   withoutPhotos: boolean;
   onToggleWithoutPhotos: (value: boolean) => void;
   onStart: () => void;
@@ -138,7 +141,7 @@ export function TitleSlide({
         )}
       </div>
       <p className="mt-8 hidden text-xs text-white/50 sm:block">
-        ←/→ Bilder · ↑/↓ Stationen · Leertaste weiter · F Vollbild · P Diashow{media.readOnly ? '' : ' · Esc beenden'}
+        ←/→ Bilder · ↑/↓ Stationen · Leertaste weiter · F Vollbild · P Diashow{canExit ? ' · Esc beenden' : ''}
       </p>
     </Backdrop>
   );
@@ -522,13 +525,14 @@ export function EndSlide({
   photoCount,
   onRestart,
   onExit,
+  exitLabel,
 }: {
   trip: PresentedTrip;
   deck: Presentation;
   photoCount: number;
   onRestart: () => void;
-  /** Absent on a public link: there is no planner to go back to. */
   onExit?: () => void;
+  exitLabel: string;
 }) {
   const media = useMedia();
   const withPhotos = deck.stations.filter((s) => s.photos.length > 0);
@@ -552,7 +556,7 @@ export function EndSlide({
             onClick={onExit}
             className="inline-flex items-center gap-2 rounded-full bg-white/15 px-6 py-3 font-bold text-white backdrop-blur hover:bg-white/25"
           >
-            Zur Reise
+            {exitLabel}
           </button>
         )}
       </div>
