@@ -54,7 +54,7 @@ In der [Google Cloud Console](https://console.cloud.google.com/google/maps-apis)
 
 1. **Places API (New)** und **Routes API** → Server-Schlüssel (`GOOGLE_MAPS_API_KEY`), auf diese beiden APIs beschränken.
 2. **Maps JavaScript API** → Browser-Schlüssel (`GOOGLE_MAPS_BROWSER_KEY`), per HTTP-Referrer beschränken
-   (`http://localhost:8420/*` für Docker, `http://localhost:5173/*` für `npm run dev`, `https://itinera.<domain>/*`).
+   (`http://localhost:8420/*` für Docker, `http://localhost:5173/*` für `npm run dev`, `https://itinera.pendzialek.net/*`).
 3. Optional eine **Map ID** (Map Management, Typ JavaScript/Vektor) → `GOOGLE_MAPS_MAP_ID`. Ohne sie wird `DEMO_MAP_ID` genutzt.
 4. Ein **Budget mit Alarm** im Abrechnungskonto anlegen und bei Bedarf Tageskontingente für die APIs begrenzen.
 

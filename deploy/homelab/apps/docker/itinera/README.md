@@ -12,7 +12,8 @@ files. Source: `axelcypher/itinera-app`.
 | `init` | Creates `${DATA_ROOT}/itinera/data` owned by `1000:4096` (mode `0750`), then exits | `busybox:${BUSYBOX_IMAGE_VERSION}` |
 | `itinera` | API, web app, Google Places/Routes proxy, daily SQLite snapshots | `ghcr.io/axelcypher/itinera-app:${ITINERA_IMAGE_VERSION}` |
 
-Traefik publishes the app as `itinera.${ITINERA_FRONTEND_DOMAIN}` on the `https` entrypoint.
+Traefik publishes the app as `${ITINERA_DOMAIN}` (`itinera.pendzialek.net`) on the `https` entrypoint, with a
+Let's Encrypt certificate from the `dns-cloudflare` resolver.
 The app trusts exactly one proxy hop (`TRUST_PROXY=1`), which also turns on `Secure` cookies and HSTS.
 
 ## Contents
@@ -36,7 +37,7 @@ Vault path `kv/docker-secrets/itinera`:
 | Key | Required | Content |
 | --- | --- | --- |
 | `GOOGLE_MAPS_API_KEY` | yes | Server key, restricted to Places API (New) + Routes API |
-| `GOOGLE_MAPS_BROWSER_KEY` | for the map | Browser key, Maps JavaScript API only, HTTP referrer `https://itinera.<domain>/*`. Without it the map stays off (the server key is never sent to browsers in production) |
+| `GOOGLE_MAPS_BROWSER_KEY` | for the map | Browser key, Maps JavaScript API only, HTTP referrer `https://itinera.pendzialek.net/*`. Without it the map stays off (the server key is never sent to browsers in production) |
 | `GOOGLE_MAPS_MAP_ID` | no | Map ID (vector map) for advanced markers; Google's demo ID otherwise |
 | `IMMICH_API_KEY` | for photos | Immich API key with `album.read`, `asset.read`, `asset.view`; needs `IMMICH_URL` in `prod.env` |
 | `SETUP_TOKEN` | recommended | Code asked for at registration, at least 12 characters, e.g. `openssl rand -hex 16` |
@@ -50,7 +51,7 @@ vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys 
 | --- | --- | --- | --- |
 | `ITINERA_IMAGE_VERSION` | App image tag (`sha-<commit>`), set by the itinera-app CI | none | required |
 | `BUSYBOX_IMAGE_VERSION` | Image of the `init` service | none | required |
-| `ITINERA_FRONTEND_DOMAIN` | Domain below which `itinera.` is published | none | required |
+| `ITINERA_DOMAIN` | Host name the app is published under | none | required |
 | `PLACES_PROVIDER` | `google` (or `mock` for offline fixtures) | `google` with a key | optional |
 | `PLACES_LANGUAGE` | Language of Google results | `de` | optional |
 | `ALLOW_REGISTRATION` | Allow accounts after the first one | `false` | optional |
@@ -77,7 +78,7 @@ files deploys it (procedure `deploy-changed-stacks`).
    [Moving existing data](#moving-existing-data). The account comes along, so there is nothing to register.
 4. **Copy** `apps/docker/itinera/` and `komodo/apps/itinera.toml` into `gitops-homelab`, commit and push:
    that deploys it. Without a seed, register right away (with the setup token).
-5. **Check**: `curl -fsS https://itinera.oxygen.axlc.de/api/health` answers `{"status":"ok"}`; the
+5. **Check**: `curl -fsS https://itinera.pendzialek.net/api/health` answers `{"status":"ok"}`; the
    container has a healthcheck on the same endpoint; Komodo ignores the exited `init` service.
 6. **New images by CI** (optional): in the app repository, variable
    `ITINERA_DEPLOY_REPOSITORY=axelcypher/gitops-homelab` and secret `ITINERA_DEPLOY_TOKEN` (fine-grained
@@ -100,7 +101,7 @@ hashes, so it never goes into Git or an image; in the app repository it lives in
    ```
 3. Deploy. Migrations newer than the seed run on start-up; sign in with the old account.
 4. Photos need the same Immich (`IMMICH_URL` plus `IMMICH_API_KEY`): assignments point at its asset ids.
-   Share links keep working under the new host name (`https://itinera.<domain>/share/…`); calendar
+   Share links keep working under the new host name (`https://itinera.pendzialek.net/share/…`); calendar
    subscriptions have to be re-added with the new address.
 5. Attachments are files in `uploads/`; copy that directory next to the database (same ownership) if
    the old instance has any.

@@ -73,8 +73,10 @@ services:
     labels:
       <<: [*traefik-defaults, *label-defaults]
 
-      traefik.http.routers.itinera.rule: Host(`itinera.${ITINERA_FRONTEND_DOMAIN:?}`)
+      traefik.http.routers.itinera.rule: Host(`${ITINERA_DOMAIN:?}`)
       traefik.http.routers.itinera.entrypoints: https
+      traefik.http.routers.itinera.tls: true
+      traefik.http.routers.itinera.tls.certresolver: dns-cloudflare
       traefik.http.routers.itinera.service: itinera
       traefik.http.services.itinera.loadbalancer.server.port: 8080
       homepage.group: Travel
@@ -82,6 +84,6 @@ services:
       homepage.name: Itinera
       homepage.description: trip planner
       homepage.icon: mdi-map-marker-path
-      homepage.href: https://itinera.${ITINERA_FRONTEND_DOMAIN:?}
+      homepage.href: https://${ITINERA_DOMAIN:?}
 
 ### EOF
