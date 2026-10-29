@@ -21,6 +21,7 @@ Tage per Drag & Drop planen, Fahrzeiten und Routen auf der Karte sehen, Reservie
 | **Präsentation** | Die Reise als chronologische Vollbild-Präsentation: pro Tag ein Kapitel, pro Station eine Übersicht (Google-Infos und -Fotos, eigene Notizen), danach die eigenen Immich-Fotos; ←/→ durch die Bilder, ↑/↓ von Station zu Station, Wischgesten, Diashow, Vollbild, Präsenter-Fernbedienung (Bild ↑/↓) |
 | **Öffentlicher Link** | Plan und Präsentation ohne Konto ansehen (nur lesen): geheimer, jederzeit ersetzbarer und beendbarer Link; der Plan zeigt alle Tage mit nummerierten Orten, Uhrzeiten, Google-Infos und -Fotos und den nicht ausgeblendeten Immich-Fotos (für Betrachter abschaltbar), auf Wunsch die Notizen zu den Orten – keine Reservierungen, Ausgaben, Anhänge oder Checklisten |
 | **Merkliste** | Orte unabhängig von einer Reise sammeln (Suche, Notizen, nach Land gruppiert, filterbar); jede Reise zeigt die gemerkten Orte im Umkreis von 50 km und übernimmt sie samt Notiz in Liste oder Tag; Ortskarten setzen ihren Ort per Menü auf die Merkliste |
+| **KI-Assistent (MCP)** | Claude Code (oder ein anderer MCP-Client) liest und bearbeitet die Reisen über `/mcp`: Orte suchen und einplanen, Tage umsortieren und optimieren, Fahrzeiten, Merkliste, Reservierungen und Ausgaben – mit persönlichen Zugriffstokens, jederzeit widerrufbar |
 | **Budget** | Budget und Währung, Ausgaben nach Kategorie, Reservierungskosten fließen automatisch ein |
 | **Datumsänderung** | Überlappende Zeiträume behalten jeden Plan auf seinem Datum (vorne/hinten kürzen oder verlängern); ein komplett verschobener Zeitraum nimmt den Plan mit. Einträge wegfallender Tage landen in der ersten Liste |
 
@@ -44,7 +45,9 @@ deploy/homelab  Vorlagen für gitops-homelab (Komodo-Stack, Compose mit Traefik,
   CSRF-Header-Pflicht für alle schreibenden Requests, Rate-Limits für Login und alle Google-Pfade, CSP, Uploads unter
   Zufallsnamen und riskante Typen nur als Download, jede Reise nur für ihre Besitzerin/ihren Besitzer sichtbar – außer über einen
   selbst erstellten Präsentationslink (geheim, nur gehasht gespeichert, nur lesend, jederzeit beendbar, `noindex`),
-  optionaler `SETUP_TOKEN` für die Registrierung, Google-Fehlertexte nur im Log.
+  optionaler `SETUP_TOKEN` für die Registrierung, Google-Fehlertexte nur im Log. Zugriffstokens für KI-Assistenten
+  (`Authorization: Bearer`) werden nur gehasht gespeichert, ignorieren Cookies, können keine weiteren Tokens anlegen und
+  erreichen weder Anmeldung noch Reisen-Löschen, Anhänge oder Fotos über MCP.
 - **Betrieb**: Migrationen beim Start, stündliches Housekeeping (Sessions, Cache, gelöschte Einträge), täglicher
   konsistenter SQLite-Snapshot in `/data/backups`, Suchbegriffe aus Query-Strings landen nicht im Log.
 
@@ -103,6 +106,23 @@ Die Bilder laufen über den Server (der Schlüssel erreicht den Browser nie); ge
 Die Bibliothek gehört dem Schlüsselinhaber, deshalb sieht sie nur das erste Konto – oder die Konten in `IMMICH_USERS`.
 Dort nur bereits angelegte Konten eintragen: E-Mail-Adressen werden nicht bestätigt, bei offener Registrierung könnte
 sonst jemand eine eingetragene Adresse zuerst registrieren.
+
+### Claude per MCP anbinden
+
+1. In der App oben rechts im Benutzermenü **KI-Assistent (MCP)** öffnen, einen Namen vergeben und **Token erstellen**.
+   Der Token (`itn_…`) wird nur dieses eine Mal angezeigt.
+2. Den angezeigten Befehl im Terminal ausführen, z. B.:
+
+   ```bash
+   claude mcp add --transport http itinera https://itinera.pendzialek.net/mcp --header "Authorization: Bearer itn_…"
+   ```
+
+3. In Claude Code stehen dann Werkzeuge wie `list_trips`, `get_trip`, `search_places`, `add_place`, `update_item`,
+   `get_day_route` und `optimize_day` bereit. Sie laufen über dieselbe API wie die Web-App (gleiche Prüfungen, Rechte und
+   Rate-Limits); Änderungen erscheinen sofort im Planer, gelöschte Einträge lassen sich 24 h wiederherstellen.
+
+Ein Token sieht und ändert alle Reisen seines Kontos. Im selben Dialog stehen alle Zugriffe mit letzter Nutzung; nicht mehr
+gebrauchte dort widerrufen (höchstens 20 pro Konto).
 
 ## Deployment (Komodo)
 
