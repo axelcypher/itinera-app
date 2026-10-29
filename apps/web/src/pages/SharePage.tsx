@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { FullPageSpinner } from '../components/FullPageSpinner';
@@ -55,7 +55,9 @@ export function SharePage() {
   // The plan stays mounted under the presentation; coming back restores where the viewer was.
   const fromPlan = useRef(false);
   const planState = useRef<{ scrollY: number; focus: Element | null } | null>(null);
-  const rememberPlan = useCallback(() => {
+  const rememberPlan = useCallback((event: MouseEvent) => {
+    // A new tab or window (Ctrl, Cmd, Shift, middle click) leaves this one on the plan.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     fromPlan.current = true;
     planState.current = { scrollY: window.scrollY, focus: document.activeElement };
   }, []);

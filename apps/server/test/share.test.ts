@@ -104,6 +104,8 @@ describe('public presentation link', () => {
     // Photos by their own id only: the Immich asset ids stay on the server.
     expect(shown.photos).toHaveLength(1);
     expect(shown.photos[0]).toMatchObject({ itemId: tower, assetId: '' });
+    // Hidden ones are left out, so the flag would say nothing.
+    expect(shown.photos[0]).not.toHaveProperty('hidden');
     expect(response.body).not.toContain(ASSET);
     for (const secret of ['ABC123', 'Hotel-Code', 'Geld abheben', 'Reisepass', 'Eintritt', '4711']) {
       expect(response.body).not.toContain(secret);
@@ -157,6 +159,37 @@ describe('public presentation link', () => {
     expect((await stranger.get(`/api/public/${link}/places/mock_castelo`)).statusCode).toBe(404);
   });
 
+  it('keeps an emptied list for the colours, but not its name', async () => {
+    const ideas = trip.sections.find((s) => s.type === 'list')!;
+    await owner.patch(`/api/trips/${trip.id}/sections/${ideas.id}`, {
+      title: 'Geschenkideen für Anna',
+      subtitle: 'Nicht verraten',
+    });
+    await owner.post(`/api/trips/${trip.id}/sections/${ideas.id}/items`, { type: 'place', placeId: 'mock_castelo' });
+    const visited = (
+      (await owner.post(`/api/trips/${trip.id}/sections`, { type: 'list', title: 'Besucht' })).json() as TripMutationResult
+    ).id!;
+    const alfama = (
+      (
+        await owner.post(`/api/trips/${trip.id}/sections/${visited}/items`, { type: 'place', placeId: 'mock_alfama' })
+      ).json() as TripMutationResult
+    ).id!;
+    await owner.put(`/api/trips/${trip.id}/photos`, {
+      albumId: ALBUM,
+      assignments: [
+        { assetId: ASSET, itemId: tower },
+        { assetId: OTHER_ASSET, itemId: alfama },
+      ],
+    });
+    const response = await stranger.get(`/api/public/${token(await share())}`);
+    const shown = response.json() as PublicTrip;
+    expect(shown.sections.find((s) => s.id === ideas.id)).toMatchObject({ title: '', subtitle: '', items: [] });
+    // A list that keeps a place keeps its name.
+    expect(shown.sections.find((s) => s.id === visited)).toMatchObject({ title: 'Besucht' });
+    expect(response.body).not.toContain('Anna');
+    expect(response.body).not.toContain('verraten');
+  });
+
   it('looks up Google details and photos for the trip’s own places only', async () => {
     // Names the server handed out: the place's own photo and the trip's cover.
     t.db
@@ -185,8 +218,11 @@ describe('public presentation link', () => {
     expect(
       (await stranger.get(`/api/public/${link}/place-photo?name=places/mock_belem_tower/photos/made-up&w=1600`)).statusCode,
     ).toBe(404);
-    // Odd widths would each be another billed Google photo.
+    // The plan's thumbnails; odd widths would each be another billed Google photo.
     expect((await stranger.get(`/api/public/${link}/place-photo?name=places/mock_belem_tower/photos/p1&w=400`)).statusCode).toBe(
+      302,
+    );
+    expect((await stranger.get(`/api/public/${link}/place-photo?name=places/mock_belem_tower/photos/p1&w=640`)).statusCode).toBe(
       400,
     );
   });

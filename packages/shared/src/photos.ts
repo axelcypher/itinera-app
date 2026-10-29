@@ -6,8 +6,8 @@ export const SAME_DAY_RADIUS_M = 1500;
 /** Otherwise (another day, a list without dates) only a photo taken right at the place. */
 export const ANY_DAY_RADIUS_M = 250;
 
-/** The photos the presentation and the public link show: all but the hidden ones. */
-export const shownPhotos = <T extends Pick<ItemPhoto, 'hidden'>>(photos: T[]): T[] => photos.filter((p) => !p.hidden);
+/** The photos the presentation and the public link show: all but the hidden ones (the link's have no flag). */
+export const shownPhotos = <T extends Partial<Pick<ItemPhoto, 'hidden'>>>(photos: T[]): T[] => photos.filter((p) => !p.hidden);
 
 /** A place of the plan photos can be assigned to. */
 export interface PhotoTarget {

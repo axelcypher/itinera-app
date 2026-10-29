@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PlaceDetails, PublicTrip, TripDetail } from '@itinera/shared';
 import { ToastProvider } from '../components/ui/Toast';
@@ -43,8 +43,8 @@ function publicTrip(): PublicTrip {
     coverPhotoName,
     sections,
     photos: [
-      { id: 'photo-1', itemId: castelo.id, assetId: '', takenAt: '2026-05-01T10:00', hidden: false },
-      { id: 'photo-2', itemId: cafe.id, assetId: '', takenAt: '2026-05-01T16:00', hidden: false },
+      { id: 'photo-1', itemId: castelo.id, assetId: '', takenAt: '2026-05-01T10:00' },
+      { id: 'photo-2', itemId: cafe.id, assetId: '', takenAt: '2026-05-01T16:00' },
     ],
   };
 }
@@ -64,11 +64,25 @@ function Search() {
   return <p data-testid="search">{useLocation().search}</p>;
 }
 
-function renderShare(handler: (url: string) => Response | undefined = () => undefined, search = '') {
+/** To the presentation past the plan's own links, as the browser's forward button would. */
+function Elsewhere() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate({ search: '?ansicht=praesentation' }, { replace: true })}>
+      Anderswo zur Präsentation
+    </button>
+  );
+}
+
+function renderShare(
+  handler: (url: string) => Response | undefined = () => undefined,
+  search = '',
+  trip: PublicTrip = publicTrip(),
+) {
   const fetchMock = vi.fn(async (url: string) => {
     const handled = handler(url);
     if (handled) return handled;
-    if (url === `/api/public/${TOKEN}`) return json(publicTrip());
+    if (url === `/api/public/${TOKEN}`) return json(trip);
     if (url.startsWith(`/api/public/${TOKEN}/places/`)) return json(details);
     return json({ error: 'not_found', message: 'Nicht gefunden' }, 404);
   });
@@ -84,6 +98,7 @@ function renderShare(handler: (url: string) => Response | undefined = () => unde
               <>
                 <SharePage />
                 <Search />
+                <Elsewhere />
               </>
             }
           />
@@ -110,7 +125,7 @@ describe('public plan', () => {
     expect(screen.getByRole('banner')).toBeInTheDocument();
     expect(screen.getByRole('main')).toBeInTheDocument();
     const views = screen.getByRole('navigation', { name: 'Ansicht' });
-    expect(within(views).getByText('Plan')).toHaveAttribute('aria-current', 'page');
+    expect(within(views).getByText('Plan').closest('[aria-current]')).toHaveAttribute('aria-current', 'page');
     expect(within(views).getByRole('link', { name: 'Präsentation' })).toBeInTheDocument();
 
     // The days in order, with subtitle, numbered places and times.
@@ -127,10 +142,10 @@ describe('public plan', () => {
       'href',
       'https://maps.example/castelo',
     );
-    // Google's photo through the link's proxy, in a size the presentation uses too.
+    // Google's photo through the link's proxy, in its smallest size.
     expect(within(card).getByRole('img', { name: 'Castelo (Foto von Google)' })).toHaveAttribute(
       'src',
-      `/api/public/${TOKEN}/place-photo?name=places%2Fmock_castelo%2Fphotos%2Fone&w=800`,
+      `/api/public/${TOKEN}/place-photo?name=places%2Fmock_castelo%2Fphotos%2Fone&w=400`,
     );
     const own = within(card).getByRole('list', { name: 'Fotos von Castelo' });
     expect(within(own).getByRole('link', { name: 'Foto 1 von 1 ansehen' }).querySelector('img')).toHaveAttribute(
@@ -151,11 +166,24 @@ describe('public plan', () => {
     expect(urls).toEqual([`/api/public/${TOKEN}`]);
   });
 
+  it('says once that a trip has no places yet, not for every day', async () => {
+    const trip = publicTrip();
+    trip.sections = trip.sections.map((s) => ({ ...s, items: [] }));
+    trip.photos = [];
+    renderShare(undefined, '', trip);
+    expect(await screen.findByText('Die Reise hat noch keine Orte.')).toBeInTheDocument();
+    expect(screen.queryByText('Keine Orte geplant.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /^Tag / })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Tage' })).not.toBeInTheDocument();
+  });
+
   it('lets the viewer switch the photos off, and remembers it', async () => {
     const user = userEvent.setup();
     renderShare();
     const toggle = await screen.findByRole('switch', { name: 'Fotos anzeigen' });
     expect(toggle).toBeChecked();
+    // Only the plan's: the presentation is about the photos.
+    expect(toggle.closest('label')).toHaveAttribute('title', expect.stringMatching(/Gilt für den Plan/));
     await user.click(toggle);
     expect(toggle).not.toBeChecked();
     expect(screen.queryByRole('img', { name: 'Castelo (Foto von Google)' })).not.toBeInTheDocument();
@@ -221,6 +249,25 @@ describe('public plan', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(thumbnail).toHaveFocus());
     expect(screen.getByRole('heading', { level: 1, name: 'Lissabon im Mai' })).toBeInTheDocument();
+  });
+
+  it('stays on the plan for a click that opens the presentation in a new tab', async () => {
+    const user = userEvent.setup();
+    renderShare();
+    const link = await screen.findByRole('link', { name: 'Präsentation' });
+    // The browser would open the new tab; jsdom would try to navigate this one instead.
+    link.addEventListener('click', (event) => event.preventDefault());
+    await user.keyboard('{Control>}');
+    await user.click(link);
+    await user.keyboard('{/Control}');
+    expect(currentSearch()).toBe('');
+
+    // Reached some other way, the presentation does not count as opened from the plan: leaving it
+    // must not go back in history (there is nothing before it here).
+    await user.click(screen.getByRole('button', { name: 'Anderswo zur Präsentation' }));
+    await user.click(await screen.findByRole('button', { name: 'Präsentation beenden' }));
+    expect(await screen.findByRole('region', { name: 'Tag 1 · Freitag, 1. Mai' })).toBeInTheDocument();
+    expect(currentSearch()).toBe('');
   });
 });
 

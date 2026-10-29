@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { CalendarDays, ExternalLink, Images, MapPin, Play, Star, StickyNote } from 'lucide-react';
 import clsx from 'clsx';
 import { Link } from 'react-router-dom';
-import { shownPhotos, type Item, type ItemPhoto, type PresentedTrip, type Section } from '@itinera/shared';
+import { shownPhotos, type Item, type PresentedPhoto, type PresentedTrip, type Section } from '@itinera/shared';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { formatCount, formatDateRange, formatDayHeader, formatDayShort, formatRating } from '../../lib/format';
 import { dayIndex, sectionColor } from '../../lib/sections';
@@ -10,8 +10,8 @@ import { useMedia } from '../present/media';
 
 /** Own photos on a card; the last one leads to the rest. */
 const STRIP_SIZE = 6;
-/** The public proxy serves only the presentation's widths (each width is billed by Google): its smallest. */
-const GOOGLE_WIDTH = 800;
+/** The public proxy serves only a few widths (each width is billed by Google): the one for thumbnails. */
+const GOOGLE_WIDTH = 400;
 const COVER_WIDTH = 1200;
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
@@ -45,9 +45,9 @@ function PhotoStrip({
   onPresent,
 }: {
   placeName: string;
-  photos: ItemPhoto[];
-  photoHref: (photo: ItemPhoto) => string;
-  onPresent: () => void;
+  photos: PresentedPhoto[];
+  photoHref: (photo: PresentedPhoto) => string;
+  onPresent: (event: MouseEvent) => void;
 }) {
   const media = useMedia();
   const shown = photos.slice(0, STRIP_SIZE);
@@ -91,10 +91,10 @@ function PlaceEntry({
   item: Item & { place: NonNullable<Item['place']> };
   color: string;
   number: number | null;
-  photos: ItemPhoto[];
+  photos: PresentedPhoto[];
   showPhotos: boolean;
-  photoHref: (photo: ItemPhoto) => string;
-  onPresent: () => void;
+  photoHref: (photo: PresentedPhoto) => string;
+  onPresent: (event: MouseEvent) => void;
 }) {
   const media = useMedia();
   const { place } = item;
@@ -194,8 +194,8 @@ export function SharedPlan({
   onShowPhotosChange: (value: boolean) => void;
   /** Search string of the presentation, optionally at one of its slides. */
   presentationHref: (slide?: string) => string;
-  /** Called before switching to the presentation. */
-  onPresent: () => void;
+  /** Called by a click that switches to the presentation (or opens it in a new tab). */
+  onPresent: (event: MouseEvent) => void;
 }) {
   const media = useMedia();
   useEffect(() => {
@@ -207,14 +207,14 @@ export function SharedPlan({
   }, [trip.title]);
 
   const photos = library ? shownPhotos(trip.photos) : [];
-  const photosByItem = new Map<string, ItemPhoto[]>();
+  const photosByItem = new Map<string, PresentedPhoto[]>();
   for (const photo of photos) photosByItem.set(photo.itemId, [...(photosByItem.get(photo.itemId) ?? []), photo]);
   const days = trip.sections.filter((s) => s.type === 'day');
   const lists = trip.sections.filter((s) => s.type === 'list' && s.items.some((i) => i.place));
   const placeCount = trip.sections.reduce((n, s) => n + s.items.filter((i) => i.place).length, 0);
   const hasPictures =
     photos.length > 0 || !!trip.coverPhotoName || trip.sections.some((s) => s.items.some((i) => i.place?.photoName));
-  const photoHref = (photo: ItemPhoto) => presentationHref(`photo:${photo.id}`);
+  const photoHref = (photo: PresentedPhoto) => presentationHref(`photo:${photo.id}`);
 
   const places = (section: Section, numbered: boolean) => {
     const color = sectionColor(trip, section);
@@ -241,34 +241,40 @@ export function SharedPlan({
     );
   };
 
-  const tab = 'inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold';
+  // One row on phones too (icons only, a short switch label), so the day headings land below it.
+  const tab = 'inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold sm:px-3.5';
+  const wide = 'sr-only sm:not-sr-only';
   return (
     <div className="min-h-full bg-canvas text-ink">
       <header className="sticky top-0 z-20 border-b border-gray-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-2.5 sm:gap-4">
           <p className="min-w-0 flex-1 truncate text-sm font-bold" aria-hidden>
             {trip.title}
           </p>
-          <nav aria-label="Ansicht">
+          <nav aria-label="Ansicht" className="shrink-0">
             <ul className="flex rounded-full bg-gray-100 p-0.5">
               <li>
-                <span aria-current="page" className={clsx(tab, 'bg-white text-ink shadow-card')}>
-                  <CalendarDays className="h-4 w-4" aria-hidden /> Plan
+                <span aria-current="page" title="Plan" className={clsx(tab, 'bg-white text-ink shadow-card')}>
+                  <CalendarDays className="h-4 w-4" aria-hidden /> <span className={wide}>Plan</span>
                 </span>
               </li>
               <li>
                 <Link
                   to={{ search: presentationHref() }}
                   onClick={onPresent}
+                  title="Präsentation"
                   className={clsx(tab, 'text-ink-muted hover:text-ink')}
                 >
-                  <Play className="h-4 w-4" aria-hidden /> Präsentation
+                  <Play className="h-4 w-4" aria-hidden /> <span className={wide}>Präsentation</span>
                 </Link>
               </li>
             </ul>
           </nav>
           {hasPictures && (
-            <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-ink-muted">
+            <label
+              title="Gilt für den Plan; die Präsentation zeigt ihre Fotos immer."
+              className="inline-flex shrink-0 cursor-pointer items-center gap-2 text-sm font-semibold text-ink-muted"
+            >
               <input
                 type="checkbox"
                 role="switch"
@@ -280,7 +286,9 @@ export function SharedPlan({
                 aria-hidden
                 className="relative h-5 w-9 rounded-full bg-gray-300 transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-card after:transition-transform peer-checked:bg-brand-500 peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-400 peer-focus-visible:ring-offset-1"
               />
-              Fotos anzeigen
+              <span>
+                Fotos<span className={wide}> anzeigen</span>
+              </span>
             </label>
           )}
         </div>
@@ -322,7 +330,7 @@ export function SharedPlan({
           </div>
         </div>
 
-        {days.length > 1 && (
+        {days.length > 1 && placeCount > 0 && (
           <nav aria-label="Tage" className="mt-5 px-4 sm:px-6">
             <ul className="scrollbar-thin -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
               {days.map((day) => (
@@ -341,52 +349,55 @@ export function SharedPlan({
           </nav>
         )}
 
-        {placeCount === 0 && <p className="mt-8 px-4 text-center text-ink-muted sm:px-6">Die Reise hat noch keine Orte.</p>}
+        {/* Without any place, one sentence instead of "Keine Orte geplant." for every day. */}
+        {placeCount === 0 ? (
+          <p className="mt-8 px-4 text-center text-ink-muted sm:px-6">Die Reise hat noch keine Orte.</p>
+        ) : (
+          <div className="mt-6 space-y-8 px-4 sm:px-6">
+            {days.map((day) => {
+              const n = dayIndex(trip, day) + 1;
+              const headingId = `${dayAnchor(day)}-titel`;
+              return (
+                <section key={day.id} id={dayAnchor(day)} aria-labelledby={headingId} className="scroll-mt-20">
+                  <h2 id={headingId} className="flex items-center gap-2 text-xl font-extrabold">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full"
+                      style={{ backgroundColor: sectionColor(trip, day) }}
+                      aria-hidden
+                    />
+                    <span>
+                      Tag {n}
+                      {day.date && <span className="font-semibold text-ink-muted"> · {formatDayHeader(day.date)}</span>}
+                    </span>
+                  </h2>
+                  {day.subtitle && <p className="mt-0.5 pl-5 text-sm font-semibold text-ink-muted">{day.subtitle}</p>}
+                  {day.items.some((i) => i.place) ? (
+                    places(day, true)
+                  ) : (
+                    <p className="mt-2 pl-5 text-sm text-ink-muted">Keine Orte geplant.</p>
+                  )}
+                </section>
+              );
+            })}
 
-        <div className="mt-6 space-y-8 px-4 sm:px-6">
-          {days.map((day) => {
-            const n = dayIndex(trip, day) + 1;
-            const headingId = `${dayAnchor(day)}-titel`;
-            return (
-              <section key={day.id} id={dayAnchor(day)} aria-labelledby={headingId} className="scroll-mt-20">
-                <h2 id={headingId} className="flex items-center gap-2 text-xl font-extrabold">
-                  <span
-                    className="h-3 w-3 shrink-0 rounded-full"
-                    style={{ backgroundColor: sectionColor(trip, day) }}
-                    aria-hidden
-                  />
-                  <span>
-                    Tag {n}
-                    {day.date && <span className="font-semibold text-ink-muted"> · {formatDayHeader(day.date)}</span>}
-                  </span>
-                </h2>
-                {day.subtitle && <p className="mt-0.5 pl-5 text-sm font-semibold text-ink-muted">{day.subtitle}</p>}
-                {day.items.some((i) => i.place) ? (
-                  places(day, true)
-                ) : (
-                  <p className="mt-2 pl-5 text-sm text-ink-muted">Keine Orte geplant.</p>
-                )}
-              </section>
-            );
-          })}
-
-          {lists.map((list) => {
-            const headingId = `liste-${list.id}-titel`;
-            return (
-              <section key={list.id} aria-labelledby={headingId}>
-                <h2 id={headingId} className="flex items-center gap-2 text-xl font-extrabold">
-                  <span
-                    className="h-3 w-3 shrink-0 rounded-full"
-                    style={{ backgroundColor: sectionColor(trip, list) }}
-                    aria-hidden
-                  />
-                  {list.title || 'Liste'}
-                </h2>
-                {places(list, false)}
-              </section>
-            );
-          })}
-        </div>
+            {lists.map((list) => {
+              const headingId = `liste-${list.id}-titel`;
+              return (
+                <section key={list.id} aria-labelledby={headingId}>
+                  <h2 id={headingId} className="flex items-center gap-2 text-xl font-extrabold">
+                    <span
+                      className="h-3 w-3 shrink-0 rounded-full"
+                      style={{ backgroundColor: sectionColor(trip, list) }}
+                      aria-hidden
+                    />
+                    {list.title || 'Liste'}
+                  </h2>
+                  {places(list, false)}
+                </section>
+              );
+            })}
+          </div>
+        )}
       </main>
 
       <footer className="border-t border-gray-200 px-4 py-6 text-center text-xs text-ink-muted">

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -101,7 +101,7 @@ function renderTrip(
       </ToastProvider>
     </QueryClientProvider>,
   );
-  return { fetchMock };
+  return { fetchMock, client };
 }
 
 const requests = (fetchMock: ReturnType<typeof vi.fn>, method: string) =>
@@ -138,7 +138,10 @@ describe('photos from Immich', () => {
 
     // The album taken during the trip is picked, and its photos sorted to the places.
     expect(within(dialog).getByRole('combobox', { name: 'Album' })).toHaveValue(LISBON);
-    expect(await within(dialog).findByRole('status')).toHaveTextContent('1 von 2 Fotos nach Ort und Zeit vorgeschlagen');
+    // The status is there (empty) before the album's photos are.
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent('1 von 2 Fotos nach Ort und Zeit vorgeschlagen'),
+    );
     const castleGroup = within(dialog).getByRole('region', { name: /^Castelo de São Jorge · / });
     expect(within(castleGroup).getByRole('button', { name: /castelo\.jpg/ })).toBeInTheDocument();
     const rest = within(dialog).getByRole('region', { name: 'Nicht zugeordnet' });
@@ -162,8 +165,8 @@ describe('photos from Immich', () => {
     expect(JSON.parse(String((put![1] as RequestInit).body))).toEqual({
       albumId: LISBON,
       assignments: [
-        { assetId: 'p1', itemId: castelo.id, hidden: false },
-        { assetId: 'p2', itemId: alfama.id, hidden: false },
+        { assetId: 'p1', itemId: castelo.id },
+        { assetId: 'p2', itemId: alfama.id },
       ],
     });
     expect(await screen.findByText('2 Fotos zugeordnet')).toBeInTheDocument();
@@ -354,7 +357,7 @@ describe('photos from Immich', () => {
     await waitFor(() => expect(requests(fetchMock, 'PUT')).toHaveLength(1));
     expect(JSON.parse(String((requests(fetchMock, 'PUT')[0]![1] as RequestInit).body))).toEqual({
       albumId: LISBON,
-      assignments: [{ assetId: 'p1', itemId: castelo.id, hidden: false }],
+      assignments: [{ assetId: 'p1', itemId: castelo.id }],
     });
   });
 
@@ -432,6 +435,66 @@ describe('photos from Immich', () => {
         { assetId: 'p1', itemId: castelo.id, hidden: false },
         { assetId: 'p2', itemId: alfama.id, hidden: true },
       ],
+    });
+  });
+
+  it('saves only the flags changed in the dialog, not ones changed elsewhere meanwhile', async () => {
+    const user = userEvent.setup();
+    const { trip, castelo, alfama } = buildTrip();
+    trip.photoAlbumId = LISBON;
+    trip.photos = [photo('x1', castelo.id, 'p1'), photo('x2', alfama.id, 'p2', null, true)];
+    const { fetchMock, client } = renderTrip(trip, (url, init) => (init?.method === 'PUT' ? json({ trip }) : undefined));
+    const dialog = await openDialog(user);
+    expect(await within(dialog).findByRole('button', { name: /abend\.jpg.*ausgeblendet/ })).toBeInTheDocument();
+
+    // On the phone, the castle is hidden and the evening shown again; the open dialog follows.
+    act(() =>
+      client.setQueryData(keys.trip(trip.id), {
+        ...trip,
+        photos: [photo('x1', castelo.id, 'p1', null, true), photo('x2', alfama.id, 'p2')],
+      }),
+    );
+    expect(await within(dialog).findByRole('button', { name: /castelo\.jpg.*ausgeblendet/ })).toBeInTheDocument();
+    const evening = within(dialog).getByRole('button', { name: /abend\.jpg/ });
+    expect(evening).not.toHaveAccessibleName(/ausgeblendet/);
+
+    await user.click(evening);
+    await user.click(within(dialog).getByRole('button', { name: 'Ausblenden' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(requests(fetchMock, 'PUT')).toHaveLength(1));
+    // The castle's flag is left out, so the server keeps it hidden.
+    expect(JSON.parse(String((requests(fetchMock, 'PUT')[0]![1] as RequestInit).body))).toEqual({
+      albumId: LISBON,
+      assignments: [
+        { assetId: 'p1', itemId: castelo.id },
+        { assetId: 'p2', itemId: alfama.id, hidden: true },
+      ],
+    });
+  });
+
+  it('hides only assigned photos, as only those are saved', async () => {
+    const user = userEvent.setup();
+    const { trip, castelo } = buildTrip();
+    const { fetchMock } = renderTrip(trip, (url, init) => (init?.method === 'PUT' ? json({ trip }) : undefined));
+    const dialog = await openDialog(user);
+    // Suggested: the castle photo to the castle, the evening one to no place.
+    const rest = await within(dialog).findByRole('region', { name: 'Nicht zugeordnet' });
+    await user.click(within(rest).getByRole('button', { name: /abend\.jpg/ }));
+    expect(within(dialog).queryByRole('button', { name: 'Ausblenden' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Einblenden' })).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: /castelo\.jpg/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Ausblenden' }));
+    expect(within(dialog).getByRole('status')).toHaveTextContent(
+      '1 Foto ausgeblendet – nicht in der Präsentation und im geteilten Link. Nicht zugeordnete Fotos lassen sich nicht ausblenden.',
+    );
+    expect(within(rest).getByRole('button', { name: /abend\.jpg/ })).not.toHaveAccessibleName(/ausgeblendet/);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(requests(fetchMock, 'PUT')).toHaveLength(1));
+    expect(JSON.parse(String((requests(fetchMock, 'PUT')[0]![1] as RequestInit).body))).toEqual({
+      albumId: LISBON,
+      assignments: [{ assetId: 'p1', itemId: castelo.id, hidden: true }],
     });
   });
 });

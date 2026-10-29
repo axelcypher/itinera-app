@@ -21,10 +21,11 @@ const PUBLIC_RATE_LIMIT = { config: { rateLimit: { max: 120, timeWindow: '1 minu
 const PUBLIC_THUMBNAIL_LIMIT = { config: { rateLimit: { max: 1200, timeWindow: '1 minute' } } };
 
 const publicThumbnailSchema = z.object({ size: z.enum(['thumbnail', 'preview']).default('preview') });
-// Only the sizes the presentation asks for: every other width would be another billed Google photo.
+// Only the sizes the plan and the presentation ask for: every other width would be another billed
+// Google photo. 400 is the plan's thumbnails (the presentation shows a place's photo at 1600).
 const publicPlacePhotoSchema = z.object({
   name: photoNameSchema,
-  w: z.coerce.number().pipe(z.union([z.literal(800), z.literal(1200), z.literal(1600)])),
+  w: z.coerce.number().pipe(z.union([z.literal(400), z.literal(800), z.literal(1200), z.literal(1600)])),
 });
 
 /**
@@ -40,13 +41,15 @@ export function toPublicTrip(trip: TripDetail, { notes, photos }: { notes: boole
   const withPhotos = new Set(shown.map((p) => p.itemId));
   const sections = trip.sections
     .filter((section) => section.type !== 'checklist')
-    // List sections stay (empty if need be): their order decides the colours of the remaining lists.
-    .map((section) => ({
-      ...section,
-      items: section.items
+    .map((section) => {
+      const items = section.items
         .filter((item) => item.type === 'place' && item.place && (section.type === 'day' || withPhotos.has(item.id)))
-        .map((item) => ({ ...item, text: '', notes: notes ? item.notes : '' })),
-    }));
+        .map((item) => ({ ...item, text: '', notes: notes ? item.notes : '' }));
+      // An emptied list stays, as its order decides the colours of the remaining lists, but without
+      // its name: "Geschenkideen für Anna" is nothing the link shows.
+      const blank = section.type === 'list' && items.length === 0;
+      return { ...section, items, ...(blank && { title: '', subtitle: '' }) };
+    });
   const places = new Set(sections.flatMap((s) => s.items.map((i) => i.id)));
   return {
     title: trip.title,
@@ -55,7 +58,8 @@ export function toPublicTrip(trip: TripDetail, { notes, photos }: { notes: boole
     endDate: trip.endDate,
     coverPhotoName: trip.coverPhotoName,
     sections,
-    photos: shown.filter((p) => places.has(p.itemId)).map((p) => ({ ...p, assetId: '' })),
+    // Shown ones only, so their hidden flag says nothing.
+    photos: shown.filter((p) => places.has(p.itemId)).map(({ hidden: _hidden, ...p }) => ({ ...p, assetId: '' })),
   };
 }
 

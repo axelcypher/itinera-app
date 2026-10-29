@@ -295,18 +295,26 @@ export interface TripMutationResult {
   id?: string;
 }
 
-/** What the presentation (and the public plan) shows of a trip; the public link gets exactly this, nothing more. */
+/** A photo of the public link: without its Immich id (blank) and without the flag, as hidden ones are left out. */
+export type PublicPhoto = Omit<ItemPhoto, 'hidden'>;
+
+/** A photo as the presentation (and the public plan) shows it: the owner's, or the public link's. */
+export type PresentedPhoto = PublicPhoto & Partial<Pick<ItemPhoto, 'hidden'>>;
+
+/** What the presentation (and the public plan) shows of a trip: the owner's, or the public link's (`PublicTrip`). */
 export type PresentedTrip = Pick<
   TripDetail,
-  'title' | 'destination' | 'startDate' | 'endDate' | 'coverPhotoName' | 'sections' | 'photos'
->;
+  'title' | 'destination' | 'startDate' | 'endDate' | 'coverPhotoName' | 'sections'
+> & {
+  photos: PresentedPhoto[];
+};
 
 /**
  * A trip behind a public link: days and lists with their places only (no notes or to-dos, no
  * bookings, costs, files or trip notes); the places' notes only when the link was made with them;
- * no hidden photos.
+ * no hidden photos; lists left empty without their title.
  */
-export type PublicTrip = PresentedTrip;
+export type PublicTrip = Omit<PresentedTrip, 'photos'> & { photos: PublicPhoto[] };
 
 /** A new public presentation link: the secret path is only ever returned here. */
 export interface ShareLinkResult {
