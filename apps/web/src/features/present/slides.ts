@@ -1,4 +1,11 @@
-import { photoTargets, shownPhotos, type ItemPhoto, type PhotoTarget, type PresentedTrip, type Section } from '@itinera/shared';
+import {
+  photoTargets,
+  shownPhotos,
+  type PhotoTarget,
+  type PresentedPhoto,
+  type PresentedTrip,
+  type Section,
+} from '@itinera/shared';
 import { dayIndex, sectionColor } from '../../lib/sections';
 
 /** A place of the trip as the presentation shows it: an overview page, then its own photos. */
@@ -8,7 +15,7 @@ export interface Station extends PhotoTarget {
   color: string;
   /** Its number on the day's map markers; null for list places. */
   number: number | null;
-  photos: ItemPhoto[];
+  photos: PresentedPhoto[];
 }
 
 export type Slide =
@@ -34,7 +41,7 @@ const timeOf = (station: Pick<Station, 'item' | 'photos'>) =>
  * out, as do day places without photos unless `withoutPhotos` is set. Hidden photos do not count.
  */
 export function buildPresentation(trip: PresentedTrip, { withoutPhotos }: { withoutPhotos: boolean }): Presentation {
-  const photosByItem = new Map<string, ItemPhoto[]>();
+  const photosByItem = new Map<string, PresentedPhoto[]>();
   for (const photo of shownPhotos(trip.photos))
     photosByItem.set(photo.itemId, [...(photosByItem.get(photo.itemId) ?? []), photo]);
 

@@ -181,8 +181,11 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
   const [draft, setDraft] = useState<{
     albumId: string;
     assignment: Assignment;
-    /** Photo ids left out of the presentation and the shared link. */
-    hidden: Set<string>;
+    /**
+     * Photos hidden (true) or shown again (false) in this dialog. The others keep the saved flag, which
+     * may change meanwhile (the viewer on another device), and the save leaves it alone.
+     */
+    hiding: Map<string, boolean>;
     changed: boolean;
   } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -195,18 +198,16 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
   useEffect(() => {
     if (!chosen || !photos.data || draft?.albumId === chosen) return;
     let assignment: Assignment;
-    let hidden = new Set<string>();
     if (chosen === trip.photoAlbumId) {
       const saved = new Map(trip.photos.map((p) => [p.assetId, p.itemId]));
       assignment = new Map(photos.data.map((p) => [p.id, saved.get(p.id) ?? null]));
-      hidden = new Set(trip.photos.filter((p) => p.hidden).map((p) => p.assetId));
       setStatus('');
     } else {
       assignment = suggestPhotoPlaces(trip.sections, photos.data);
       const count = [...assignment.values()].filter(Boolean).length;
       setStatus(`${count} von ${photos.data.length} Fotos nach Ort und Zeit vorgeschlagen – bitte prüfen.`);
     }
-    setDraft({ albumId: chosen, assignment, hidden, changed: false });
+    setDraft({ albumId: chosen, assignment, hiding: new Map(), changed: false });
     setSelected(new Set());
   }, [chosen, photos.data, draft?.albumId, trip]);
 
@@ -230,8 +231,13 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
   };
 
   const assignment = draft?.albumId === chosen ? draft.assignment : null;
-  const hidden = draft?.albumId === chosen ? draft.hidden : NONE;
   const list = photos.data ?? [];
+  // As saved, for the trip's album (another one starts over, all shown).
+  const savedHidden = useMemo(
+    () => (chosen === trip.photoAlbumId ? new Set(trip.photos.filter((p) => p.hidden).map((p) => p.assetId)) : NONE),
+    [chosen, trip.photoAlbumId, trip.photos],
+  );
+  const isHidden = (photoId: string) => draft?.hiding.get(photoId) ?? savedHidden.has(photoId);
   // A place removed meanwhile (or before) has no group: its photos count as not assigned.
   const placeOf = (photoId: string) => {
     const itemId = assignment?.get(photoId) ?? null;
@@ -247,8 +253,10 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
     }
   }
   const assignedCount = list.length - unassigned.length;
-  const hiddenCount = list.filter((p) => placeOf(p.id) && hidden.has(p.id)).length;
-  const selectedHidden = [...selected].filter((id) => hidden.has(id)).length;
+  // Only an assigned photo is saved, so only one can be hidden.
+  const hidden = new Set(list.filter((p) => placeOf(p.id) && isHidden(p.id)).map((p) => p.id));
+  const selectedAssigned = [...selected].filter((id) => placeOf(id));
+  const selectedHidden = selectedAssigned.filter((id) => hidden.has(id)).length;
 
   const update = (change: (next: Assignment) => void) => {
     if (!draft) return;
@@ -287,13 +295,15 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
   // Hidden photos stay assigned; only the presentation and the shared link leave them out.
   const hideSelected = (value: boolean) => {
     if (!draft) return;
-    const next = new Set(draft.hidden);
-    selected.forEach((id) => (value ? next.add(id) : next.delete(id)));
-    setDraft({ ...draft, hidden: next, changed: true });
+    const next = new Map(draft.hiding);
+    selectedAssigned.forEach((id) => next.set(id, value));
+    setDraft({ ...draft, hiding: next, changed: true });
+    // Not assigned, a photo is not saved: there is no flag to keep. (Shown again, it never was hidden.)
+    const skipped = value && selectedAssigned.length < selected.size;
     done(
       value
-        ? `${countPhotos(selected.size)} ausgeblendet – nicht in der Präsentation und im geteilten Link.`
-        : `${countPhotos(selected.size)} wieder eingeblendet.`,
+        ? `${countPhotos(selectedAssigned.length)} ausgeblendet – nicht in der Präsentation und im geteilten Link.${skipped ? ' Nicht zugeordnete Fotos lassen sich nicht ausblenden.' : ''}`
+        : `${countPhotos(selectedAssigned.length)} wieder eingeblendet.`,
     );
   };
 
@@ -310,9 +320,12 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
   const save = async () => {
     if (!chosen || !assignment) return;
     setBusy(true);
+    // The flag only where this dialog changed it: left out, the server keeps what is saved now.
     const assignments = list.flatMap((photo) => {
       const itemId = placeOf(photo.id);
-      return itemId ? [{ assetId: photo.id, itemId, hidden: hidden.has(photo.id) }] : [];
+      if (!itemId) return [];
+      const value = hidden.has(photo.id);
+      return [value === savedHidden.has(photo.id) ? { assetId: photo.id, itemId } : { assetId: photo.id, itemId, hidden: value }];
     });
     const result = await actions.mutate(() => api.savePhotos(trip.id, { albumId: chosen, assignments }));
     setBusy(false);
@@ -460,7 +473,7 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
         </div>
         {assignment && list.length > 0 && (
           <p className="text-sm text-ink-muted">
-            {assignedCount} von {list.length} Fotos zugeordnet{hiddenCount > 0 && `, davon ${hiddenCount} ausgeblendet`}. Fotos
+            {assignedCount} von {list.length} Fotos zugeordnet{hidden.size > 0 && `, davon ${hidden.size} ausgeblendet`}. Fotos
             antippen (Pfeiltasten wechseln innerhalb einer Gruppe), dann einem Ort zuordnen oder für Präsentation und geteilten
             Link ausblenden; Esc hebt die Auswahl auf.
           </p>
@@ -497,7 +510,7 @@ export function PhotosDialog({ trip, actions, onClose }: { trip: TripDetail; act
             <Button size="sm" variant="ghost" onClick={() => assignSelected(null)}>
               Zuordnung lösen
             </Button>
-            {selectedHidden < selected.size && (
+            {selectedHidden < selectedAssigned.length && (
               <Button size="sm" variant="ghost" onClick={() => hideSelected(true)}>
                 Ausblenden
               </Button>

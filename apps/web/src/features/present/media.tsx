@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import { useQuery, type QueryKey } from '@tanstack/react-query';
-import type { ItemPhoto, PlaceDetails } from '@itinera/shared';
+import type { PlaceDetails, PresentedPhoto } from '@itinera/shared';
 import { api, libraryPhotoUrl, photoUrl, publicUrls } from '../../lib/api';
 import { keys } from '../../lib/queries';
 
@@ -11,7 +11,7 @@ import { keys } from '../../lib/queries';
 export interface PresentationMedia {
   /** A public link: viewers cannot edit the trip and have no planner to go back to. */
   readOnly: boolean;
-  ownPhoto: (photo: ItemPhoto, size: 'thumbnail' | 'preview') => string;
+  ownPhoto: (photo: PresentedPhoto, size: 'thumbnail' | 'preview') => string;
   googlePhoto: (photoName: string, width: number) => string;
   detailsKey: (placeId: string) => QueryKey;
   details: (placeId: string) => Promise<PlaceDetails>;
