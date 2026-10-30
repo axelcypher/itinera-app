@@ -26,6 +26,7 @@ import type {
   TravelMode,
   TripDetail,
   TripMutationResult,
+  TripStats,
   TripSummary,
   UpdateExpenseInput,
   UpdateItemInput,
@@ -163,6 +164,7 @@ export const api = {
   deleteCalendarFeed: (id: string) => request<TripMutationResult>(`/trips/${id}/calendar-feed`, { method: 'DELETE' }),
   recommendations: (id: string, category: RecommendationCategory) =>
     request<PlaceSnapshot[]>(`/trips/${id}/recommendations?${query({ category })}`),
+  tripStats: (id: string) => request<TripStats>(`/trips/${id}/stats`),
 
   createSection: (tripId: string, input: CreateSectionInput) =>
     request<TripMutationResult>(`/trips/${tripId}/sections`, { method: 'POST', body: input }),

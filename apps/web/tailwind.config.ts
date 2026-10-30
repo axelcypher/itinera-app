@@ -1,4 +1,5 @@
 import type { Config } from 'tailwindcss';
+import plugin from 'tailwindcss/plugin';
 
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
@@ -38,5 +39,8 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // The map's statistics lay out by the map's own width (a container query), not the window's.
+    plugin(({ addVariant }) => addVariant('map-wide', '@container (min-width: 720px)')),
+  ],
 } satisfies Config;

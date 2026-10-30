@@ -1,0 +1,185 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TripDetail, TripStats } from '@itinera/shared';
+import { ToastProvider } from '../../../components/ui/Toast';
+import { keys } from '../../../lib/queries';
+import { item, place, section, trip as makeTrip } from '../../../test/fixtures';
+import { TripMap } from '../TripMap';
+import { TripUiProvider } from '../TripUi';
+import type { TripActions } from '../useTripActions';
+
+const fakeMap = {
+  fitBounds: vi.fn(),
+  setCenter: vi.fn(),
+  setZoom: vi.fn(),
+  panTo: vi.fn(),
+  getBounds: vi.fn(() => ({ contains: () => true })),
+  getDiv: vi.fn(() => ({ offsetWidth: 800, offsetHeight: 600 })),
+};
+vi.mock('@vis.gl/react-google-maps', () => ({
+  APIProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  Map: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  AdvancedMarker: ({ title }: { title: string }) => <span>{title}</span>,
+  useMap: () => fakeMap,
+}));
+
+// deck.gl needs WebGL, which jsdom does not have: the lazily loaded module is replaced.
+const { heatmap, createHeatmap } = vi.hoisted(() => {
+  const heatmap = { setPoints: vi.fn(), destroy: vi.fn() };
+  return { heatmap, createHeatmap: vi.fn((_map: unknown) => heatmap) };
+});
+vi.mock('./deckHeatmap', () => ({ createHeatmap }));
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const PHOTO_STATS: TripStats = {
+  heatSource: 'photos',
+  heat: [
+    { lat: 38.714, lng: -9.134, date: '2026-05-01', weight: 3 },
+    { lat: 38.712, lng: -9.13, date: '2026-05-02', weight: 1 },
+    { lat: 38.714, lng: -9.134, date: '2026-05-02', weight: 2 },
+  ],
+  photos: { total: 1234, located: 6, byDate: [{ date: '2026-05-01', count: 900 }] },
+  photosError: null,
+};
+
+function buildTrip(): TripDetail {
+  const day1 = section({ type: 'day', date: '2026-05-01', title: '' });
+  const day2 = section({ type: 'day', date: '2026-05-02', title: '' });
+  day1.items = [item(day1.id, { place: place('Castelo', 38.714, -9.134) })];
+  day2.items = [item(day2.id, { place: place('Alfama', 38.712, -9.13) })];
+  return makeTrip({ sections: [day1, day2] });
+}
+
+let stats: { body: unknown; status: number };
+const statsRequests = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes(`/stats`)).length;
+
+function renderMap(trip: TripDetail) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(keys.config, {
+    placesProvider: 'mock',
+    mapsApiKey: 'browser-key',
+    mapId: null,
+    registrationOpen: false,
+    setupTokenRequired: false,
+    photos: null,
+  });
+  const tree = (
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <TripUiProvider>
+          <TripMap trip={trip} actions={{} as TripActions} onOpenReservation={vi.fn()} />
+        </TripUiProvider>
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+  return render(tree);
+}
+
+describe('map statistics', () => {
+  beforeEach(() => {
+    stats = { body: PHOTO_STATS, status: 200 };
+    vi.stubGlobal('google', {
+      maps: {
+        LatLngBounds: class {
+          extend() {}
+        },
+        Polyline: class {},
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.includes('/stats')) return json(stats.body, stats.status);
+        if (url.includes('/saved-places')) return json([]);
+        return json({});
+      }),
+    );
+    createHeatmap.mockClear();
+    heatmap.setPoints.mockClear();
+    heatmap.destroy.mockClear();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+  });
+
+  it('is collapsed at first: the map as it was, nothing loaded', () => {
+    renderMap(buildTrip());
+    expect(screen.getByRole('button', { name: 'Statistiken' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('region', { name: 'Statistiken' })).not.toBeInTheDocument();
+    expect(statsRequests()).toBe(0);
+    expect(createHeatmap).not.toHaveBeenCalled();
+  });
+
+  it('expands into cards and a photo heatmap, and remembers that in this browser', async () => {
+    const user = userEvent.setup();
+    const view = renderMap(buildTrip());
+    await user.click(screen.getByRole('button', { name: 'Statistiken' }));
+
+    const panel = screen.getByRole('region', { name: 'Statistiken' });
+    expect(await within(panel).findByText('Heatmap aus 6 Fotos mit Standort')).toBeInTheDocument();
+    expect(within(panel).getByText('Fotos im Album').previousSibling).toHaveTextContent('1.234');
+    expect(within(panel).getByText('Reisetage').previousSibling).toHaveTextContent('2');
+    // All days: the same spot on two days is one point with both days' weight.
+    await waitFor(() =>
+      expect(heatmap.setPoints).toHaveBeenLastCalledWith([
+        { lat: 38.714, lng: -9.134, weight: 5 },
+        { lat: 38.712, lng: -9.13, weight: 1 },
+      ]),
+    );
+    expect(createHeatmap).toHaveBeenCalledWith(fakeMap);
+    // The heat never moves the map.
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+
+    view.unmount();
+    expect(heatmap.destroy).toHaveBeenCalled();
+    renderMap(buildTrip());
+    expect(screen.getByRole('button', { name: 'Statistiken' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: 'Statistiken' }));
+    expect(screen.queryByRole('region', { name: 'Statistiken' })).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('itinera.map.stats')).toBe('0');
+  });
+
+  it('filters the heat to the day the map shows', async () => {
+    const user = userEvent.setup();
+    renderMap(buildTrip());
+    await user.click(screen.getByRole('button', { name: 'Statistiken' }));
+    await waitFor(() => expect(heatmap.setPoints).toHaveBeenCalled());
+    await user.click(screen.getByRole('button', { name: 'Tag 2' }));
+    expect(heatmap.setPoints).toHaveBeenLastCalledWith([
+      { lat: 38.712, lng: -9.13, weight: 1 },
+      { lat: 38.714, lng: -9.134, weight: 2 },
+    ]);
+  });
+
+  it('without photos: heat from the plan, said so, and no photo cards', async () => {
+    stats.body = {
+      heatSource: 'places',
+      heat: [{ lat: 38.714, lng: -9.134, date: '2026-05-01', weight: 1 }],
+      photos: null,
+      photosError: null,
+    } satisfies TripStats;
+    const user = userEvent.setup();
+    renderMap(buildTrip());
+    await user.click(screen.getByRole('button', { name: 'Statistiken' }));
+    const panel = screen.getByRole('region', { name: 'Statistiken' });
+    expect(await within(panel).findByText('Heatmap aus geplanten Orten')).toBeInTheDocument();
+    expect(within(panel).getByText('geplante Orte')).toBeInTheDocument();
+    expect(within(panel).queryByText('Fotos im Album')).not.toBeInTheDocument();
+  });
+
+  it('keeps the plan’s cards when the statistics cannot be loaded', async () => {
+    stats = { body: { error: 'photos_unavailable', message: 'Zu viele Anfragen' }, status: 429 };
+    const user = userEvent.setup();
+    renderMap(buildTrip());
+    await user.click(screen.getByRole('button', { name: 'Statistiken' }));
+    const panel = screen.getByRole('region', { name: 'Statistiken' });
+    expect(await within(panel).findByText('Heatmap nicht verfügbar: Zu viele Anfragen')).toBeInTheDocument();
+    expect(within(panel).getByText('Reisetage')).toBeInTheDocument();
+  });
+});
