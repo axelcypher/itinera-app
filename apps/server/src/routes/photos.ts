@@ -7,7 +7,7 @@ import { PhotoLibraryError, type PhotoLibrary } from '../photos/immich';
 
 /** Browsing an album loads one thumbnail per photo; scrolling through a big one quickly needs a few hundred. */
 const THUMBNAIL_RATE_LIMIT = { config: { rateLimit: { max: 3000, timeWindow: '1 minute' } } };
-const LIBRARY_RATE_LIMIT = { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
+export const LIBRARY_RATE_LIMIT = { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } };
 
 const thumbnailQuerySchema = z.object({ size: z.enum(['thumbnail', 'preview']).default('thumbnail') });
 
