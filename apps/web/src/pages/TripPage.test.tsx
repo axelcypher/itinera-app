@@ -45,7 +45,7 @@ function buildTrip(): TripDetail {
 function renderTrip(
   trip: TripDetail,
   handler: (url: string, init?: RequestInit) => Response | Promise<Response>,
-  route?: () => Response,
+  route?: (url: string) => Response,
 ) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/config')
@@ -58,7 +58,7 @@ function renderTrip(
         photos: null,
       });
     if (url.includes('/recommendations') || url === '/api/saved-places') return json([]);
-    if (url.includes('/route')) return route ? route() : json({ sectionId: '', mode: 'DRIVE', segments: [] });
+    if (url.includes('/route')) return route ? route(url) : json({ sectionId: '', mode: 'DRIVE', segments: [] });
     return handler(url, init);
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -120,6 +120,7 @@ describe('TripPage', () => {
               polyline: null,
               estimated: false,
               fallbackMode: null,
+              manual: false,
             },
           ],
         }),
@@ -131,6 +132,50 @@ describe('TripPage', () => {
     act(() => client.setQueryData(keys.trip(trip.id), { ...trip, sections: [trip.sections[0]!, { ...day, items: [a!] }] }));
     expect(await within(region).findByText('1 Ort')).toBeInTheDocument();
     expect(within(region).queryByText(/18 Min/)).not.toBeInTheDocument();
+  });
+
+  it('saves a travel time entered for a leg and counts it in the day total', async () => {
+    const trip = buildTrip();
+    const day = trip.sections[1]!;
+    const [a, b] = day.items;
+    const routeUrls: string[] = [];
+    const segment = (url: string) => {
+      const minutes = /[?&]minutes=(\d+)/.exec(decodeURIComponent(url))?.[1];
+      return {
+        fromItemId: a!.id,
+        toItemId: b!.id,
+        mode: 'DRIVE',
+        durationSeconds: minutes ? Number(minutes) * 60 : 1080,
+        distanceMeters: 2300,
+        polyline: null,
+        estimated: false,
+        fallbackMode: null,
+        manual: !!minutes,
+      };
+    };
+    const timed = { ...a!, legMinutes: 135, legMinutesTo: b!.id, legMinutesMode: 'DRIVE' as const };
+    const saved = { ...trip, sections: [trip.sections[0]!, { ...day, items: [timed, b!] }] };
+    const { fetchMock } = renderTrip(
+      trip,
+      (_url, init) => (init?.method === 'PATCH' ? json({ trip: saved }) : json(trip)),
+      (url) => {
+        routeUrls.push(url);
+        return json({ sectionId: day.id, mode: 'DRIVE', segments: [segment(url)] });
+      },
+    );
+    const region = screen.getByRole('region', { name: /Tag 1/ });
+    const user = userEvent.setup();
+    await user.click(await within(region).findByRole('button', { name: 'Fahrzeit 18 Min. ändern' }));
+    await user.type(within(region).getByRole('textbox', { name: 'Fahrzeit Castelo de São Jorge → Alfama' }), '2:15{Enter}');
+
+    const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')!;
+    expect(patch[0]).toBe(`/api/trips/${trip.id}/items/${a!.id}`);
+    // The leg as this tab shows it, which the time stays bound to.
+    expect(JSON.parse(String(patch[1]!.body))).toEqual({ legMinutes: 135, legMinutesTo: b!.id, legMinutesMode: 'DRIVE' });
+    // Shown at once, then counted once the day's legs come back with it.
+    expect(within(region).getByText('manuell')).toBeInTheDocument();
+    expect(await within(region).findByText(/2 Orte · 2 Std\. 15 Min\. auto · 2,3 km/)).toBeInTheDocument();
+    expect(decodeURIComponent(routeUrls.at(-1)!)).toContain('minutes=135,');
   });
 
   it('keeps the planner when a background refetch fails', async () => {

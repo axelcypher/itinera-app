@@ -31,6 +31,22 @@ export function effectiveLegMode(
   return item.legMode && item.legTo && item.legTo === nextPlaceId ? item.legMode : null;
 }
 
+/**
+ * The travel time entered by hand for the leg to `nextPlaceId` when that leg has `mode` (its
+ * effective mode: the place's own or the section's), else null. A time read for the train says
+ * nothing about the walk, and one read for another pair of places nothing about this one; the stored
+ * value stays, so an undo or switching back brings it back.
+ */
+export function effectiveLegMinutes(
+  item: Pick<Item, 'legMinutes' | 'legMinutesTo' | 'legMinutesMode'>,
+  nextPlaceId: string | null | undefined,
+  mode: TravelMode,
+): number | null {
+  return item.legMinutes && item.legMinutesTo && item.legMinutesTo === nextPlaceId && item.legMinutesMode === mode
+    ? item.legMinutes
+    : null;
+}
+
 /** Details that usually go into a reservation's title line instead of its detail list. */
 export const RESERVATION_TITLE_DETAILS = ['flightNumber', 'from', 'to'] as const;
 

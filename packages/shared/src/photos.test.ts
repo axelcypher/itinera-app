@@ -26,6 +26,9 @@ const place = (id: string, lat: number, lng: number, times: Partial<Pick<Item, '
   },
   legMode: null,
   legTo: null,
+  legMinutes: null,
+  legMinutesTo: null,
+  legMinutesMode: null,
   hiddenOnMap: false,
   createdAt: '',
 });

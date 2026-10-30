@@ -1,7 +1,15 @@
 import { useEffect } from 'react';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
-import { reservationDetailLines, type Item, type Section, type TripDetail } from '@itinera/shared';
+import {
+  isFlightEstimate,
+  reservationDetailLines,
+  type Item,
+  type PlaceSnapshot,
+  type RouteSegment,
+  type Section,
+  type TripDetail,
+} from '@itinera/shared';
 import { FullPageSpinner } from '../components/FullPageSpinner';
 import { Button } from '../components/ui/Button';
 import { ApiError } from '../lib/api';
@@ -10,7 +18,7 @@ import { useSectionRoute, useTrip } from '../lib/queries';
 import { budgetLines, CATEGORY_INFO, sum, totalsByCategory } from '../features/trip/budget';
 import { dayReservations, dayTimeline, type DayReservation } from '../features/trip/dayReservations';
 import { RESERVATION_INFO } from '../features/trip/reservationTypes';
-import { fallbackReason, legsByItem, routeTotals, TRAVEL_MODE_INFO } from '../features/trip/travel';
+import { fallbackReason, FLIGHT_ESTIMATE_LABEL, legsByItem, routeTotals, TRAVEL_MODE_INFO } from '../features/trip/travel';
 import { NotFoundPage } from './NotFoundPage';
 
 /**
@@ -44,6 +52,33 @@ function ReservationLine({ entry }: { entry: DayReservation }) {
       <span>{entry.detail}</span>
     </li>
   );
+}
+
+/**
+ * A leg in one line: "Zu Fuß, 10 Min. · 800 m". A time entered by hand is the leg's own mode's and
+ * says so; its distance still comes from the stand-in route or the estimate, which it names.
+ */
+function legLine(leg: RouteSegment, from: PlaceSnapshot, to: PlaceSnapshot): string {
+  const mode = TRAVEL_MODE_INFO[leg.mode].label;
+  const distance = formatDistance(leg.distanceMeters);
+  const flight = isFlightEstimate(leg.estimated, from, to);
+  if (leg.manual) {
+    // As in the planner: no flight label; a flight estimate's distance is just the great circle.
+    const source = leg.fallbackMode
+      ? `${TRAVEL_MODE_INFO[leg.fallbackMode].label}-Route: ${distance}`
+      : leg.estimated
+        ? flight
+          ? `Luftlinie: ${distance}`
+          : `Luftlinie geschätzt: ca. ${distance}`
+        : distance;
+    return `${mode}, ${formatDuration(leg.durationSeconds)} (manuell) · ${source}`;
+  }
+  const label = leg.fallbackMode
+    ? `${TRAVEL_MODE_INFO[leg.fallbackMode].label}-Route (${fallbackReason(leg.mode)})`
+    : flight
+      ? FLIGHT_ESTIMATE_LABEL
+      : mode;
+  return `${label}, ${leg.estimated ? 'ca. ' : ''}${formatDuration(leg.durationSeconds)} · ${distance}`;
 }
 
 function DayBlock({ trip, section, number }: { trip: TripDetail; section: Section; number: number }) {
@@ -95,12 +130,7 @@ function DayBlock({ trip, section, number }: { trip: TripDetail; section: Sectio
                 </div>
                 {leg && (
                   <p className="mt-1 pl-[6.75rem] text-xs text-ink-muted">
-                    ↓{' '}
-                    {leg.fallbackMode
-                      ? `${TRAVEL_MODE_INFO[leg.fallbackMode].label}-Route (${fallbackReason(leg.mode)})`
-                      : TRAVEL_MODE_INFO[leg.mode].label}
-                    , {leg.estimated && 'ca. '}
-                    {formatDuration(leg.durationSeconds)} · {formatDistance(leg.distanceMeters)}
+                    ↓ {legLine(leg, item.place, section.items.find((i) => i.id === leg.toItemId)?.place ?? item.place)}
                   </p>
                 )}
               </li>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PlaceDetails } from '@itinera/shared';
+import { haversineMeters, type PlaceDetails } from '@itinera/shared';
 import { AuthStore } from '../src/auth/store';
 import { loadConfig } from '../src/config';
 import { migrate, openDatabase } from '../src/db/database';
@@ -184,6 +184,25 @@ describe('PlacesService', () => {
     expect(await places.route({ lat: 35.68, lng: 139.77 }, { lat: 34.99, lng: 135.76 }, 'TRANSIT')).toMatchObject({
       fallbackMode: 'DRIVE',
     });
+  });
+
+  it('estimates an unroutable leg over 1000 km as a flight, in any mode', async () => {
+    const { places } = service(fakeProvider({ route: vi.fn(async () => null) }));
+    const doha = { lat: 25.27, lng: 51.61 };
+    const narita = { lat: 35.77, lng: 140.39 };
+    // About 8,300 km: 10 h 20 min in the air at 800 km/h plus 2 h at the airports, not 22 days by bus.
+    const flight = await places.route(doha, narita, 'TRANSIT');
+    expect(flight).toMatchObject({ estimated: true, fallbackMode: null, polyline: null });
+    expect(flight.distanceMeters).toBe(Math.round(haversineMeters(doha, narita)));
+    expect(flight.durationSeconds).toBe(Math.round((flight.distanceMeters / 800_000) * 3600) + 7200);
+    expect((await places.route(doha, narita, 'WALK')).durationSeconds).toBe(flight.durationSeconds);
+
+    // Below it, the mode's own speed on the detoured distance: Tokyo → Kyoto (about 370 km) on foot.
+    const tokyo = { lat: 35.68, lng: 139.77 };
+    const kyoto = { lat: 34.99, lng: 135.76 };
+    const train = await places.route(tokyo, kyoto, 'WALK');
+    expect(train.distanceMeters).toBe(Math.round(haversineMeters(tokyo, kyoto) * 1.3));
+    expect(train.durationSeconds).toBe(Math.round((train.distanceMeters / 4800) * 3600));
   });
 
   it('only falls back to the car for transit', async () => {

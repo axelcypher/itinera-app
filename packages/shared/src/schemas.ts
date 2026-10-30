@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MAX_TRIP_DAYS, isIsoDate, tripLength } from './dates';
 import { EXPENSE_CATEGORIES, RECOMMENDATION_CATEGORIES, RESERVATION_TYPES, RESERVATION_ZONE_KEYS, TRAVEL_MODES } from './types';
+import { MAX_LEG_MINUTES } from './legs';
 import { canonicalTimeZone } from './zones';
 
 // Request bodies. The server validates with these; the client uses them for forms.
@@ -26,6 +27,12 @@ export const idSchema = z
   .uuid()
   .transform((id) => id.toLowerCase());
 export const travelModeSchema = z.enum(TRAVEL_MODES);
+/** A leg's travel time entered by hand, in whole minutes. */
+export const legMinutesSchema = z
+  .number()
+  .int('Fahrzeit in ganzen Minuten angeben')
+  .min(1, 'Fahrzeit mindestens 1 Minute')
+  .max(MAX_LEG_MINUTES, 'Fahrzeit höchstens 99 Std. 59 Min.');
 /** An IANA time zone the runtime knows (e.g. "Europe/Lisbon"), stored under its canonical name. */
 export const timeZoneSchema = z
   .string()
@@ -137,6 +144,14 @@ export const updateItemSchema = z
     legMode: travelModeSchema.nullable(),
     /** The place the chosen leg mode is for (the next place as the client shows it). */
     legTo: idSchema.nullable(),
+    /** Travel time of the leg from this place, entered by hand; null goes back to the route's. */
+    legMinutes: legMinutesSchema.nullable(),
+    /**
+     * The leg the time is for, as the client shows it: the next place and the leg's mode. Like legTo,
+     * the time then applies only while that place follows and the leg still has that mode.
+     */
+    legMinutesTo: idSchema,
+    legMinutesMode: travelModeSchema,
     hiddenOnMap: z.boolean(),
   })
   .partial()
@@ -144,6 +159,14 @@ export const updateItemSchema = z
   .refine((v) => v.legTo === undefined || v.legMode !== undefined, {
     message: 'Zielort nur zusammen mit dem Verkehrsmittel ändern',
     path: ['legTo'],
+  })
+  .refine((v) => !v.legMinutes || (!!v.legMinutesTo && !!v.legMinutesMode), {
+    message: 'Etappe der Fahrzeit fehlt (Zielort und Verkehrsmittel)',
+    path: ['legMinutesTo'],
+  })
+  .refine((v) => !!v.legMinutes || (v.legMinutesTo === undefined && v.legMinutesMode === undefined), {
+    message: 'Zielort und Verkehrsmittel nur zusammen mit einer Fahrzeit angeben',
+    path: ['legMinutesTo'],
   });
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;
 
@@ -173,10 +196,27 @@ const legModesSchema = z
       .optional(),
   );
 
+/** Like the modes: per place the travel time entered by hand for its leg, '' for none. */
+const legMinutesListSchema = z
+  .string()
+  .max(100 * 5)
+  .optional()
+  .transform((value) => (value === undefined ? undefined : value.split(',')))
+  .pipe(
+    z
+      .array(z.union([z.literal(''), z.string().regex(/^\d{1,4}$/)]))
+      .max(100)
+      .optional(),
+  )
+  .transform((list) => list?.map((m) => (m === '' ? null : Number(m))))
+  .pipe(z.array(legMinutesSchema.nullable()).optional());
+
 export const routeQuerySchema = z
   .object({
     /** Per place in `items`: the mode of the leg starting there as the client shows it ('' = day's mode). */
     modes: legModesSchema,
+    /** Per place in `items`: the leg's travel time entered by hand as the client shows it ('' = the route's). */
+    minutes: legMinutesListSchema,
     items: z
       .string()
       .max(100 * 37)
@@ -193,6 +233,10 @@ export const routeQuerySchema = z
   .refine((q) => !q.modes || (q.items !== undefined && q.modes.length === q.items.length), {
     message: 'Für jeden Ort ein Verkehrsmittel (oder leer) angeben',
     path: ['modes'],
+  })
+  .refine((q) => !q.minutes || (q.items !== undefined && q.minutes.length === q.items.length), {
+    message: 'Für jeden Ort eine Fahrzeit (oder leer) angeben',
+    path: ['minutes'],
   });
 
 export const optimizeSectionSchema = z.object({

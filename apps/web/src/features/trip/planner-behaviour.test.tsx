@@ -46,6 +46,29 @@ describe('route requests', () => {
     expect(url).toContain(`items=${encodeURIComponent(`${a.id},${b.id}`)}`);
     expect(url).toContain(`modes=${encodeURIComponent('WALK,')}`);
   });
+
+  it('carry the travel times entered by hand that still fit their leg', async () => {
+    const day = section({ type: 'day', date: '2026-05-01', title: '', travelMode: 'TRANSIT' });
+    const a = item(day.id, { place: place('A') });
+    const b = item(day.id, { place: place('B') });
+    const c = item(day.id, { place: place('C') });
+    const timed = { ...a, legMinutes: 135, legMinutesTo: b.id, legMinutesMode: 'TRANSIT' as const };
+    const trip = makeTrip({ sections: [day] });
+    const fetchMock = vi.fn(async () => json({ sectionId: day.id, mode: 'TRANSIT', segments: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const urlFor = async (items: typeof day.items) => {
+      fetchMock.mockClear();
+      await new QueryClient().fetchQuery(routeQueryOptions(trip.id, { ...day, items }));
+      return decodeURIComponent(String((fetchMock.mock.calls[0] as unknown as [string])[0]));
+    };
+
+    const plain = routeQueryOptions(trip.id, { ...day, items: [a, b, c] }).queryKey;
+    expect(routeQueryOptions(trip.id, { ...day, items: [timed, b, c] }).queryKey).not.toEqual(plain);
+    expect(await urlFor([timed, b, c])).toContain('minutes=135,,');
+    // Another next place, or another mode: the time was entered for a different leg.
+    expect(await urlFor([timed, c, b])).toContain('minutes=,,');
+    expect(await urlFor([{ ...timed, legMode: 'WALK', legTo: b.id }, b, c])).toContain('minutes=,,');
+  });
 });
 
 describe('Explore', () => {

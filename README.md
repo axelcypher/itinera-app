@@ -12,7 +12,7 @@ Tage per Drag & Drop planen, Fahrzeiten und Routen auf der Karte sehen, Reservie
 | **Orte** | Google-Autovervollständigung (am Ziel gewichtet), Details (Fotos, Öffnungszeiten, Website, Telefon, Bewertung), Notizen, Uhrzeiten |
 | **Drag & Drop** | Orte und Notizen innerhalb und zwischen Listen/Tagen verschieben (Maus und Tastatur, deutsche Screenreader-Ansagen), „Verschieben nach …"-Menü, „Nach Uhrzeit sortieren" |
 | **Rückgängig** | Gelöschte Einträge verschwinden sofort und lassen sich per Toast wiederherstellen (serverseitig 24 h aufbewahrt) |
-| **Routen** | Fahrzeit/Distanz zwischen aufeinanderfolgenden Orten (Google Routes API; Auto, zu Fuß, Rad, ÖPNV – pro Tag und pro Etappe wählbar), Link zur Google-Navigation, Tagessumme |
+| **Routen** | Fahrzeit/Distanz zwischen aufeinanderfolgenden Orten (Google Routes API; Auto, zu Fuß, Rad, ÖPNV – pro Tag und pro Etappe wählbar), jede Etappe „In Google Maps öffnen“, Tagessumme. Wo die API keine Zeit kennt (z. B. ÖPNV in Japan: dann Auto-Route als Ersatz), lässt sich die Fahrzeit pro Etappe von Hand eintragen („manuell“, gilt, solange Folgeort und Verkehrsmittel gleich bleiben); Etappen ohne Route über 1000 km werden als Flug geschätzt |
 | **Route optimieren** | Reihenfolge eines Tages verkürzen (Nearest Neighbour + 2-opt), Start bzw. Start und Ende bleiben fix, Notizen behalten ihren Platz |
 | **Karte** | Google Maps, nummerierte Marker in Tagesfarben, Routenlinien, Tagesfilter, Hover/Klick-Kopplung in beide Richtungen, Unterkünfte als eigene Marker, Google-POIs anklicken und direkt hinzufügen |
 | **Entdecken** | Google-Empfehlungen am Ziel (Sehenswürdigkeiten, Restaurants, Cafés, Bars, Museen, Natur), mit einem Klick in Liste oder Tag |

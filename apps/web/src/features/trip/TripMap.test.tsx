@@ -267,6 +267,7 @@ describe('TripMap', () => {
       polyline: null,
       estimated: true,
       fallbackMode: null,
+      manual: false,
     });
     const segments = [leg(doha, castelo!), leg(castelo!, alfama!)];
     vi.stubGlobal(

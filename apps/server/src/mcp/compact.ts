@@ -2,6 +2,7 @@
 // left out, and counts instead of bulk data (a trip easily has thousands of assigned photos).
 
 import {
+  effectiveLegMinutes,
   effectiveLegMode,
   haversineMeters,
   RESERVATION_EXPENSE_CATEGORIES,
@@ -13,6 +14,7 @@ import {
   type Reservation,
   type SavedPlace,
   type Section,
+  type TravelMode,
   type Trip,
   type TripDetail,
   type TripSummary,
@@ -89,7 +91,9 @@ function nextPlaceIds(section: Section): Map<string, string | null> {
   return new Map(places.map((item, index) => [item.id, places[index + 1]?.id ?? null]));
 }
 
-export function compactItem(item: Item, nextPlaceId: string | null | undefined, photoCount = 0) {
+/** `sectionMode`: the travel mode of the item's section, which a leg without its own mode has. */
+export function compactItem(item: Item, nextPlaceId: string | null | undefined, sectionMode: TravelMode, photoCount = 0) {
+  const legMode = item.place && nextPlaceId ? effectiveLegMode(item, nextPlaceId) : null;
   return prune({
     id: item.id,
     kind: item.type,
@@ -99,7 +103,9 @@ export function compactItem(item: Item, nextPlaceId: string | null | undefined, 
     notes: item.notes,
     checked: item.type === 'todo' ? item.checked : null,
     // Only a choice that applies to the leg as it is now; otherwise the section's travelMode is used.
-    legModeToNext: item.place && nextPlaceId ? effectiveLegMode(item, nextPlaceId) : null,
+    legModeToNext: legMode,
+    // The same for a travel time entered by hand: only while it fits the leg's next place and mode.
+    legMinutes: item.place && nextPlaceId ? effectiveLegMinutes(item, nextPlaceId, legMode ?? sectionMode) : null,
     hiddenOnMap: item.hiddenOnMap,
     photoCount: photoCount || null,
   });
@@ -119,7 +125,7 @@ export function compactSection(section: Section, photos: Map<string, number> = n
     // Days are untitled by default: their date names them.
     ...prune({ title: section.title, subtitle: section.subtitle, date: section.date }),
     ...(section.type === 'checklist' ? {} : { travelMode: section.travelMode }),
-    items: section.items.map((item) => compactItem(item, next.get(item.id), photos.get(item.id))),
+    items: section.items.map((item) => compactItem(item, next.get(item.id), section.travelMode, photos.get(item.id))),
   };
 }
 

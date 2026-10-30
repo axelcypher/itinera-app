@@ -65,6 +65,7 @@ describe('MCP endpoint', () => {
     expect(result.serverInfo.name).toBe('itinera');
     expect(result.capabilities.tools).toBeDefined();
     expect(result.instructions).toMatch(/one 'day' section per date/);
+    expect(result.instructions).toMatch(/no public transit for some regions \(Japan, for one\).*legMinutes/);
 
     const tools = (await post('tools/list')).json().result.tools as { name: string; annotations: Record<string, boolean> }[];
     const names = tools.map((tool) => tool.name);
@@ -170,6 +171,58 @@ describe('MCP endpoint', () => {
     const optimized = await call('optimize_day', { tripId: trip.id, sectionId: day.id });
     expect(optimized.data.previousOrder).toHaveLength(3);
     expect(optimized.data.section.items).toHaveLength(3);
+  });
+
+  it('records a real travel time per leg, bound to the leg as it is after the call', async () => {
+    const { trip, day, tower } = await plannedTrip();
+    const set = await call('update_item', { tripId: trip.id, itemId: tower.id, legModeToNext: 'TRANSIT', legMinutes: 135 });
+    expect(set.data.item).toMatchObject({ legModeToNext: 'TRANSIT', legMinutes: 135 });
+
+    const route = await call('get_day_route', { tripId: trip.id, sectionId: day.id });
+    expect(route.data.legs[0]).toMatchObject({ mode: 'TRANSIT', durationMinutes: 135, manual: true, estimated: true });
+    expect(route.data.total.durationMinutes).toBe(135);
+    const listed = (await call('get_trip', { tripId: trip.id })).data.sections.find((s: { id: string }) => s.id === day.id);
+    expect(listed.items[0]).toMatchObject({ legMinutes: 135 });
+
+    // Another mode: the time no longer applies (nor shows), and comes back with the mode.
+    await call('update_item', { tripId: trip.id, itemId: tower.id, legModeToNext: 'WALK' });
+    const walking = await call('get_day_route', { tripId: trip.id, sectionId: day.id });
+    expect(walking.data.legs[0]).not.toHaveProperty('manual');
+    expect(
+      (await call('get_trip', { tripId: trip.id })).data.sections.find((s: { id: string }) => s.id === day.id).items[0],
+    ).not.toHaveProperty('legMinutes');
+    await call('update_item', { tripId: trip.id, itemId: tower.id, legModeToNext: 'TRANSIT' });
+    expect((await call('get_day_route', { tripId: trip.id, sectionId: day.id })).data.legs[0]).toMatchObject({
+      durationMinutes: 135,
+      manual: true,
+    });
+
+    // The last place has no leg; moving it first in the same call gives it one, in one write.
+    const alfama = (await fetchTrip(trip.id)).sections.find((s) => s.id === day.id)!.items[1]!;
+    const noLeg = await call('update_item', { tripId: trip.id, itemId: alfama.id, legMinutes: 30 });
+    expect(noLeg.content[0]!.text).toBe('Nach diesem Ort folgt in seinem Abschnitt kein weiterer Ort');
+    const inject = vi.spyOn(t.app, 'inject');
+    const moved = await call('update_item', { tripId: trip.id, itemId: alfama.id, position: 0, legMinutes: 30 });
+    expect(moved.data.item).toMatchObject({ legMinutes: 30 });
+    // Besides the MCP request itself: the time (bound to the place after the move), then the move.
+    const writes = (inject.mock.calls as unknown as [{ method: string }][])
+      .map(([options]) => options.method)
+      .filter((m) => m !== 'GET');
+    expect(writes).toEqual(['POST', 'PATCH', 'PUT']);
+    inject.mockRestore();
+    expect((await call('get_day_route', { tripId: trip.id, sectionId: day.id })).data.legs[0]).toMatchObject({
+      from: { id: alfama.id },
+      durationMinutes: 30,
+      manual: true,
+    });
+
+    const cleared = await call('update_item', { tripId: trip.id, itemId: alfama.id, legMinutes: null });
+    expect(cleared.data.item).not.toHaveProperty('legMinutes');
+    expect((await call('update_item', { tripId: trip.id, itemId: alfama.id, legMinutes: 0 })).isError).toBe(true);
+    const note = (await call('add_note', { tripId: trip.id, sectionId: day.id, text: 'Pause' })).data.item.id as string;
+    expect((await call('update_item', { tripId: trip.id, itemId: note, legMinutes: 10 })).content[0]!.text).toBe(
+      'Fahrzeiten gibt es nur für Etappen zwischen zwei Orten dieser Reise',
+    );
   });
 
   it('turns API errors into tool errors with the app message, and keeps users apart', async () => {

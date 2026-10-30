@@ -5,9 +5,11 @@ import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/
 import { z } from 'zod';
 import {
   currencySchema,
+  effectiveLegMode,
   EXPENSE_CATEGORIES,
   haversineMeters,
   isoDateSchema,
+  legMinutesSchema,
   localDateTimeSchema,
   placeIdSchema,
   RECOMMENDATION_CATEGORIES,
@@ -60,6 +62,7 @@ Model:
 - Sections hold items in order: 'place' (a Google place with name, address, coordinates and placeId), 'note' (free text) and 'todo' (checklist entries only). Places and notes go into lists and days; todos only into checklists.
 - Times (startTime/endTime HH:MM) are local times in the trip's time zone. Reservation times (YYYY-MM-DDTHH:MM) are local at the reservation's place.
 - Between consecutive places of a section (notes in between are skipped) there is a travel leg. Its mode is the section's travelMode unless the place has its own legModeToNext.
+- Google's Routes API has no public transit for some regions (Japan, for one): such legs show the car route instead (fallbackMode) or a straight-line estimate. A real travel time (e.g. what the user reads in Google Maps) can be set per leg with update_item's legMinutes; it replaces the leg's duration while the same next place follows and the leg keeps its mode.
 - Deleting an item hides it; restore_item brings it back within 24 hours.
 - Place ids are Google place ids: get them from search_places, get_recommendations or list_saved_places, never guess them.
 - The saved places list ("Merkliste") holds places to visit one day, independent of any trip.
@@ -148,7 +151,7 @@ function itemView(trip: TripDetail, itemId: string) {
   const places = section.items.filter((i) => i.place);
   const next = item.place ? (places[places.indexOf(item) + 1]?.id ?? null) : null;
   const photos = trip.photos.filter((p) => p.itemId === item.id).length;
-  return { item: compactItem(item, next, photos), section: sectionOutline(section) };
+  return { item: compactItem(item, next, section.travelMode, photos), section: sectionOutline(section) };
 }
 
 const json = (value: unknown): CallToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
@@ -251,7 +254,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'get_trip',
-    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating, startTime/endTime, notes, checked, legModeToNext, hiddenOnMap, photoCount), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
+    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating, startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, photoCount), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
     READ,
     { tripId },
     async (args) => compactTrip(await getTrip(args.tripId)),
@@ -420,7 +423,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'update_item',
-    "Changes an item: its text (notes and todos), notes (places), times, checked (todos), legModeToNext (the travel mode from this place to the next place of its section; null: the section's mode), hiddenOnMap (keeps a far-away place off the map), or moves it to another section and/or position. Only the given fields change.",
+    "Changes an item: its text (notes and todos), notes (places), times, checked (todos), legModeToNext (the travel mode from this place to the next place of its section; null: the section's mode), legMinutes (the real travel time of that leg), hiddenOnMap (keeps a far-away place off the map), or moves it to another section and/or position. Only the given fields change.",
     EDIT,
     {
       tripId,
@@ -431,11 +434,17 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       endTime: time.nullable().optional().describe('Local time HH:MM, not before startTime; null clears it'),
       checked: z.boolean().optional(),
       legModeToNext: travelMode.nullable().optional(),
+      legMinutes: legMinutesSchema
+        .nullable()
+        .optional()
+        .describe(
+          'Travel time in minutes (1–5999) from this place to the next place of its section, replacing the route duration: use it to record real times, e.g. a train ride the user looked up in Google Maps, where Google’s API has no transit (Japan) or only estimates. It belongs to the leg as it is after this call (the next place and the leg’s mode) and stops applying when either changes. null: the route’s duration again.',
+        ),
       hiddenOnMap: z.boolean().optional(),
       sectionId: sectionId.optional().describe('Moves the item to this section (at the end unless position is given)'),
       position,
     },
-    async ({ tripId: id, itemId: iid, legModeToNext, sectionId: target, position: index, ...fields }) => {
+    async ({ tripId: id, itemId: iid, legModeToNext, legMinutes, sectionId: target, position: index, ...fields }) => {
       const trip = await getTrip(id);
       const { item, section: from } = findItem(trip, iid);
       const to = target === undefined ? from : findSection(trip, target);
@@ -459,6 +468,18 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         const next = places[places.indexOf(item) + 1];
         if (legModeToNext && !next) throw new ToolError('Nach diesem Ort folgt in seinem Abschnitt kein weiterer Ort');
         Object.assign(patch, legModeToNext ? { legMode: legModeToNext, legTo: next!.id } : { legMode: null });
+      }
+      if (legMinutes) {
+        if (!item.place) throw new ToolError('Fahrzeiten gibt es nur für Etappen zwischen zwei Orten dieser Reise');
+        // Like the mode: for the leg as it is after this call (the next place after a move, and the
+        // leg's mode then: the one given here, its own one for that pair, or the section's).
+        const places = order.filter((i) => i.place);
+        const next = places[places.indexOf(item) + 1];
+        if (!next) throw new ToolError('Nach diesem Ort folgt in seinem Abschnitt kein weiterer Ort');
+        const mode = (legModeToNext !== undefined ? legModeToNext : effectiveLegMode(item, next.id)) ?? to.travelMode;
+        Object.assign(patch, { legMinutes, legMinutesTo: next.id, legMinutesMode: mode });
+      } else if (legMinutes === null) {
+        patch.legMinutes = null;
       }
 
       let result = trip;
@@ -517,7 +538,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'get_day_route',
-    'Travel legs between consecutive places of a section (usually a day) as currently planned: mode, duration and distance per leg, and totals. estimated: no route was found and the values are a straight-line estimate. fallbackMode: Google had no route for the mode (typically TRANSIT) and the car route stands in.',
+    'Travel legs between consecutive places of a section (usually a day) as currently planned: mode, duration and distance per leg, and totals. estimated: no route was found and the values are a straight-line estimate (beyond 1000 km: a flight). fallbackMode: Google had no route for the mode (typically TRANSIT) and the car route stands in. manual: the duration is the travel time set by hand (update_item legMinutes); distance, estimated and fallbackMode still describe the route.',
     READ_GOOGLE,
     { tripId, sectionId },
     async (args) => {
@@ -533,6 +554,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         distanceKm: Math.round(s.distanceMeters / 100) / 10,
         ...(s.estimated ? { estimated: true } : {}),
         ...(s.fallbackMode ? { fallbackMode: s.fallbackMode } : {}),
+        ...(s.manual ? { manual: true } : {}),
       }));
       const seconds = route.segments.reduce((sum, s) => sum + s.durationSeconds, 0);
       const meters = route.segments.reduce((sum, s) => sum + s.distanceMeters, 0);
