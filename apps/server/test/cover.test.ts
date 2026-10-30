@@ -10,6 +10,7 @@ import { MockPlacesProvider } from '../src/places/mock';
 import { ProviderError, type PlacesProvider } from '../src/places/provider';
 import { PlacesService } from '../src/places/service';
 import { imageType } from '../src/routes/cover';
+import { TripCovers } from '../src/trips/covers';
 import { TripExtrasStore } from '../src/trips/extras-store';
 import { Client, createTestApp, multipart, type TestApp } from './helpers';
 
@@ -26,13 +27,16 @@ const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 2)]);
 const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x40, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.alloc(64, 3)]);
 
+/** Places whose lookup fails (Google down). */
+const down = new Set<string>();
+
 /** The offline fixtures with Google photos: a first photo per place and three more, each by its author. */
 function photoProvider(): PlacesProvider {
   const mock = new MockPlacesProvider();
   const details = mock.details.bind(mock);
   return Object.assign(mock, {
     details: async (placeId: string) => {
-      if (placeId === 'mock_down_place') throw new ProviderError('Google ist gerade nicht erreichbar');
+      if (placeId === 'mock_down_place' || down.has(placeId)) throw new ProviderError('Google ist gerade nicht erreichbar');
       const place = await details(placeId);
       if (!place) return null;
       const photo = (n: string) => `places/${place.placeId}/photos/${n}`;
@@ -93,6 +97,7 @@ describe('trip cover', () => {
   };
 
   beforeEach(async () => {
+    down.clear();
     library = new FakeLibrary();
     t = await createTestApp(IMMICH_ENV, photoProvider(), library);
     owner = await new Client(t.app).register();
@@ -371,6 +376,32 @@ describe('trip cover', () => {
       await owner.patch(`/api/trips/${trip.id}/photos`, { photoIds: [photoId], hidden: false });
       expect(await publicCover()).toMatchObject({ kind: 'immich' });
     });
+  });
+
+  it("looks a place up once for its photo's authors when its details are no longer cached", async () => {
+    const photoName = 'places/mock_belem_tower/photos/first'; // the place's own photo, stored with it
+    t.db.prepare('DELETE FROM api_cache').run();
+    const chosen = await cover(await owner.put(`/api/trips/${trip.id}/cover`, { kind: 'google', photoName }));
+    expect(chosen).toMatchObject({ photoName, credit: [{ name: 'Autor first', uri: null }] });
+  });
+
+  it('names no author when Google cannot tell', async () => {
+    const photoName = 'places/mock_belem_tower/photos/first';
+    t.db.prepare('DELETE FROM api_cache').run();
+    down.add('mock_belem_tower');
+    const chosen = await cover(await owner.put(`/api/trips/${trip.id}/cover`, { kind: 'google', photoName }));
+    expect(chosen).toMatchObject({ photoName, credit: [] });
+  });
+
+  it('leaves a cover chosen meanwhile alone when the album change resets the old one', async () => {
+    await owner.put(`/api/trips/${trip.id}/photos`, { albumId: ALBUM, assignments: [] });
+    await owner.put(`/api/trips/${trip.id}/cover`, { kind: 'immich', assetId: ASSET });
+    // The album handler saw ASSET as the cover; meanwhile an upload replaced it.
+    const uploaded = await cover(await upload(JPEG));
+    const places = new PlacesService(t.db, photoProvider(), 'de', t.app.log);
+    expect(await new TripCovers(t.db).resetToDestination(trip.id, places, ASSET)).toBeNull();
+    expect(((await owner.get(`/api/trips/${trip.id}`)).json() as TripDetail).cover).toEqual(uploaded);
+    expect(uploads()).toHaveLength(1);
   });
 
   it('starts in the middle again, with the new author, when an expired Google name is replaced', async () => {

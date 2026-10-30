@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { coverPositionInputSchema, setCoverSchema, type TripCover, type TripDetail } from '@itinera/shared';
+import { coverPositionInputSchema, setCoverSchema, type PlacePhoto, type TripCover, type TripDetail } from '@itinera/shared';
 import { GOOGLE_RATE_LIMIT, idParam, requireTrip, requireUser, tripResult, type AppContext } from '../context';
 import { badRequest, HttpError, notFound, parse } from '../http/errors';
 import { TripCovers, type StoredCover } from '../trips/covers';
@@ -38,6 +38,25 @@ function isTripPhoto(ctx: AppContext, trip: TripDetail, photoName: string): bool
   const placeIds = new Set([trip.destination.placeId, ...places.map((p) => p.placeId)]);
   if (!placeIds.has(placeId)) return false;
   return places.some((p) => p.photoName === photoName) || ctx.places.cachedPhotoNames(placeId).includes(photoName);
+}
+
+/**
+ * The authors of a Google photo, to be named next to the cover: from the cached details, the current
+ * cover, or one (rate-limited) lookup of the place. Empty when Google cannot tell: then no credit is shown.
+ */
+async function photoCredit(ctx: AppContext, trip: TripDetail, photoName: string): Promise<PlacePhoto['attributions']> {
+  const placeId = photoName.split('/')[1]!;
+  const cached = ctx.places.cachedPhoto(placeId, photoName);
+  if (cached) return cached.attributions;
+  if (trip.cover?.kind === 'google' && trip.cover.photoName === photoName && trip.cover.credit.length > 0) {
+    return trip.cover.credit;
+  }
+  try {
+    const place = await ctx.places.details(placeId, undefined, 'snapshot');
+    return place?.photos.find((p) => p.name === photoName)?.attributions ?? [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -96,9 +115,7 @@ export async function coverRoutes(app: FastifyInstance, ctx: AppContext): Promis
     const input = parse(setCoverSchema, request.body);
     if (input.kind === 'google') {
       if (!isTripPhoto(ctx, trip, input.photoName)) throw badRequest('Dieses Foto gehört zu keinem Ort der Reise');
-      // The authors from the details the photo was offered with; unknown ones are credited to Google.
-      const current = trip.cover?.kind === 'google' && trip.cover.photoName === input.photoName ? trip.cover.credit : [];
-      const credit = ctx.places.cachedPhoto(input.photoName.split('/')[1]!, input.photoName)?.attributions ?? current;
+      const credit = await photoCredit(ctx, trip, input.photoName);
       const previous = covers.replace(trip.id, { kind: 'google', photoName: input.photoName, credit }, input.position);
       return answer(request, trip.id, previous);
     }

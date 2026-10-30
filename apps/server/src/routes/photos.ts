@@ -42,9 +42,11 @@ export async function photoRoutes(app: FastifyInstance, ctx: AppContext): Promis
   const covers = new TripCovers(ctx.db);
 
   /** An Immich cover must come from the trip's album: one no longer in it goes back to the destination's photo. */
-  const dropAlbumCover = async (tripId: string, album: Set<string>) => {
+  const dropAlbumCover = async (request: FastifyRequest, tripId: string, album: Set<string>) => {
     const stored = covers.find(tripId);
-    if (stored?.kind === 'immich' && !album.has(stored.ref ?? '')) await covers.resetToDestination(tripId, ctx.places);
+    if (stored?.kind !== 'immich' || !stored.ref || album.has(stored.ref)) return;
+    const previous = await covers.resetToDestination(tripId, ctx.places, stored.ref);
+    if (previous) await ctx.uploads.removeQuietly(previous, request.log);
   };
 
   const albumPhotos = async (request: FastifyRequest, library: PhotoLibrary, albumId: string): Promise<PhotoAsset[]> => {
@@ -83,7 +85,7 @@ export async function photoRoutes(app: FastifyInstance, ctx: AppContext): Promis
     if (input.albumId === null) {
       // Unlinking works without the library, e.g. after Immich was switched off.
       ctx.trips.replacePhotos(trip.id, null, []);
-      await dropAlbumCover(trip.id, new Set());
+      await dropAlbumCover(request, trip.id, new Set());
       return tripResult(ctx, trip.id);
     }
     const library = requireLibrary(request);
@@ -95,7 +97,7 @@ export async function photoRoutes(app: FastifyInstance, ctx: AppContext): Promis
       input.albumId,
       input.assignments.map((a) => ({ ...a, takenAt: photos.get(a.assetId)!.takenAt })),
     );
-    await dropAlbumCover(trip.id, new Set(photos.keys()));
+    await dropAlbumCover(request, trip.id, new Set(photos.keys()));
     return tripResult(ctx, trip.id);
   });
 

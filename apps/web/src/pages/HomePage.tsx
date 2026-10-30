@@ -7,7 +7,7 @@ import { Logo } from '../components/Logo';
 import { UserMenu } from '../components/UserMenu';
 import { Button } from '../components/ui/Button';
 import { Menu } from '../components/ui/Menu';
-import { CoverImage } from '../components/ui/CoverImage';
+import { CoverCredit, CoverImage } from '../components/ui/CoverImage';
 import { useToast } from '../components/ui/Toast';
 import { api, coverUrl, errorMessage } from '../lib/api';
 import { formatDateRange } from '../lib/format';
@@ -43,6 +43,8 @@ function TripCard({ trip, onDelete }: { trip: TripSummary; onDelete: () => void 
           </div>
         </div>
       </Link>
+      {/* Outside the card's link: the author's name may be a link itself. */}
+      <CoverCredit cover={trip.cover} className="absolute left-2 top-2" />
       <div className="absolute right-2 top-2">
         <Menu
           items={[{ label: 'Reise löschen', icon: <Trash2 className="h-4 w-4" />, danger: true, onSelect: onDelete }]}

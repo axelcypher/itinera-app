@@ -3,6 +3,7 @@ import { Clock, ExternalLink, Globe, Images, MapPin, Phone, Play, Star, StickyNo
 import clsx from 'clsx';
 import type { PlaceDetails, PlacePhoto, PresentedTrip } from '@itinera/shared';
 import { formatCount, formatDateRange, formatDateTime, formatDayHeader, formatRating, parseIsoDate } from '../../lib/format';
+import { CoverCredit } from '../../components/ui/CoverImage';
 import { useMedia, useStationDetails, type PresentationMedia } from './media';
 import { chapterLabel, type Presentation, type Slide, type Station } from './slides';
 
@@ -72,7 +73,18 @@ function dayLabel(trip: PresentedTrip, station: Station): string {
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
 
 /** A full-bleed picture under a dark gradient, for the title and end pages; `position`: its vertical focal point. */
-function Backdrop({ src, position = 50, children }: { src: string | null; position?: number; children: ReactNode }) {
+function Backdrop({
+  src,
+  position = 50,
+  credit,
+  children,
+}: {
+  src: string | null;
+  position?: number;
+  /** Who took the picture, when it must be named (Google). */
+  credit?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <div className="relative h-full w-full overflow-hidden">
       {src ? (
@@ -82,6 +94,7 @@ function Backdrop({ src, position = 50, children }: { src: string | null; positi
       )}
       <div className="absolute inset-0 bg-gradient-to-t from-black via-black/60 to-black/20" />
       <div className="relative flex h-full flex-col justify-end px-6 pb-36 pt-24 sm:px-16">{children}</div>
+      {credit}
     </div>
   );
 }
@@ -116,7 +129,11 @@ export function TitleSlide({
   const cover = own ? media.cover(own, 1200) : (station ?? (trip.cover ? media.cover(trip.cover, 1200) : null));
   const hasPlaces = trip.sections.some((s) => s.items.some((i) => i.place));
   return (
-    <Backdrop src={cover} position={station ? 50 : trip.cover?.position}>
+    <Backdrop
+      src={cover}
+      position={station ? 50 : trip.cover?.position}
+      credit={!own && !station && <CoverCredit cover={trip.cover} className="absolute left-4 top-4" />}
+    >
       <p className="slide-in text-sm font-semibold uppercase tracking-[0.3em] text-white/70">{trip.destination.name}</p>
       <h1 className="slide-in mt-3 max-w-4xl font-display text-5xl font-semibold leading-[1.05] sm:text-7xl">{trip.title}</h1>
       <p className="slide-in mt-4 text-lg text-white/80 sm:text-xl">{formatDateRange(trip.startDate, trip.endDate)}</p>

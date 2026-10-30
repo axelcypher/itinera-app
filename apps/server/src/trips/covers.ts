@@ -47,10 +47,17 @@ export class TripCovers {
    * Replaces the cover and starts at the middle of the picture again. Returns the storage key of an
    * uploaded cover it replaced, whose file the caller removes once this has been committed.
    */
-  replace(tripId: string, cover: NewCover, position = DEFAULT_COVER_POSITION): string | null {
+  replace(
+    tripId: string,
+    cover: NewCover,
+    position = DEFAULT_COVER_POSITION,
+    /** Replaces only a cover this accepts (checked in the same transaction); otherwise nothing changes. */
+    onlyIf?: (current: StoredCover) => boolean,
+  ): string | null {
     return this.db.transaction(() => {
       const previous = this.find(tripId);
       if (!previous) throw new StoreError('not_found', 'Reise nicht gefunden');
+      if (onlyIf && !onlyIf(previous)) return null;
       const google = cover.kind === 'google';
       this.db
         .prepare(
@@ -78,9 +85,10 @@ export class TripCovers {
 
   /**
    * Back to the destination's own Google photo, as when the trip was created. Looked up in the
-   * (cached) details; when Google cannot answer, the Google photo the trip had before stays.
+   * (cached) details; when Google cannot answer, the Google photo the trip had before stays. With
+   * `immichRef`, only while that Immich photo is still the cover: one chosen meanwhile stays.
    */
-  async resetToDestination(tripId: string, places: PlacesService): Promise<string | null> {
+  async resetToDestination(tripId: string, places: PlacesService, immichRef?: string): Promise<string | null> {
     const row = this.db.prepare('SELECT destination_place_id AS placeId FROM trips WHERE id = ?').get(tripId) as
       { placeId: string | null } | undefined;
     if (!row) throw new StoreError('not_found', 'Reise nicht gefunden');
@@ -97,7 +105,9 @@ export class TripCovers {
     }
     const kept = this.find(tripId);
     if (!kept) throw new StoreError('not_found', 'Reise nicht gefunden');
-    return this.replace(tripId, cover ?? { kind: 'google', photoName: kept.photoName, credit: kept.credit });
+    const onlyIf =
+      immichRef === undefined ? undefined : (current: StoredCover) => current.kind === 'immich' && current.ref === immichRef;
+    return this.replace(tripId, cover ?? { kind: 'google', photoName: kept.photoName, credit: kept.credit }, undefined, onlyIf);
   }
 
   setPosition(tripId: string, position: number): void {

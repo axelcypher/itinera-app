@@ -317,11 +317,10 @@ describe('cover in the planner header and on the trip cards', () => {
     }
   });
 
-  it('credits Google when the author of a Google cover is unknown', async () => {
+  it('names no one when the author of a Google cover is unknown', async () => {
     renderPlanner(buildTrip({ cover: { ...google(), credit: [] } }));
-    expect(
-      await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent === 'Foto: Google'),
-    ).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Titelbild ändern' });
+    expect(screen.queryByText('Foto:', { exact: false })).toBeNull();
   });
 
   it('shows each kind of cover on the home page', async () => {
@@ -348,6 +347,10 @@ describe('cover in the planner header and on the trip cards', () => {
     expect(coverImage(`/api/trips/${trips[0]!.id}/cover?v=v1`)!.style.objectPosition).toBe('50% 20%');
     expect(coverImage(`/api/places/photo?name=${encodeURIComponent(DESTINATION_PHOTO)}&w=800`)).not.toBeNull();
     expect(document.querySelectorAll('img[alt="Lissabon"]')).toHaveLength(2);
+    // Only the Google cover names its author, and not inside the card's link.
+    const credits = screen.getAllByText('Foto:', { exact: false });
+    expect(credits).toHaveLength(1);
+    expect(within(credits[0]!).getByRole('link', { name: 'Ana' }).closest('a[href^="/trips"]')).toBeNull();
   });
 });
 
@@ -441,6 +444,7 @@ describe('cover on the presentation title page', () => {
     await screen.findByRole('button', { name: /Präsentation starten/ });
     expect(coverImage('/api/photos/assets/a2/thumbnail?size=preview')).not.toBeNull();
     expect(document.querySelector('img[src*="/api/places/photo"]')).toBeNull();
+    expect(screen.queryByText('Foto:', { exact: false })).toBeNull();
   });
 
   it('shows the Google cover when no station has own photos', async () => {
@@ -448,5 +452,6 @@ describe('cover on the presentation title page', () => {
     renderPresentation(trip);
     await screen.findByRole('button', { name: /Präsentation starten/ });
     expect(coverImage(`/api/places/photo?name=${encodeURIComponent(CASTLE_PHOTO)}&w=1200`)!.style.objectPosition).toBe('50% 80%');
+    expect(screen.getByRole('link', { name: 'Ana' })).toHaveAttribute('href', ANA[0]!.uri);
   });
 });

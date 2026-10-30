@@ -33,10 +33,10 @@ export function CoverImage({
   );
 }
 
-/** The authors of a Google cover, as Google asks to name them; nothing for the user's own pictures. */
+/** The authors of a Google cover, as Google asks to name them; nothing for the user's own pictures or unknown authors. */
 export function CoverCredit({ cover, className }: { cover: TripCover | null; className?: string }) {
-  if (cover?.kind !== 'google') return null;
-  const authors = cover.credit.length > 0 ? cover.credit : [{ name: 'Google', uri: null }];
+  if (cover?.kind !== 'google' || cover.credit.length === 0) return null;
+  const authors = cover.credit;
   return (
     <p className={clsx('max-w-[60%] truncate rounded bg-black/45 px-1.5 py-0.5 text-[10px] text-white', className)}>
       Foto:{' '}
