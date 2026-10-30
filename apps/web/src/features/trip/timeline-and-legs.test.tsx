@@ -154,10 +154,17 @@ describe('TravelLeg', () => {
     await user.type(input, 'zwei Stunden{Enter}');
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(input).toHaveAccessibleDescription(/Bitte Minuten \(135\) oder Std\.:Min\. \(2:15\)/);
+    expect(screen.getByRole('status')).toHaveTextContent('Bitte Minuten (135) oder Std.:Min. (2:15) eingeben');
+    expect(onChangeMinutes).not.toHaveBeenCalled();
+
+    // Leaving the field with something unreadable keeps it open with the error instead of dropping it.
+    await user.tab();
+    expect(screen.getByRole('textbox', { name: 'Fahrzeit Tokio → Kyoto' })).toHaveValue('zwei Stunden');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(onChangeMinutes).not.toHaveBeenCalled();
 
     await user.clear(input);
-    await user.type(input, '2:15{Enter}');
+    await user.type(input, '2 hr 15 min{Enter}');
     expect(onChangeMinutes).toHaveBeenCalledWith(135);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Fahrzeit .* ändern$/ })).toHaveFocus();
@@ -229,6 +236,19 @@ describe('TravelLeg', () => {
     expect(screen.getByText(/Nur geschätzt\./)).toBeInTheDocument();
     rerender(leg());
     expect(screen.queryByText(/nachsehen/)).not.toBeInTheDocument();
+  });
+
+  it('labels a leg over 1000 km without a route as a flight estimate', () => {
+    const doha = place('Doha', 25.27, 51.61);
+    const narita = place('Narita', 35.77, 140.39);
+    const flight: RouteSegment = { ...segment, mode: 'TRANSIT', estimated: true, durationSeconds: 44_500 };
+    const { rerender } = render(leg({ segment: flight, dayMode: 'TRANSIT', from: doha, to: narita }));
+    expect(screen.getByTitle(/als Flug geschätzt/)).toHaveTextContent('Flug (geschätzt)');
+    expect(screen.getByRole('button', { name: 'Fahrzeit ca. 12 Std. 22 Min. ändern' })).toBeInTheDocument();
+    expect(screen.getByText(/Als Flug geschätzt\./)).toBeInTheDocument();
+    // Close by, an estimate is a straight line, not a flight.
+    rerender(leg({ segment: flight, dayMode: 'TRANSIT' }));
+    expect(screen.queryByText('Flug (geschätzt)')).not.toBeInTheDocument();
   });
 });
 

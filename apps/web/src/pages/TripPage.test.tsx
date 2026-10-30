@@ -170,7 +170,8 @@ describe('TripPage', () => {
 
     const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')!;
     expect(patch[0]).toBe(`/api/trips/${trip.id}/items/${a!.id}`);
-    expect(JSON.parse(String(patch[1]!.body))).toEqual({ legMinutes: 135 });
+    // The leg as this tab shows it, which the time stays bound to.
+    expect(JSON.parse(String(patch[1]!.body))).toEqual({ legMinutes: 135, legMinutesTo: b!.id, legMinutesMode: 'DRIVE' });
     // Shown at once, then counted once the day's legs come back with it.
     expect(within(region).getByText('manuell')).toBeInTheDocument();
     expect(await within(region).findByText(/2 Orte · 2 Std\. 15 Min\. auto · 2,3 km/)).toBeInTheDocument();

@@ -144,11 +144,14 @@ export const updateItemSchema = z
     legMode: travelModeSchema.nullable(),
     /** The place the chosen leg mode is for (the next place as the client shows it). */
     legTo: idSchema.nullable(),
-    /**
-     * Travel time of the leg from this place, entered by hand; null goes back to the route's. The
-     * server binds it to the leg as it is now: the place that follows and the leg's mode.
-     */
+    /** Travel time of the leg from this place, entered by hand; null goes back to the route's. */
     legMinutes: legMinutesSchema.nullable(),
+    /**
+     * The leg the time is for, as the client shows it: the next place and the leg's mode. Like legTo,
+     * the time then applies only while that place follows and the leg still has that mode.
+     */
+    legMinutesTo: idSchema,
+    legMinutesMode: travelModeSchema,
     hiddenOnMap: z.boolean(),
   })
   .partial()
@@ -156,6 +159,14 @@ export const updateItemSchema = z
   .refine((v) => v.legTo === undefined || v.legMode !== undefined, {
     message: 'Zielort nur zusammen mit dem Verkehrsmittel ändern',
     path: ['legTo'],
+  })
+  .refine((v) => !v.legMinutes || (!!v.legMinutesTo && !!v.legMinutesMode), {
+    message: 'Etappe der Fahrzeit fehlt (Zielort und Verkehrsmittel)',
+    path: ['legMinutesTo'],
+  })
+  .refine((v) => !!v.legMinutes || (v.legMinutesTo === undefined && v.legMinutesMode === undefined), {
+    message: 'Zielort und Verkehrsmittel nur zusammen mit einer Fahrzeit angeben',
+    path: ['legMinutesTo'],
   });
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;
 
@@ -190,8 +201,15 @@ const legMinutesListSchema = z
   .string()
   .max(100 * 5)
   .optional()
-  .transform((value) => (value === undefined ? undefined : value.split(',').map((m) => (m === '' ? null : Number(m)))))
-  .pipe(z.array(legMinutesSchema.nullable()).max(100).optional());
+  .transform((value) => (value === undefined ? undefined : value.split(',')))
+  .pipe(
+    z
+      .array(z.union([z.literal(''), z.string().regex(/^\d{1,4}$/)]))
+      .max(100)
+      .optional(),
+  )
+  .transform((list) => list?.map((m) => (m === '' ? null : Number(m))))
+  .pipe(z.array(legMinutesSchema.nullable()).optional());
 
 export const routeQuerySchema = z
   .object({

@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import clsx from 'clsx';
-import { Bike, Bus, Car, ExternalLink, Footprints, RotateCcw, type LucideIcon } from 'lucide-react';
+import { Bike, Bus, Car, ExternalLink, Footprints, Plane, RotateCcw, type LucideIcon } from 'lucide-react';
 import {
   formatLegMinutes,
   googleDirectionsUrl,
+  isFlightEstimate,
   parseLegMinutes,
   TRAVEL_MODES,
   type Item,
@@ -56,6 +57,11 @@ function FallbackNote({ mode, fallbackMode }: { mode: TravelMode; fallbackMode: 
   );
 }
 
+/** A leg without a route over 1000 km is estimated as a flight, whatever its mode. */
+export const FLIGHT_ESTIMATE_LABEL = 'Flug (geschätzt)';
+export const FLIGHT_ESTIMATE_TITLE = 'Keine Route über 1000 km: als Flug geschätzt (800 km/h plus 2 Std. am Flughafen)';
+const INVALID_TIME = 'Bitte Minuten (135) oder Std.:Min. (2:15) eingeben';
+
 const Dot = () => (
   <span className="text-gray-300" aria-hidden>
     ·
@@ -94,6 +100,7 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
     : `${segment.estimated ? 'ca. ' : ''}${formatDuration(segment.durationSeconds)}`;
   // Google has no time of its own for this leg: point to where the real one is.
   const unsure = !manual && !stale && (!!segment.fallbackMode || segment.estimated);
+  const flight = isFlightEstimate(segment.estimated, from, to);
   const legName = `${from.name} → ${to.name}`;
 
   const [editing, setEditing] = useState(false);
@@ -102,6 +109,7 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
   const [announcement, setAnnouncement] = useState('');
   const durationButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
+  const open = useRef(false);
   const helpId = useId();
 
   // Back to the time once the field (or the reset button with the time it reset) is gone.
@@ -115,9 +123,12 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
   const edit = () => {
     setDraft(manual ? formatLegMinutes(legMinutes) : '');
     setInvalid(false);
+    open.current = true;
     setEditing(true);
   };
   const close = (returnFocus: boolean) => {
+    // A field removed while focused may still report a blur: it must not save again.
+    open.current = false;
     refocus.current = returnFocus;
     setEditing(false);
   };
@@ -128,11 +139,12 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
   };
   /** Saves what was typed; an empty field goes back to the route's time. */
   const commit = (returnFocus: boolean) => {
+    if (!open.current) return;
     const minutes = draft.trim() ? parseLegMinutes(draft) : null;
     if (draft.trim() && minutes === null) {
-      // Enter on something unreadable says so; leaving the field drops it.
-      if (returnFocus) setInvalid(true);
-      else close(false);
+      // Nothing typed is thrown away: the field stays open and says what it needs.
+      setInvalid(true);
+      setAnnouncement(INVALID_TIME);
       return;
     }
     save(minutes);
@@ -190,6 +202,15 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
             <Dot />
           </>
         )}
+        {flight && !loading && (
+          <>
+            <span title={FLIGHT_ESTIMATE_TITLE} className="inline-flex items-center gap-1">
+              <Plane className="h-3.5 w-3.5" aria-hidden />
+              {FLIGHT_ESTIMATE_LABEL}
+            </span>
+            <Dot />
+          </>
+        )}
         {editing ? (
           <span className="inline-flex items-center gap-1.5">
             <input
@@ -209,7 +230,7 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
               className="w-20 rounded-md border border-gray-300 bg-white px-1.5 py-0.5 text-xs text-ink outline-none focus:border-brand-500"
             />
             <span id={helpId} className={clsx(invalid && 'font-semibold text-red-700')}>
-              {invalid ? 'Bitte Minuten (135) oder Std.:Min. (2:15) eingeben' : 'Minuten oder Std.:Min., leer = automatisch'}
+              {invalid ? INVALID_TIME : 'Minuten oder Std.:Min., leer = automatisch'}
             </span>
           </span>
         ) : (
@@ -218,7 +239,11 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
               ref={durationButton}
               onClick={edit}
               aria-label={`Fahrzeit ${duration}${manual ? ' (manuell)' : ''} ändern`}
-              title={!manual && segment.estimated ? 'Luftlinie geschätzt – Fahrzeit ändern' : 'Fahrzeit ändern'}
+              title={
+                !manual && segment.estimated
+                  ? `${flight ? 'Als Flug' : 'Luftlinie'} geschätzt – Fahrzeit ändern`
+                  : 'Fahrzeit ändern'
+              }
               className="rounded px-0.5 hover:bg-gray-100 hover:text-ink hover:underline"
             >
               {duration}
@@ -264,8 +289,12 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
       </div>
       {unsure && !editing && (
         <p className="mt-0.5">
-          {segment.fallbackMode ? `Keine ${TRAVEL_MODE_INFO[segment.mode].label}-Zeit von Google.` : 'Nur geschätzt.'} Zeit in
-          Google Maps nachsehen und{' '}
+          {segment.fallbackMode
+            ? `Keine ${TRAVEL_MODE_INFO[segment.mode].label}-Zeit von Google.`
+            : flight
+              ? 'Als Flug geschätzt.'
+              : 'Nur geschätzt.'}{' '}
+          Zeit in Google Maps nachsehen und{' '}
           <button
             onClick={edit}
             aria-label={`Fahrzeit ${legName} hier eintragen`}

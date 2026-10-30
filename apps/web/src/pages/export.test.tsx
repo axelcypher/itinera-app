@@ -299,8 +299,29 @@ describe('PrintPage', () => {
         manual: true,
       },
     ]);
-    expect(await screen.findByText(/ÖPNV, 2 Std\. 15 Min\. · 370 km/)).not.toHaveTextContent('ca.');
+    // Marked as entered by hand; the distance says it is only the estimate's.
+    expect(await screen.findByText('↓ ÖPNV, 2 Std. 15 Min. (manuell) · Luftlinie geschätzt: ca. 370 km')).toBeInTheDocument();
     expect(screen.getByText(/Unterwegs 2 Std\. 15 Min\./)).toBeInTheDocument();
+  });
+
+  it('prints the car route behind a transit time entered by hand as such', async () => {
+    const trip = buildTrip();
+    const [a, b] = trip.sections[2]!.items;
+    const leg = { fromItemId: a!.id, toItemId: b!.id, mode: 'TRANSIT', durationSeconds: 8100, distanceMeters: 450_000 };
+    renderAt(`/trips/${trip.id}/print`, trip, [
+      { ...leg, polyline: 'abc', estimated: false, fallbackMode: 'DRIVE', manual: true },
+    ]);
+    expect(await screen.findByText('↓ ÖPNV, 2 Std. 15 Min. (manuell) · Auto-Route: 450 km')).toBeInTheDocument();
+  });
+
+  it('names a leg over 1000 km without a route a flight estimate', async () => {
+    const trip = buildTrip();
+    const day = trip.sections[2]!;
+    const [a, b] = day.items;
+    day.items = [a!, { ...b!, place: { ...b!.place!, lat: 35.77, lng: 140.39 } }, ...day.items.slice(2)];
+    const leg = { fromItemId: a!.id, toItemId: b!.id, mode: 'TRANSIT', durationSeconds: 52_000, distanceMeters: 11_100_000 };
+    renderAt(`/trips/${trip.id}/print`, trip, [{ ...leg, polyline: null, estimated: true, fallbackMode: null, manual: false }]);
+    expect(await screen.findByText(/↓ Flug \(geschätzt\), ca\. 14 Std\. 27 Min\. · 11\.100 km/)).toBeInTheDocument();
   });
 
   it('prints from its button and links back to the plan', async () => {

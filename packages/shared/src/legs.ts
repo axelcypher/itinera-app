@@ -1,4 +1,4 @@
-import type { LatLng } from './geo';
+import { haversineMeters, type LatLng } from './geo';
 import type { TravelMode } from './types';
 
 // Travel legs the Routes API cannot time (no transit data in Japan, flights): a link to the leg in
@@ -6,6 +6,16 @@ import type { TravelMode } from './types';
 
 /** The longest travel time a leg can be given by hand: 99 h 59 min, i.e. "99:59". */
 export const MAX_LEG_MINUTES = 5999;
+
+/**
+ * Beyond this straight-line distance a leg without a route is estimated as a flight, whatever its
+ * mode: nobody walks or takes the bus from Doha to Tokyo.
+ */
+export const FLIGHT_ESTIMATE_METERS = 1_000_000;
+
+/** Whether an estimated leg between these places is estimated as a flight (see FLIGHT_ESTIMATE_METERS). */
+export const isFlightEstimate = (estimated: boolean, from: LatLng, to: LatLng) =>
+  estimated && haversineMeters(from, to) > FLIGHT_ESTIMATE_METERS;
 
 /** Google Maps' names of the travel modes (the `travelmode` of its directions links). */
 export const GOOGLE_TRAVEL_MODES: Record<TravelMode, string> = {
@@ -30,25 +40,30 @@ export function googleDirectionsUrl(from: LegEnd, to: LegEnd, mode: TravelMode):
   return `https://www.google.com/maps/dir/?${params}`;
 }
 
-const HOURS_MINUTES = /^(\d{1,2}):([0-5]\d)$/;
-/** "2h", "2 h 15", "2h15m", "2 Std. 15 Min." */
-const SPELLED = /^(\d{1,2})\s*(?:h|std\.?)\s*(?:(\d{1,2})\s*(?:m|min\.?)?)?$/;
-const MINUTES = /^(\d{1,4})\s*(?:m|min\.?)?$/;
+const CLOCK = /^(\d{1,2}):([0-5]\d)$/;
+// German and English units, as typed or as Google Maps writes them ("2 hr 15 min", "45 mins").
+const HOUR_UNIT = String.raw`(?:hours?|hrs?|h|std\.?|stunden?)`;
+const MINUTE_UNIT = String.raw`(?:minutes?|minuten?|mins?\.?|m)`;
+/** Hours (whole or decimal: "2,5 h") and/or minutes, each with its unit; minutes alone may go without. */
+const SPELLED = new RegExp(String.raw`^(?:(\d{1,2}(?:[.,]\d{1,2})?)\s*${HOUR_UNIT})?\s*(?:(\d{1,4})\s*(${MINUTE_UNIT})?)?$`);
 
 /**
- * A travel time as typed: minutes ("135"), hours and minutes ("2:15"), or spelled out ("2 h 15 min").
- * Null when it is none of these or outside 1 minute to 99:59.
+ * A travel time as typed: minutes ("135", "90 Minuten", "45 mins"), hours and minutes ("2:15",
+ * "2 Std. 15 Min.", "2 hr 15 min") or decimal hours ("2,5 h"). Null when it is none of these or
+ * outside 1 minute to 99:59.
  */
 export function parseLegMinutes(input: string): number | null {
   const value = input.trim().toLowerCase();
   let minutes: number | null = null;
-  const clock = HOURS_MINUTES.exec(value) ?? SPELLED.exec(value);
+  const clock = CLOCK.exec(value);
+  const spelled = SPELLED.exec(value);
   if (clock) {
-    const rest = Number(clock[2] ?? 0);
-    if (rest < 60) minutes = Number(clock[1]) * 60 + rest;
-  } else {
-    const plain = MINUTES.exec(value);
-    if (plain) minutes = Number(plain[1]);
+    minutes = Number(clock[1]) * 60 + Number(clock[2]);
+  } else if (spelled && (spelled[1] || spelled[2])) {
+    const [, hours, rest] = spelled;
+    // Minutes after hours are the rest of an hour, and only after whole hours ("2,5 h 10" means nothing).
+    const valid = !hours || !rest || (!/[.,]/.test(hours) && Number(rest) < 60);
+    if (valid) minutes = Math.round(Number((hours ?? '0').replace(',', '.')) * 60) + Number(rest ?? 0);
   }
   return minutes !== null && minutes >= 1 && minutes <= MAX_LEG_MINUTES ? minutes : null;
 }

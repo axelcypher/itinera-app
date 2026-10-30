@@ -18,7 +18,6 @@ import {
   type RecommendationCategory,
   type RouteSegment,
   type SectionRoute,
-  type TravelMode,
 } from '@itinera/shared';
 import { GOOGLE_RATE_LIMIT, idParam, requireTrip, requireUser, ROUTE_RATE_LIMIT, tripResult, type AppContext } from '../context';
 import { badRequest, notFound, parse } from '../http/errors';
@@ -213,18 +212,15 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
         throw badRequest('Etappen gibt es nur zwischen zwei Orten dieser Reise');
       }
     }
-    let leg: { to: string; mode: TravelMode } | undefined;
     if (patch.legMinutes) {
-      // A travel time belongs to the leg as it is now: the place that follows, in the leg's mode
-      // (including a mode set by this same request).
-      const section = ctx.trips.findSection(trip.id, item.sectionId)!;
-      const places = section.items.filter((i) => i.place);
-      const next = item.place ? places[places.findIndex((i) => i.id === item.id) + 1] : undefined;
-      if (!next) throw badRequest('Nach diesem Ort folgt in seinem Abschnitt kein weiterer Ort');
-      const chosen = patch.legMode === undefined ? item : { legMode: patch.legMode, legTo: patch.legTo ?? null };
-      leg = { to: next.id, mode: effectiveLegMode(chosen, next.id) ?? section.travelMode };
+      // Like a leg mode: stored for the leg the client names (the pair as it showed it, and its mode).
+      // If that is no longer the leg, the time stays without effect until it is again.
+      const target = ctx.trips.findItem(trip.id, patch.legMinutesTo!);
+      if (!item.place || !target?.place || target.id === item.id) {
+        throw badRequest('Fahrzeiten gibt es nur für Etappen zwischen zwei Orten dieser Reise');
+      }
     }
-    ctx.trips.updateItem(item.id, patch, leg);
+    ctx.trips.updateItem(item.id, patch);
     return tripResult(ctx, trip.id);
   });
 

@@ -191,13 +191,25 @@ describe('MCP endpoint', () => {
     expect(
       (await call('get_trip', { tripId: trip.id })).data.sections.find((s: { id: string }) => s.id === day.id).items[0],
     ).not.toHaveProperty('legMinutes');
+    await call('update_item', { tripId: trip.id, itemId: tower.id, legModeToNext: 'TRANSIT' });
+    expect((await call('get_day_route', { tripId: trip.id, sectionId: day.id })).data.legs[0]).toMatchObject({
+      durationMinutes: 135,
+      manual: true,
+    });
 
-    // The last place has no leg; moving it first in the same call gives it one.
+    // The last place has no leg; moving it first in the same call gives it one, in one write.
     const alfama = (await fetchTrip(trip.id)).sections.find((s) => s.id === day.id)!.items[1]!;
     const noLeg = await call('update_item', { tripId: trip.id, itemId: alfama.id, legMinutes: 30 });
     expect(noLeg.content[0]!.text).toBe('Nach diesem Ort folgt in seinem Abschnitt kein weiterer Ort');
+    const inject = vi.spyOn(t.app, 'inject');
     const moved = await call('update_item', { tripId: trip.id, itemId: alfama.id, position: 0, legMinutes: 30 });
     expect(moved.data.item).toMatchObject({ legMinutes: 30 });
+    // Besides the MCP request itself: the time (bound to the place after the move), then the move.
+    const writes = (inject.mock.calls as unknown as [{ method: string }][])
+      .map(([options]) => options.method)
+      .filter((m) => m !== 'GET');
+    expect(writes).toEqual(['POST', 'PATCH', 'PUT']);
+    inject.mockRestore();
     expect((await call('get_day_route', { tripId: trip.id, sectionId: day.id })).data.legs[0]).toMatchObject({
       from: { id: alfama.id },
       durationMinutes: 30,
@@ -207,6 +219,10 @@ describe('MCP endpoint', () => {
     const cleared = await call('update_item', { tripId: trip.id, itemId: alfama.id, legMinutes: null });
     expect(cleared.data.item).not.toHaveProperty('legMinutes');
     expect((await call('update_item', { tripId: trip.id, itemId: alfama.id, legMinutes: 0 })).isError).toBe(true);
+    const note = (await call('add_note', { tripId: trip.id, sectionId: day.id, text: 'Pause' })).data.item.id as string;
+    expect((await call('update_item', { tripId: trip.id, itemId: note, legMinutes: 10 })).content[0]!.text).toBe(
+      'Fahrzeiten gibt es nur für Etappen zwischen zwei Orten dieser Reise',
+    );
   });
 
   it('turns API errors into tool errors with the app message, and keeps users apart', async () => {

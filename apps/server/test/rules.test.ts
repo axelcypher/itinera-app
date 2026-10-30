@@ -159,7 +159,7 @@ describe('items, undo and expenses', () => {
       const automatic = (await route()).segments[0]!;
       expect(automatic.manual).toBe(false);
 
-      const set = await patch(a, { legMinutes: 135 });
+      const set = await patch(a, { legMinutes: 135, legMinutesTo: b, legMinutesMode: day.travelMode });
       expect(set.statusCode).toBe(200);
       expect((await stored())[0]).toMatchObject({ legMinutes: 135, legMinutesTo: b, legMinutesMode: day.travelMode });
       const [manual, other] = (await route()).segments;
@@ -178,7 +178,7 @@ describe('items, undo and expenses', () => {
 
     it('applies only while the same place follows and the leg keeps its mode', async () => {
       const { a, b, c, day, trip, route, patch, order } = await setup();
-      await patch(a, { legMinutes: 50 });
+      await patch(a, { legMinutes: 50, legMinutesTo: b, legMinutesMode: 'DRIVE' });
       const firstLeg = async () => (await route()).segments[0]!;
 
       await order([a, c, b]);
@@ -194,8 +194,10 @@ describe('items, undo and expenses', () => {
       await client.patch(`/api/trips/${trip.id}/sections/${day.id}`, { travelMode: 'TRANSIT' });
       expect(await firstLeg()).toMatchObject({ mode: 'TRANSIT', manual: false });
 
-      // A time set together with a mode belongs to that mode.
-      await patch(a, { legMode: 'BICYCLE', legTo: b, legMinutes: 20 });
+      // A time entered for another mode leaves this one alone, and applies as soon as the leg has it.
+      await patch(a, { legMinutes: 20, legMinutesTo: b, legMinutesMode: 'BICYCLE' });
+      expect(await firstLeg()).toMatchObject({ mode: 'TRANSIT', manual: false });
+      await patch(a, { legMode: 'BICYCLE', legTo: b });
       expect(await firstLeg()).toMatchObject({ mode: 'BICYCLE', manual: true, durationSeconds: 1200 });
 
       // Deleting the next place breaks the pair; undo restores it.
@@ -205,15 +207,47 @@ describe('items, undo and expenses', () => {
       expect((await firstLeg()).manual).toBe(true);
     });
 
-    it('needs a place with a next place and whole minutes from 1 to 5999', async () => {
-      const { a, c, trip, day, patch } = await setup();
+    it('stores a time for the leg the client showed, even when the plan has moved on meanwhile', async () => {
+      const { a, b, c, day, trip, route, patch, order, stored } = await setup();
+      const firstLeg = async () => (await route()).segments[0]!;
+      // Another tab reorders to a, c, b; this one still shows a → b by car and enters 50 minutes.
+      await order([a, c, b]);
+      expect((await patch(a, { legMinutes: 50, legMinutesTo: b, legMinutesMode: 'DRIVE' })).statusCode).toBe(200);
+      expect((await stored())[0]).toMatchObject({ legMinutes: 50, legMinutesTo: b });
+      expect(await firstLeg()).toMatchObject({ toItemId: c, manual: false });
+      await order([a, b, c]);
+      expect(await firstLeg()).toMatchObject({ toItemId: b, manual: true, durationSeconds: 3000 });
+
+      // The day went to transit elsewhere; a car time entered in the stale tab stays a car time.
+      await client.patch(`/api/trips/${trip.id}/sections/${day.id}`, { travelMode: 'TRANSIT' });
+      await patch(a, { legMinutes: 40, legMinutesTo: b, legMinutesMode: 'DRIVE' });
+      expect(await firstLeg()).toMatchObject({ mode: 'TRANSIT', manual: false });
+    });
+
+    it('needs a leg between two places of the trip and whole minutes from 1 to 5999', async () => {
+      const { a, b, c, trip, day, patch } = await setup();
       const { id: note } = (
         await client.post(`/api/trips/${trip.id}/sections/${day.id}/items`, { type: 'note', text: 'x' })
       ).json();
-      expect((await patch(c, { legMinutes: 30 })).json().message).toMatch(/kein weiterer Ort/);
-      expect((await patch(note, { legMinutes: 30 })).statusCode).toBe(400);
-      for (const legMinutes of [0, 6000, 2.5, '30']) expect((await patch(a, { legMinutes })).statusCode).toBe(400);
-      expect((await patch(a, { legMinutes: 5999 })).statusCode).toBe(200);
+      const other = (await client.createTrip()).id;
+      const { id: elsewhere } = await addPlace(
+        other,
+        days((await client.get(`/api/trips/${other}`)).json())[0]!.id,
+        'mock_castelo',
+      );
+      const leg = { legMinutesTo: b, legMinutesMode: 'DRIVE' };
+      const fromNote = await patch(note, { legMinutes: 30, ...leg });
+      expect(fromNote.statusCode).toBe(400);
+      expect(fromNote.json().message).toBe('Fahrzeiten gibt es nur für Etappen zwischen zwei Orten dieser Reise');
+      for (const to of [a, note, elsewhere]) {
+        expect((await patch(a, { legMinutes: 30, legMinutesTo: to, legMinutesMode: 'DRIVE' })).statusCode, to).toBe(400);
+      }
+      // Without its leg, or a leg without a time.
+      expect((await patch(a, { legMinutes: 30 })).statusCode).toBe(400);
+      expect((await patch(a, { legMinutes: 30, legMinutesTo: b })).statusCode).toBe(400);
+      expect((await patch(a, leg)).statusCode).toBe(400);
+      for (const legMinutes of [0, 6000, 2.5, '30']) expect((await patch(a, { legMinutes, ...leg })).statusCode).toBe(400);
+      expect((await patch(a, { legMinutes: 5999, ...leg })).statusCode).toBe(200);
       // Clearing is always fine.
       expect((await patch(c, { legMinutes: null })).statusCode).toBe(200);
     });

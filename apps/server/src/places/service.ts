@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify';
 import {
+  FLIGHT_ESTIMATE_METERS,
   haversineMeters,
   type AutocompleteSuggestion,
   type LatLng,
@@ -9,7 +10,7 @@ import {
 } from '@itinera/shared';
 import type { Db } from '../db/database';
 import { HttpError } from '../http/errors';
-import { estimateRoute, FLIGHT_ESTIMATE_METERS } from './estimate';
+import { estimateRoute } from './estimate';
 import { ProviderError, type AutocompleteRequest, type DetailLevel, type PlacesProvider, type RouteResult } from './provider';
 
 const DAY_MS = 86_400_000;

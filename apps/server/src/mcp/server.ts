@@ -5,6 +5,7 @@ import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/
 import { z } from 'zod';
 import {
   currencySchema,
+  effectiveLegMode,
   EXPENSE_CATEGORIES,
   haversineMeters,
   isoDateSchema,
@@ -469,14 +470,17 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         Object.assign(patch, legModeToNext ? { legMode: legModeToNext, legTo: next!.id } : { legMode: null });
       }
       if (legMinutes) {
+        if (!item.place) throw new ToolError('Fahrzeiten gibt es nur für Etappen zwischen zwei Orten dieser Reise');
+        // Like the mode: for the leg as it is after this call (the next place after a move, and the
+        // leg's mode then: the one given here, its own one for that pair, or the section's).
         const places = order.filter((i) => i.place);
-        if (!item.place || !places[places.indexOf(item) + 1]) {
-          throw new ToolError('Nach diesem Ort folgt in seinem Abschnitt kein weiterer Ort');
-        }
+        const next = places[places.indexOf(item) + 1];
+        if (!next) throw new ToolError('Nach diesem Ort folgt in seinem Abschnitt kein weiterer Ort');
+        const mode = (legModeToNext !== undefined ? legModeToNext : effectiveLegMode(item, next.id)) ?? to.travelMode;
+        Object.assign(patch, { legMinutes, legMinutesTo: next.id, legMinutesMode: mode });
+      } else if (legMinutes === null) {
+        patch.legMinutes = null;
       }
-      // The server binds a time to the leg as it is when it is written, so after a move it goes last.
-      const minutesLater = legMinutes !== undefined && moving;
-      if (legMinutes !== undefined && !moving) patch.legMinutes = legMinutes;
 
       let result = trip;
       if (Object.values(patch).some((v) => v !== undefined)) {
@@ -489,7 +493,6 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         }
         result = (await mutate('PUT', `${tripPath(id)}/items/order`, { sections })).trip;
       }
-      if (minutesLater) result = (await mutate('PATCH', `${tripPath(id)}/items/${item.id}`, { legMinutes })).trip;
       return itemView(result, item.id);
     },
   );

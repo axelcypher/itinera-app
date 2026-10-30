@@ -47,16 +47,19 @@ export function useTripActions(tripId: string) {
         return mutate(() => api.updateItem(tripId, itemId, patch));
       },
       /**
-       * Sets (null: clears) the travel time of the leg from this place to `to` in `mode`, as the planner
-       * shows it; the server binds it to the leg the same way.
+       * Sets (null: clears) the travel time of the leg from this place to `to` in `mode`: the leg as the
+       * planner shows it, which the time stays bound to even if the server's order has moved on.
        */
       setLegMinutes: (itemId: string, minutes: number | null, to: string, mode: TravelMode) => {
-        const bound = minutes ? { legMinutes: minutes, legMinutesTo: to, legMinutesMode: mode } : clearedMinutes;
+        const leg = minutes ? { legMinutes: minutes, legMinutesTo: to, legMinutesMode: mode } : null;
         optimistic((t) => ({
           ...t,
-          sections: t.sections.map((s) => ({ ...s, items: s.items.map((i) => (i.id === itemId ? { ...i, ...bound } : i)) })),
+          sections: t.sections.map((s) => ({
+            ...s,
+            items: s.items.map((i) => (i.id === itemId ? { ...i, ...(leg ?? clearedMinutes) } : i)),
+          })),
         }));
-        return mutate(() => api.updateItem(tripId, itemId, { legMinutes: minutes }));
+        return mutate(() => api.updateItem(tripId, itemId, leg ?? { legMinutes: null }));
       },
       /** Removes at once; the server keeps the item for a day, so the toast can bring it back. */
       deleteItem: async (itemId: string, label: string) => {

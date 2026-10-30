@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { effectiveLegMinutes } from './rules';
-import { formatLegMinutes, googleDirectionsUrl, parseLegMinutes } from './legs';
+import { formatLegMinutes, googleDirectionsUrl, isFlightEstimate, parseLegMinutes } from './legs';
 import { routeQuerySchema, updateItemSchema } from './schemas';
 
 describe('googleDirectionsUrl', () => {
@@ -48,8 +48,45 @@ describe('parseLegMinutes', () => {
     expect(parseLegMinutes('99:59')).toBe(5999);
   });
 
+  it('reads German and English units as typed or as Google Maps writes them, and decimal hours', () => {
+    const cases: [string, number][] = [
+      ['2 Stunden', 120],
+      ['1 Stunde', 60],
+      ['90 Minuten', 90],
+      ['1 Minute', 1],
+      ['2 Std. 15 Minuten', 135],
+      ['2 Stunden 15 Minuten', 135],
+      ['2 hr 15 min', 135],
+      ['1 hr', 60],
+      ['3 hrs', 180],
+      ['2 hours 5 minutes', 125],
+      ['45 mins', 45],
+      ['2,5 h', 150],
+      ['1.5 Stunden', 90],
+      ['0,25 h', 15],
+    ];
+    for (const [input, minutes] of cases) expect(parseLegMinutes(input), input).toBe(minutes);
+  });
+
   it('refuses anything else, and times outside 1 minute to 99:59', () => {
-    for (const input of ['', 'abc', '0', '0:00', '2:60', '2:5', '-5', '1.5', '6000', '100:00', '2h 75']) {
+    const refused = [
+      '',
+      'abc',
+      '0',
+      '0:00',
+      '2:60',
+      '2:5',
+      '-5',
+      '1.5',
+      '2,5',
+      '6000',
+      '100:00',
+      '2h 75',
+      '2,5 h 10',
+      'h',
+      'min',
+    ];
+    for (const input of refused) {
       expect(parseLegMinutes(input), input).toBeNull();
     }
   });
@@ -58,6 +95,17 @@ describe('parseLegMinutes', () => {
     expect(formatLegMinutes(135)).toBe('2:15');
     expect(formatLegMinutes(45)).toBe('0:45');
     expect(parseLegMinutes(formatLegMinutes(5999))).toBe(5999);
+  });
+});
+
+describe('isFlightEstimate', () => {
+  it('takes estimated legs over 1000 km for flights', () => {
+    const doha = { lat: 25.27, lng: 51.61 };
+    const narita = { lat: 35.77, lng: 140.39 };
+    const kyoto = { lat: 34.99, lng: 135.76 };
+    expect(isFlightEstimate(true, doha, narita)).toBe(true);
+    expect(isFlightEstimate(false, doha, narita)).toBe(false);
+    expect(isFlightEstimate(true, narita, kyoto)).toBe(false);
   });
 });
 
@@ -74,10 +122,27 @@ describe('effectiveLegMinutes', () => {
 });
 
 describe('leg minutes in requests', () => {
-  it('accepts whole minutes from 1 to 5999 and null', () => {
-    expect(updateItemSchema.parse({ legMinutes: 135 })).toEqual({ legMinutes: 135 });
+  const b = '00000000-0000-4000-8000-000000000002';
+
+  it('accepts whole minutes from 1 to 5999 for a named leg, and null', () => {
+    const leg = { legMinutesTo: b, legMinutesMode: 'TRANSIT' };
+    expect(updateItemSchema.parse({ legMinutes: 135, ...leg })).toEqual({ legMinutes: 135, ...leg });
     expect(updateItemSchema.parse({ legMinutes: null })).toEqual({ legMinutes: null });
-    for (const legMinutes of [0, 6000, 1.5, '135']) expect(updateItemSchema.safeParse({ legMinutes }).success).toBe(false);
+    for (const legMinutes of [0, 6000, 1.5, '135']) {
+      expect(updateItemSchema.safeParse({ legMinutes, ...leg }).success).toBe(false);
+    }
+  });
+
+  it('needs the leg with a time, and a leg only with a time', () => {
+    for (const body of [
+      { legMinutes: 135 },
+      { legMinutes: 135, legMinutesTo: b },
+      { legMinutes: 135, legMinutesMode: 'WALK' },
+      { legMinutesTo: b, legMinutesMode: 'WALK' },
+      { legMinutes: null, legMinutesTo: b, legMinutesMode: 'WALK' },
+    ]) {
+      expect(updateItemSchema.safeParse(body).success, JSON.stringify(body)).toBe(false);
+    }
   });
 
   it('takes the minutes the client shows per place of a route request', () => {
@@ -85,6 +150,8 @@ describe('leg minutes in requests', () => {
     expect(routeQuerySchema.parse({ items, minutes: '135,' }).minutes).toEqual([135, null]);
     expect(routeQuerySchema.safeParse({ items, minutes: '135' }).success).toBe(false);
     expect(routeQuerySchema.safeParse({ items, minutes: '0,' }).success).toBe(false);
-    expect(routeQuerySchema.safeParse({ items, minutes: 'x,' }).success).toBe(false);
+    for (const minutes of ['x,', '1e3,', ' 5,', '5.0,', '0x10,', '-5,', '12345,']) {
+      expect(routeQuerySchema.safeParse({ items, minutes }).success, minutes).toBe(false);
+    }
   });
 });
