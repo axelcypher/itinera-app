@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ItemPhoto, RouteSegment, TripStats } from '@itinera/shared';
 import { item, place, section, trip as makeTrip } from '../../../test/fixtures';
-import { heatCaption, statCards, type StatCard } from './tripStats';
+import { heatCaption, statCards, tripHeat, type StatCard } from './tripStats';
 
 function buildTrip() {
   const day1 = section({ type: 'day', date: '2026-05-01', title: '' });
@@ -10,14 +10,15 @@ function buildTrip() {
   const alfama = item(day1.id, { place: place('Alfama', 38.712, -9.13) });
   const note = item(day1.id, { type: 'note', place: null, text: 'Pause' });
   const tram = item(day1.id, { place: place('Tram 28', 38.711, -9.14) });
+  const funchal = item(day1.id, { place: place('Funchal', 32.65, -16.91) });
   // The same place on the next day counts once; a stopover hidden on the map keeps its legs off the sums.
   const castleAgain = item(day2.id, { place: place('Castelo', 38.714, -9.134) });
   const doha = item(day2.id, { place: place('Doha', 25.27, 51.6), hiddenOnMap: true });
-  day1.items = [castle, alfama, note, tram];
+  day1.items = [castle, alfama, note, tram, funchal];
   day2.items = [castleAgain, doha];
   const list = section({ type: 'list' });
   list.items = [item(list.id, { place: place('Sintra', 38.8, -9.39) })];
-  return { trip: makeTrip({ sections: [list, day1, day2] }), day1, day2, castle, alfama, tram, castleAgain, doha };
+  return { trip: makeTrip({ sections: [list, day1, day2] }), day1, day2, castle, alfama, tram, funchal, castleAgain, doha };
 }
 
 const leg = (from: string, to: string, overrides: Partial<RouteSegment> = {}): RouteSegment => ({
@@ -41,13 +42,13 @@ const photo = (itemId: string, n: number): ItemPhoto => ({
 });
 
 const STATS: TripStats = {
-  heatSource: 'photos',
-  heat: [{ lat: 38.714, lng: -9.134, date: '2026-05-01', weight: 3 }],
   photos: {
-    total: 250,
+    heat: [{ lat: 38.714, lng: -9.134, date: '2026-05-01', weight: 3 }],
+    // 10 undated photos and the day of the flight out, before the trip.
+    total: 540,
     located: 230,
     byDate: [
-      { date: '2026-04-30', count: 20 },
+      { date: '2026-04-30', count: 300 },
       { date: '2026-05-01', count: 180 },
       { date: '2026-05-02', count: 50 },
     ],
@@ -66,15 +67,15 @@ describe('stat cards', () => {
     expect(cards.map((c) => c.id)).toEqual(['days', 'places']);
     expect(byId(cards).days).toMatchObject({ value: '2', label: 'Reisetage', detail: '1.–2. Mai 2026' });
     // Castelo twice is one place; the list's ideas are not planned; the hidden stopover still is.
-    expect(byId(cards).places).toEqual({ id: 'places', value: '4', label: 'geplante Orte' });
+    expect(byId(cards).places).toEqual({ id: 'places', value: '5', label: 'geplante Orte' });
   });
 
-  it('counts photos, the busiest day and the most photographed place', () => {
+  it('counts photos, the busiest day and the most photographed place; the averages only for the trip’s days', () => {
     const { trip, castle, alfama, castleAgain } = buildTrip();
     trip.photos = [photo(castle.id, 1), photo(alfama.id, 2), photo(castleAgain.id, 3), photo(castle.id, 4)];
     const cards = byId(statCards({ trip, stats: STATS, routes: new Map() }));
-    expect(cards.places!.detail).toBe('2 mit Fotos · 2 ohne');
-    expect(cards.photos).toMatchObject({ value: '250', label: 'Fotos im Album', detail: 'Ø 125 pro Reisetag' });
+    expect(cards.places!.detail).toBe('2 mit Fotos · 3 ohne');
+    expect(cards.photos).toMatchObject({ value: '540', label: 'Fotos im Album', detail: 'Ø 115 pro Reisetag' });
     expect(cards['busiest-day']).toMatchObject({ value: '180', detail: 'Tag 1 · Fr., 1. Mai' });
     // Hidden photos were taken there all the same; the same place on two days is one place.
     expect(cards['top-place']).toMatchObject({ value: '3', label: 'Fotos am meistfotografierten Ort', detail: 'Castelo' });
@@ -82,46 +83,79 @@ describe('stat cards', () => {
 
   it('leaves the photo cards out for an empty album', () => {
     const { trip } = buildTrip();
-    const stats: TripStats = { ...STATS, photos: { total: 0, located: 0, byDate: [] } };
+    const stats: TripStats = { ...STATS, photos: { heat: [], total: 0, located: 0, byDate: [] } };
     expect(statCards({ trip, stats, routes: new Map() }).map((c) => c.id)).toEqual(['days', 'places']);
   });
 
-  it('sums the legs of every day by mode, marking estimates, without the hidden stopover', () => {
-    const { trip, day1, day2, castle, alfama, tram, castleAgain, doha } = buildTrip();
-    const routes = new Map<string, RouteSegment[] | undefined>([
+  const dayLegs = (ids: ReturnType<typeof buildTrip>, last: Partial<RouteSegment>) =>
+    new Map<string, RouteSegment[] | undefined>([
       [
-        day1.id,
+        ids.day1.id,
         [
-          leg(castle.id, alfama.id),
-          leg(alfama.id, tram.id, {
-            mode: 'TRANSIT',
-            durationSeconds: 1800,
-            distanceMeters: 5000,
+          leg(ids.castle.id, ids.alfama.id),
+          // Google found no transit connection: the car route stands in.
+          leg(ids.alfama.id, ids.tram.id, { mode: 'TRANSIT', durationSeconds: 900, distanceMeters: 4000, fallbackMode: 'DRIVE' }),
+          // Walking to Madeira: a straight-line estimate.
+          leg(ids.tram.id, ids.funchal.id, {
+            durationSeconds: 720_000,
+            distanceMeters: 960_000,
             polyline: null,
             estimated: true,
+            ...last,
           }),
           // A leg for an order the plan no longer has is not counted.
-          leg(castle.id, tram.id, { distanceMeters: 99_000 }),
+          leg(ids.castle.id, ids.tram.id, { distanceMeters: 99_000 }),
         ],
       ],
-      [day2.id, [leg(castleAgain.id, doha.id, { mode: 'DRIVE', durationSeconds: 99_999, distanceMeters: 6_000_000 })]],
+      [
+        ids.day2.id,
+        [leg(ids.castleAgain.id, ids.doha.id, { mode: 'DRIVE', durationSeconds: 99_999, distanceMeters: 6_000_000 })],
+      ],
     ]);
-    const cards = byId(statCards({ trip, stats: undefined, routes }));
+
+  it('sums the routed legs of every day by mode, without estimates or the hidden stopover', () => {
+    const ids = buildTrip();
+    const cards = byId(statCards({ trip: ids.trip, stats: undefined, routes: dayLegs(ids, {}) }));
     expect(cards.distance).toEqual({
       id: 'distance',
-      value: '5,8 km',
+      value: 'ca. 4,8 km',
       label: 'Strecke zwischen den Orten',
-      detail: 'davon 5 km geschätzt (Luftlinie)',
+      detail: '1 Etappe ohne Route nicht mitgezählt',
     });
     expect(cards['travel-time']).toEqual({
       id: 'travel-time',
-      value: '40 Min.',
+      value: 'ca. 25 Min.',
       label: 'unterwegs',
+      detail: '1 Etappe ohne Route nicht mitgezählt',
       breakdown: [
-        { label: 'ÖPNV', value: 'ca. 30 Min.' },
+        { label: 'ÖPNV', value: 'ca. 15 Min.' },
         { label: 'Zu Fuß', value: '10 Min.' },
       ],
     });
+  });
+
+  it('counts a duration entered by hand as it is, but not its estimated distance', () => {
+    const ids = buildTrip();
+    const routes = dayLegs(ids, { durationSeconds: 3600, manual: true } as Partial<RouteSegment>);
+    const cards = byId(statCards({ trip: ids.trip, stats: undefined, routes }));
+    expect(cards.distance).toMatchObject({ value: 'ca. 4,8 km', detail: '1 Etappe ohne Route nicht mitgezählt' });
+    expect(cards['travel-time']).toEqual({
+      id: 'travel-time',
+      value: 'ca. 1 Std. 25 Min.',
+      label: 'unterwegs',
+      detail: undefined,
+      breakdown: [
+        { label: 'Zu Fuß', value: '1 Std. 10 Min.' },
+        { label: 'ÖPNV', value: 'ca. 15 Min.' },
+      ],
+    });
+  });
+
+  it('leaves both cards out when no leg has a route', () => {
+    const { trip, day1, castle, alfama } = buildTrip();
+    day1.items = day1.items.slice(0, 2);
+    const routes = new Map([[day1.id, [leg(castle.id, alfama.id, { estimated: true, polyline: null })]]]);
+    expect(statCards({ trip, stats: undefined, routes }).map((c) => c.id)).toEqual(['days', 'places']);
   });
 
   it('waits for every day’s legs before it sums them', () => {
@@ -162,14 +196,30 @@ describe('stat cards', () => {
   });
 });
 
-describe('heat caption', () => {
-  it('says where the heat comes from and why photos are missing', () => {
-    expect(heatCaption(STATS)).toBe('Heatmap aus 230 Fotos mit Standort');
-    expect(heatCaption({ ...STATS, heatSource: 'places', photos: null, photosError: 'Immich ist nicht erreichbar' })).toBe(
+describe('heat', () => {
+  it('comes from the located photos, else from the days’ places', () => {
+    const { trip } = buildTrip();
+    expect(tripHeat(trip.sections, STATS)).toEqual({ source: 'photos', cells: STATS.photos!.heat });
+    const places = tripHeat(trip.sections, { photos: { ...STATS.photos!, heat: [] }, photosError: null });
+    expect(places.source).toBe('places');
+    // Castelo on both days, Alfama, Tram 28 and Funchal; not Sintra from the list, not the hidden stopover.
+    expect(places.cells).toHaveLength(5);
+    expect(tripHeat(trip.sections, undefined).source).toBe('places');
+  });
+
+  it('says what it shows, for all days or the one on the map, and why photos or the heatmap are missing', () => {
+    const base = { source: 'photos' as const, dayFiltered: false, photosError: null, failed: false };
+    const points = [{ weight: 200 }, { weight: 30 }];
+    expect(heatCaption({ ...base, points })).toBe('Heatmap aus 230 Fotos mit Standort');
+    expect(heatCaption({ ...base, points: [{ weight: 12 }], dayFiltered: true })).toBe(
+      'Heatmap aus 12 Fotos mit Standort an diesem Tag',
+    );
+    expect(heatCaption({ ...base, points: [], dayFiltered: true })).toBe('Keine Fotos mit Standort an diesem Tag');
+    expect(heatCaption({ ...base, source: 'places', points, photosError: 'Immich ist nicht erreichbar' })).toBe(
       'Heatmap aus geplanten Orten – Immich ist nicht erreichbar',
     );
-    expect(heatCaption({ heatSource: 'places', heat: [], photos: null, photosError: null })).toBe(
-      'Noch keine Orte für die Heatmap',
-    );
+    expect(heatCaption({ ...base, source: 'places', points: [] })).toBe('Noch keine Orte für die Heatmap');
+    expect(heatCaption({ ...base, source: 'places', points: [], dayFiltered: true })).toBe('Keine geplanten Orte an diesem Tag');
+    expect(heatCaption({ ...base, points, failed: true })).toBe('Die Heatmap konnte nicht geladen werden');
   });
 });

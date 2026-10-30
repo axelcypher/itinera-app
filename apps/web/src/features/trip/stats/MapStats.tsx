@@ -1,44 +1,71 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useMap } from '@vis.gl/react-google-maps';
 import { ChartColumn, Loader2 } from 'lucide-react';
 import clsx from 'clsx';
-import { heatForDay, type TripDetail } from '@itinera/shared';
+import { heatForDay, type TripDetail, type TripStats } from '@itinera/shared';
 import { useToast } from '../../../components/ui/Toast';
 import { api, errorMessage } from '../../../lib/api';
 import { readSetting, writeSetting } from '../../../lib/browser';
-import { keys, routeQueryOptions } from '../../../lib/queries';
+import { keys, routeQueryOptions, useConfig } from '../../../lib/queries';
 import { useTripUi } from '../TripUi';
-import type { Heatmap } from './deckHeatmap';
-import { heatCaption, statCards, type StatCard } from './tripStats';
+import type { Heatmap, HeatPoint } from './deckHeatmap';
+import { heatCaption, statCards, tripHeat, type HeatSource, type StatCard } from './tripStats';
 
 const STATS_SETTING = 'itinera.map.stats';
 
-/** Whether the map shows its statistics; remembered in this browser. */
-export function useStatsOpen(): [boolean, () => void] {
-  const [open, setOpen] = useState(() => readSetting(STATS_SETTING) === '1');
-  const toggle = useCallback(
-    () =>
-      setOpen((current) => {
-        writeSetting(STATS_SETTING, current ? '0' : '1');
-        return !current;
-      }),
-    [],
-  );
-  return [open, toggle];
+export interface MapStats {
+  open: boolean;
+  toggle: () => void;
+  /** The heat to draw; null while the statistics are closed or the album's photos are still loading. */
+  points: HeatPoint[] | null;
+  source: HeatSource;
+  dayFiltered: boolean;
+  /** The album's numbers; only asked for while open, for a trip with an album the user may read. */
+  stats: UseQueryResult<TripStats>;
+  heatFailed: boolean;
+  onHeatFailed: () => void;
 }
 
 /**
- * The heat points and photo numbers. Asked for again after every change of the trip (the plan's places
- * are the fallback heat); the server keeps the album itself cached, and the old answer shows meanwhile.
+ * State of the map's statistics: open or not (remembered in this browser), the album's photo numbers
+ * and the heat to draw for the map's day filter. Without located photos the heat comes from the days'
+ * places, which the trip already has, so editing the plan never asks the server (or Immich) again.
  */
-const useTripStats = (trip: TripDetail) =>
-  useQuery({
-    queryKey: keys.tripStats(trip.id, trip.updatedAt),
+export function useMapStats(trip: TripDetail): MapStats {
+  const [open, setOpen] = useState(() => readSetting(STATS_SETTING) === '1');
+  const toggle = useCallback(() => {
+    writeSetting(STATS_SETTING, open ? '0' : '1');
+    setOpen(!open);
+  }, [open]);
+  const [heatFailed, setHeatFailed] = useState(false);
+  const onHeatFailed = useCallback(() => setHeatFailed(true), []);
+
+  const albumId = useConfig().data?.photos ? trip.photoAlbumId : null;
+  const stats = useQuery({
+    queryKey: keys.tripStats(trip.id, albumId),
     queryFn: () => api.tripStats(trip.id),
+    enabled: open && albumId !== null,
+    // The server keeps the album's numbers for a while too; a new album id is a new key.
     staleTime: 5 * 60 * 1000,
-    placeholderData: keepPreviousData,
   });
+  const { mapSectionId } = useTripUi();
+  // The map's day filter shows that day's heat: photos by the day their camera recorded.
+  const date = trip.sections.find((s) => s.id === mapSectionId)?.date ?? null;
+  const heat = useMemo(() => tripHeat(trip.sections, stats.data), [trip.sections, stats.data]);
+  const points = useMemo(() => heatForDay(heat.cells, date), [heat.cells, date]);
+  const loading = albumId !== null && stats.isPending;
+  return {
+    open,
+    toggle,
+    points: open && !loading ? points : null,
+    source: heat.source,
+    dayFiltered: date !== null,
+    stats,
+    heatFailed,
+    onHeatFailed,
+  };
+}
 
 export function StatsToggle({ open, onToggle, className }: { open: boolean; onToggle: () => void; className?: string }) {
   return (
@@ -60,40 +87,38 @@ export function StatsToggle({ open, onToggle, className }: { open: boolean; onTo
 }
 
 /**
- * The heatmap layer, inside the map. deck.gl is loaded the first time it is shown. The map's view is
- * left alone: the heat never refits it, so a photo taken on a stopover does not zoom out to the world.
+ * The heatmap layer, inside the map for as long as the map lives. deck.gl is loaded and its overlay
+ * created the first time there is heat to draw; closing the statistics only empties the overlay, so
+ * toggling never stacks up WebGL contexts. The map's view is left alone: the heat never refits it, so
+ * a photo taken on a stopover does not zoom out to the world.
  */
-export function TripHeatmap({ trip }: { trip: TripDetail }) {
+export function TripHeatmap({ points, onFailed }: { points: HeatPoint[] | null; onFailed: () => void }) {
   const map = useMap();
   const toast = useToast();
-  const { mapSectionId } = useTripUi();
-  const stats = useTripStats(trip);
-  const [heatmap, setHeatmap] = useState<Heatmap | null>(null);
-  // The map's day filter shows that day's heat: photos by the day their camera recorded.
-  const date = trip.sections.find((s) => s.id === mapSectionId)?.date ?? null;
-  const points = useMemo(() => (stats.data ? heatForDay(stats.data.heat, date) : []), [stats.data, date]);
+  const [overlay, setOverlay] = useState<{ map: google.maps.Map; heatmap: Heatmap } | null>(null);
+  const heatmap = overlay && overlay.map === map ? overlay.heatmap : null;
+  const wanted = points !== null;
 
   useEffect(() => {
-    if (!map) return;
-    let created: Heatmap | null = null;
+    if (!map || !wanted || heatmap) return;
     let cancelled = false;
     import('./deckHeatmap')
       .then(({ createHeatmap }) => {
-        if (cancelled) return;
-        created = createHeatmap(map);
-        setHeatmap(created);
+        if (!cancelled) setOverlay({ map, heatmap: createHeatmap(map) });
       })
       .catch(() => {
-        if (!cancelled) toast.error('Die Heatmap konnte nicht geladen werden');
+        if (cancelled) return;
+        toast.error('Die Heatmap konnte nicht geladen werden');
+        onFailed();
       });
     return () => {
       cancelled = true;
-      created?.destroy();
-      setHeatmap(null);
     };
-  }, [map, toast]);
+  }, [map, wanted, heatmap, toast, onFailed]);
 
-  useEffect(() => heatmap?.setPoints(points), [heatmap, points]);
+  // Released when the map changes (a new overlay replaces it) or goes away.
+  useEffect(() => () => overlay?.heatmap.destroy(), [overlay]);
+  useEffect(() => heatmap?.setPoints(points ?? []), [heatmap, points]);
   return null;
 }
 
@@ -119,36 +144,47 @@ function Card({ card }: { card: StatCard }) {
 
 /**
  * The numbers along the map's edge: a column on the right where the map is wide, a strip of cards
- * under the day chips where it is narrow (a phone), so most of the map stays visible either way.
+ * under the day chips where it is narrow (a phone, or the map beside the plan on a laptop), so most of
+ * the map stays visible either way. Only the cards take clicks: the map keeps working around them,
+ * and the column ends above Google's zoom buttons in the bottom right corner.
  */
-export function StatsPanel({ trip }: { trip: TripDetail }) {
-  const stats = useTripStats(trip);
+export function StatsPanel({ trip, stats }: { trip: TripDetail; stats: MapStats }) {
   const days = trip.sections.filter((s) => s.type === 'day');
   // The same queries the map draws its lines from: answered from the cache, no extra route requests.
   const routes = useQueries({ queries: days.map((section) => routeQueryOptions(trip.id, section)) });
   const legs = new Map(days.map((d, i) => [d.id, routes[i]?.isPlaceholderData ? undefined : routes[i]?.data?.segments]));
-  const cards = statCards({ trip, stats: stats.data, routes: legs });
+  const cards = statCards({ trip, stats: stats.stats.data, routes: legs });
+  const photosError = stats.stats.isError ? errorMessage(stats.stats.error) : (stats.stats.data?.photosError ?? null);
 
-  const caption = stats.data
-    ? heatCaption(stats.data)
-    : stats.isError
-      ? `Heatmap nicht verfügbar: ${errorMessage(stats.error)}`
-      : null;
   return (
     // A container for the width query: the map's width decides, not the window's (the plan sits beside it).
     <div className="pointer-events-none absolute inset-0 z-10" style={{ containerType: 'inline-size' }}>
       <section
         aria-label="Statistiken"
-        className="pointer-events-auto absolute inset-x-0 top-[6.75rem] px-3 map-wide:bottom-3 map-wide:left-auto map-wide:right-3 map-wide:flex map-wide:w-60 map-wide:flex-col map-wide:px-0"
+        className="absolute inset-x-0 top-[6.75rem] px-3 map-wide:left-auto map-wide:right-3 map-wide:flex map-wide:max-h-[calc(100%-6.75rem-8.5rem)] map-wide:w-60 map-wide:flex-col map-wide:px-0"
       >
-        <p className="mb-1.5 inline-flex max-w-full items-center gap-1.5 rounded-lg bg-white/90 px-2 py-1 text-[11px] text-ink-muted shadow-card">
-          {caption ?? (
+        <p className="pointer-events-auto mb-1.5 inline-flex max-w-full items-center gap-1.5 rounded-lg bg-white/90 px-2 py-1 text-[11px] text-ink-muted shadow-card">
+          {stats.points === null && !stats.heatFailed ? (
             <>
               <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Statistiken werden geladen …
             </>
+          ) : (
+            heatCaption({
+              source: stats.source,
+              points: stats.points ?? [],
+              dayFiltered: stats.dayFiltered,
+              photosError,
+              failed: stats.heatFailed,
+            })
+          )}
+          {stats.heatFailed && (
+            // Usually a new version was deployed meanwhile and the old chunk is gone.
+            <button onClick={() => window.location.reload()} className="font-semibold text-brand-600 hover:underline">
+              Seite neu laden
+            </button>
           )}
         </p>
-        <ul className="scrollbar-thin flex gap-2 overflow-x-auto pb-1 map-wide:min-h-0 map-wide:flex-col map-wide:overflow-y-auto map-wide:overflow-x-hidden">
+        <ul className="scrollbar-thin pointer-events-auto flex w-fit max-w-full gap-2 overflow-x-auto pb-1 map-wide:min-h-0 map-wide:w-auto map-wide:flex-col map-wide:overflow-y-auto map-wide:overflow-x-hidden">
           {cards.map((card) => (
             <Card key={card.id} card={card} />
           ))}

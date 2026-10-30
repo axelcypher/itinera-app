@@ -40,7 +40,8 @@ export default {
     },
   },
   plugins: [
-    // The map's statistics lay out by the map's own width (a container query), not the window's.
-    plugin(({ addVariant }) => addVariant('map-wide', '@container (min-width: 720px)')),
+    // The map's statistics lay out by the map's own width (a container query), not the window's: from
+    // 960 px their column leaves room for the place card centred at the bottom.
+    plugin(({ addVariant }) => addVariant('map-wide', '@container (min-width: 960px)')),
   ],
 } satisfies Config;

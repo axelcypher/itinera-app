@@ -3,6 +3,7 @@
 // since May 2026); Google points to deck.gl's HeatmapLayer instead.
 import { HeatmapLayer } from '@deck.gl/aggregation-layers';
 import { GoogleMapsOverlay } from '@deck.gl/google-maps';
+import type { Device } from '@luma.gl/core';
 
 export interface HeatPoint {
   lat: number;
@@ -10,8 +11,11 @@ export interface HeatPoint {
   weight: number;
 }
 
+/** One overlay per map: kept while the map lives (closing the statistics only empties it). */
 export interface Heatmap {
+  /** Draws these points; an empty list draws nothing. */
   setPoints: (points: HeatPoint[]) => void;
+  /** Releases the overlay, its canvas and its WebGL context; for when the map goes away. */
   destroy: () => void;
 }
 
@@ -25,6 +29,9 @@ const COLORS: [number, number, number][] = [
   [189, 0, 38],
 ];
 
+// What deck.gl's GoogleMapsOverlay leaves behind on a vector map (it puts its canvas in this div).
+const POSITIONING_CONTAINER = '#deck-gl-google-maps-container';
+
 export function createHeatmap(map: google.maps.Map): Heatmap {
   // Not interleaved: deck draws into a canvas of its own above the tiles (and below the markers) instead
   // of sharing Google's WebGL context, which keeps the heatmap's offscreen passes out of the map's state.
@@ -33,22 +40,34 @@ export function createHeatmap(map: google.maps.Map): Heatmap {
   return {
     setPoints: (points) =>
       overlay.setProps({
-        layers: [
-          new HeatmapLayer<HeatPoint>({
-            id: 'trip-heat',
-            data: points,
-            getPosition: (p) => [p.lng, p.lat],
-            getWeight: (p) => p.weight,
-            aggregation: 'SUM',
-            radiusPixels: 35,
-            intensity: 1,
-            threshold: 0.05,
-            colorRange: COLORS,
-            opacity: 0.75,
-            pickable: false,
-          }),
-        ],
+        layers:
+          points.length === 0
+            ? []
+            : [
+                new HeatmapLayer<HeatPoint>({
+                  id: 'trip-heat',
+                  data: points,
+                  getPosition: (p) => [p.lng, p.lat],
+                  getWeight: (p) => p.weight,
+                  aggregation: 'SUM',
+                  radiusPixels: 35,
+                  intensity: 1,
+                  threshold: 0.05,
+                  colorRange: COLORS,
+                  opacity: 0.75,
+                  pickable: false,
+                }),
+              ],
       }),
-    destroy: () => overlay.finalize(),
+    destroy: () => {
+      // finalize() stops deck and removes its canvas, but neither the WebGL device it created nor the
+      // positioning div; both would pile up with every new overlay.
+      // (Both are internals: deck keeps its device protected.)
+      const device = (overlay as unknown as { _deck?: { device?: Device | null } | null })._deck?.device;
+      overlay.finalize();
+      device?.loseDevice();
+      device?.destroy();
+      map.getDiv().querySelector(POSITIONING_CONTAINER)?.remove();
+    },
   };
 }

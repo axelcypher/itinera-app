@@ -33,26 +33,31 @@ const { heatmap, createHeatmap } = vi.hoisted(() => {
 });
 vi.mock('./deckHeatmap', () => ({ createHeatmap }));
 
+const ALBUM = 'album-1';
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 const PHOTO_STATS: TripStats = {
-  heatSource: 'photos',
-  heat: [
-    { lat: 38.714, lng: -9.134, date: '2026-05-01', weight: 3 },
-    { lat: 38.712, lng: -9.13, date: '2026-05-02', weight: 1 },
-    { lat: 38.714, lng: -9.134, date: '2026-05-02', weight: 2 },
-  ],
-  photos: { total: 1234, located: 6, byDate: [{ date: '2026-05-01', count: 900 }] },
+  photos: {
+    heat: [
+      { lat: 38.714, lng: -9.134, date: '2026-05-01', weight: 3 },
+      { lat: 38.712, lng: -9.13, date: '2026-05-02', weight: 1 },
+      { lat: 38.714, lng: -9.134, date: '2026-05-02', weight: 2 },
+    ],
+    total: 1234,
+    located: 6,
+    byDate: [{ date: '2026-05-01', count: 900 }],
+  },
   photosError: null,
 };
 
-function buildTrip(): TripDetail {
+function buildTrip(album: string | null = ALBUM): TripDetail {
   const day1 = section({ type: 'day', date: '2026-05-01', title: '' });
   const day2 = section({ type: 'day', date: '2026-05-02', title: '' });
-  day1.items = [item(day1.id, { place: place('Castelo', 38.714, -9.134) })];
+  day1.items = [item(day1.id, { place: place('Castelo', 38.714, -9.134), startTime: '10:00', endTime: '12:00' })];
   day2.items = [item(day2.id, { place: place('Alfama', 38.712, -9.13) })];
-  return makeTrip({ sections: [day1, day2] });
+  return makeTrip({ sections: [day1, day2], photoAlbumId: album });
 }
 
 let stats: { body: unknown; status: number };
@@ -66,19 +71,23 @@ function renderMap(trip: TripDetail) {
     mapId: null,
     registrationOpen: false,
     setupTokenRequired: false,
-    photos: null,
+    photos: { webUrl: 'https://immich.example.net' },
   });
-  const tree = (
+  const tree = (t: TripDetail) => (
     <QueryClientProvider client={client}>
       <ToastProvider>
         <TripUiProvider>
-          <TripMap trip={trip} actions={{} as TripActions} onOpenReservation={vi.fn()} />
+          <TripMap trip={t} actions={{} as TripActions} onOpenReservation={vi.fn()} />
         </TripUiProvider>
       </ToastProvider>
     </QueryClientProvider>
   );
-  return render(tree);
+  const view = render(tree(trip));
+  return { ...view, rerender: (t: TripDetail) => view.rerender(tree(t)) };
 }
+
+const toggle = () => screen.getByRole('button', { name: 'Statistiken' });
+const panel = () => screen.getByRole('region', { name: 'Statistiken' });
 
 describe('map statistics', () => {
   beforeEach(() => {
@@ -110,7 +119,7 @@ describe('map statistics', () => {
 
   it('is collapsed at first: the map as it was, nothing loaded', () => {
     renderMap(buildTrip());
-    expect(screen.getByRole('button', { name: 'Statistiken' })).toHaveAttribute('aria-pressed', 'false');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByRole('region', { name: 'Statistiken' })).not.toBeInTheDocument();
     expect(statsRequests()).toBe(0);
     expect(createHeatmap).not.toHaveBeenCalled();
@@ -119,12 +128,11 @@ describe('map statistics', () => {
   it('expands into cards and a photo heatmap, and remembers that in this browser', async () => {
     const user = userEvent.setup();
     const view = renderMap(buildTrip());
-    await user.click(screen.getByRole('button', { name: 'Statistiken' }));
+    await user.click(toggle());
 
-    const panel = screen.getByRole('region', { name: 'Statistiken' });
-    expect(await within(panel).findByText('Heatmap aus 6 Fotos mit Standort')).toBeInTheDocument();
-    expect(within(panel).getByText('Fotos im Album').previousSibling).toHaveTextContent('1.234');
-    expect(within(panel).getByText('Reisetage').previousSibling).toHaveTextContent('2');
+    expect(await within(panel()).findByText('Heatmap aus 6 Fotos mit Standort')).toBeInTheDocument();
+    expect(within(panel()).getByText('Fotos im Album').previousSibling).toHaveTextContent('1.234');
+    expect(within(panel()).getByText('Reisetage').previousSibling).toHaveTextContent('2');
     // All days: the same spot on two days is one point with both days' weight.
     await waitFor(() =>
       expect(heatmap.setPoints).toHaveBeenLastCalledWith([
@@ -137,49 +145,83 @@ describe('map statistics', () => {
     expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
 
     view.unmount();
-    expect(heatmap.destroy).toHaveBeenCalled();
+    expect(heatmap.destroy).toHaveBeenCalledTimes(1);
     renderMap(buildTrip());
-    expect(screen.getByRole('button', { name: 'Statistiken' })).toHaveAttribute('aria-pressed', 'true');
-    await user.click(screen.getByRole('button', { name: 'Statistiken' }));
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+    await user.click(toggle());
     expect(screen.queryByRole('region', { name: 'Statistiken' })).not.toBeInTheDocument();
     expect(window.localStorage.getItem('itinera.map.stats')).toBe('0');
   });
 
-  it('filters the heat to the day the map shows', async () => {
+  it('keeps one overlay for the map: closing empties it, opening again reuses it', async () => {
+    const user = userEvent.setup();
+    const view = renderMap(buildTrip());
+    await user.click(toggle());
+    await waitFor(() => expect(heatmap.setPoints).toHaveBeenLastCalledWith(expect.arrayContaining([expect.anything()])));
+
+    await user.click(toggle());
+    expect(heatmap.setPoints).toHaveBeenLastCalledWith([]);
+    await user.click(toggle());
+    await waitFor(() => expect(heatmap.setPoints.mock.lastCall?.[0]).toHaveLength(2));
+    expect(createHeatmap).toHaveBeenCalledTimes(1);
+    expect(heatmap.destroy).not.toHaveBeenCalled();
+    view.unmount();
+    expect(heatmap.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('filters the heat and its caption to the day the map shows', async () => {
     const user = userEvent.setup();
     renderMap(buildTrip());
-    await user.click(screen.getByRole('button', { name: 'Statistiken' }));
+    await user.click(toggle());
     await waitFor(() => expect(heatmap.setPoints).toHaveBeenCalled());
     await user.click(screen.getByRole('button', { name: 'Tag 2' }));
     expect(heatmap.setPoints).toHaveBeenLastCalledWith([
       { lat: 38.712, lng: -9.13, weight: 1 },
       { lat: 38.714, lng: -9.134, weight: 2 },
     ]);
+    expect(within(panel()).getByText('Heatmap aus 3 Fotos mit Standort an diesem Tag')).toBeInTheDocument();
   });
 
-  it('without photos: heat from the plan, said so, and no photo cards', async () => {
-    stats.body = {
-      heatSource: 'places',
-      heat: [{ lat: 38.714, lng: -9.134, date: '2026-05-01', weight: 1 }],
-      photos: null,
-      photosError: null,
-    } satisfies TripStats;
+  it('without an album: heat from the days’ places, said so, no photo cards and no request', async () => {
     const user = userEvent.setup();
-    renderMap(buildTrip());
-    await user.click(screen.getByRole('button', { name: 'Statistiken' }));
-    const panel = screen.getByRole('region', { name: 'Statistiken' });
-    expect(await within(panel).findByText('Heatmap aus geplanten Orten')).toBeInTheDocument();
-    expect(within(panel).getByText('geplante Orte')).toBeInTheDocument();
-    expect(within(panel).queryByText('Fotos im Album')).not.toBeInTheDocument();
+    const view = renderMap(buildTrip(null));
+    await user.click(toggle());
+    expect(within(panel()).getByText('Heatmap aus geplanten Orten')).toBeInTheDocument();
+    expect(within(panel()).getByText('geplante Orte')).toBeInTheDocument();
+    expect(within(panel()).queryByText('Fotos im Album')).not.toBeInTheDocument();
+    // Two hours planned at the castle.
+    await waitFor(() =>
+      expect(heatmap.setPoints).toHaveBeenLastCalledWith([
+        { lat: 38.714, lng: -9.134, weight: 2 },
+        { lat: 38.712, lng: -9.13, weight: 1 },
+      ]),
+    );
+    // Editing the plan changes the heat right away, without asking the server.
+    const edited = buildTrip(null);
+    edited.sections[1]!.items = [];
+    view.rerender(edited);
+    expect(heatmap.setPoints).toHaveBeenLastCalledWith([{ lat: 38.714, lng: -9.134, weight: 2 }]);
+    expect(statsRequests()).toBe(0);
   });
 
-  it('keeps the plan’s cards when the statistics cannot be loaded', async () => {
-    stats = { body: { error: 'photos_unavailable', message: 'Zu viele Anfragen' }, status: 429 };
+  it('keeps the plan’s heat and cards when the photo numbers cannot be loaded', async () => {
+    stats = { body: { error: 'rate_limited', message: 'Zu viele Anfragen' }, status: 429 };
     const user = userEvent.setup();
     renderMap(buildTrip());
-    await user.click(screen.getByRole('button', { name: 'Statistiken' }));
-    const panel = screen.getByRole('region', { name: 'Statistiken' });
-    expect(await within(panel).findByText('Heatmap nicht verfügbar: Zu viele Anfragen')).toBeInTheDocument();
-    expect(within(panel).getByText('Reisetage')).toBeInTheDocument();
+    await user.click(toggle());
+    expect(await within(panel()).findByText('Heatmap aus geplanten Orten – Zu viele Anfragen')).toBeInTheDocument();
+    expect(within(panel()).getByText('Reisetage')).toBeInTheDocument();
+  });
+
+  it('says so, and offers a reload, when the heatmap code cannot be loaded', async () => {
+    createHeatmap.mockImplementationOnce(() => {
+      throw new Error('Failed to fetch dynamically imported module');
+    });
+    const user = userEvent.setup();
+    renderMap(buildTrip());
+    await user.click(toggle());
+    expect(await within(panel()).findByText(/Die Heatmap konnte nicht geladen werden/)).toBeInTheDocument();
+    expect(within(panel()).getByRole('button', { name: 'Seite neu laden' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Die Heatmap konnte nicht geladen werden');
   });
 });

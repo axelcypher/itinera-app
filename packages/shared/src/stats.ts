@@ -6,7 +6,7 @@ import type { Item, PhotoAsset, Section } from './types';
  */
 export const HEAT_CELLS_PER_DEGREE = 1000;
 
-/** One cell of the heatmap: its centre, the day it belongs to (null: undated, or a list) and its weight. */
+/** One cell of the heatmap: its centre, the day it belongs to (null: undated) and its weight. */
 export interface HeatCell {
   lat: number;
   lng: number;
@@ -19,19 +19,24 @@ export interface PhotoDayCount {
   count: number;
 }
 
-/** What the map's statistics need from the server: the heat points and the photo library's numbers. */
-export interface TripStats {
-  /** Where the heat comes from: the album's photo locations, or (without them) the plan's places. */
-  heatSource: 'photos' | 'places';
+/** The numbers of an album's photos, with their locations summed up for the heatmap. */
+export interface PhotoStats {
+  /** Located photos per day and grid cell; a photo weighs 1. */
   heat: HeatCell[];
-  /** The linked album's photos; null without an album or when the library could not be read. */
-  photos: {
-    total: number;
-    /** Photos with a GPS position. */
-    located: number;
-    /** Photos per day they were taken (local camera time), oldest first; undated photos are left out. */
-    byDate: PhotoDayCount[];
-  } | null;
+  total: number;
+  /** Photos with a GPS position. */
+  located: number;
+  /** Photos per day they were taken (local camera time), oldest first; undated photos are left out. */
+  byDate: PhotoDayCount[];
+}
+
+/**
+ * What only the server can tell the map's statistics: the linked album's photos. The rest (the plan's
+ * places, legs, budget) the client already has.
+ */
+export interface TripStats {
+  /** Null without an album, without access to the library, or when it could not be read. */
+  photos: PhotoStats | null;
   /** Why the album could not be read (safe to show); null when it could or there is none. */
   photosError: string | null;
 }
@@ -75,30 +80,26 @@ export function plannedHours(item: Pick<Item, 'startTime' | 'endTime'>): number 
 }
 
 /**
- * Heat from the plan, for trips without located photos: each place weighs the hours planned there
- * (an hour when no time span is set). Places hidden on the map stay off the heatmap as well.
+ * Heat from the plan, for trips without located photos: each place of a day weighs the hours planned
+ * there (an hour when no time span is set). Lists hold ideas, not plans, and places hidden on the map
+ * stay off the heatmap as well.
  */
 export function placeHeat(sections: Section[]): HeatCell[] {
   return heatCells(
     sections.flatMap((section) =>
-      section.items.flatMap((item) =>
-        item.place && !item.hiddenOnMap
-          ? [
-              {
-                lat: item.place.lat,
-                lng: item.place.lng,
-                date: section.type === 'day' ? section.date : null,
-                weight: plannedHours(item) ?? 1,
-              },
-            ]
-          : [],
-      ),
+      section.type !== 'day'
+        ? []
+        : section.items.flatMap((item) =>
+            item.place && !item.hiddenOnMap
+              ? [{ lat: item.place.lat, lng: item.place.lng, date: section.date, weight: plannedHours(item) ?? 1 }]
+              : [],
+          ),
     ),
   );
 }
 
-/** The photo numbers of an album. */
-export function photoCounts(photos: PhotoAsset[]): NonNullable<TripStats['photos']> {
+/** An album's numbers and heat. */
+export function photoStats(photos: PhotoAsset[]): PhotoStats {
   const byDate = new Map<string, number>();
   for (const photo of photos) {
     if (!photo.takenAt) continue;
@@ -106,6 +107,7 @@ export function photoCounts(photos: PhotoAsset[]): NonNullable<TripStats['photos
     byDate.set(date, (byDate.get(date) ?? 0) + 1);
   }
   return {
+    heat: photoHeat(photos),
     total: photos.length,
     located: photos.filter((p) => p.lat !== null && p.lng !== null).length,
     byDate: [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, count]) => ({ date, count })),

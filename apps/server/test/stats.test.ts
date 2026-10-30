@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { PhotoAlbum, PhotoAsset, TripDetail, TripMutationResult, TripStats } from '@itinera/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PhotoAlbum, PhotoAsset, TripDetail, TripStats } from '@itinera/shared';
 import { PhotoLibraryError, type PhotoLibrary } from '../src/photos/immich';
+import { ALBUM_CACHE_MS, ALBUM_CACHE_SIZE } from '../src/routes/stats';
 import { Client, createTestApp, type TestApp } from './helpers';
 
 const ALBUM = '0b8a8a3e-1111-4c2e-9a51-5d1f2c3a4b5c';
@@ -11,6 +12,7 @@ const asset = (n: number) => `a55e7000-0000-4000-8000-${String(n).padStart(12, '
 class FakeLibrary implements PhotoLibrary {
   failing = false;
   reads = 0;
+  delayMs = 0;
   photos = new Map<string, PhotoAsset[]>([
     [
       ALBUM,
@@ -30,6 +32,7 @@ class FakeLibrary implements PhotoLibrary {
 
   async albumPhotos(albumId: string) {
     this.reads++;
+    if (this.delayMs) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
     if (this.failing) throw new PhotoLibraryError('Immich ist nicht erreichbar', undefined, 'ECONNREFUSED 10.0.0.5');
     return this.photos.get(albumId) ?? null;
   }
@@ -62,11 +65,6 @@ describe('trip statistics', () => {
     t = await createTestApp({ ...IMMICH_ENV, ALLOW_REGISTRATION: 'true' }, undefined, library);
     client = await new Client(t.app).register();
     trip = await client.createTrip();
-    const day1 = trip.sections.find((s) => s.date === '2026-05-01')!;
-    for (const placeId of ['mock_belem_tower', 'mock_jeronimos']) {
-      const response = await client.post(`/api/trips/${trip.id}/sections/${day1.id}/items`, { type: 'place', placeId });
-      trip = (response.json() as TripMutationResult).trip;
-    }
   });
   afterEach(() => t.close());
 
@@ -76,16 +74,8 @@ describe('trip statistics', () => {
     expect((await other.get(`/api/trips/${trip.id}/stats`)).statusCode).toBe(404);
   });
 
-  it('makes the heat from the planned places when the trip has no album', async () => {
-    expect(await stats()).toEqual({
-      heatSource: 'places',
-      heat: [
-        { lat: 38.692, lng: -9.216, date: '2026-05-01', weight: 1 },
-        { lat: 38.698, lng: -9.207, date: '2026-05-01', weight: 1 },
-      ],
-      photos: null,
-      photosError: null,
-    });
+  it('has nothing to say without an album: the client makes the heat from the plan', async () => {
+    expect(await stats()).toEqual({ photos: null, photosError: null });
     expect(library.reads).toBe(0);
   });
 
@@ -93,12 +83,11 @@ describe('trip statistics', () => {
     await linkAlbum(ALBUM);
     const reads = library.reads;
     expect(await stats()).toEqual({
-      heatSource: 'photos',
-      heat: [
-        { lat: 38.692, lng: -9.216, date: '2026-05-01', weight: 2 },
-        { lat: 38.698, lng: -9.207, date: '2026-05-02', weight: 1 },
-      ],
       photos: {
+        heat: [
+          { lat: 38.692, lng: -9.216, date: '2026-05-01', weight: 2 },
+          { lat: 38.698, lng: -9.207, date: '2026-05-02', weight: 1 },
+        ],
         total: 4,
         located: 3,
         byDate: [
@@ -113,33 +102,69 @@ describe('trip statistics', () => {
     expect(library.reads).toBe(reads + 1);
   });
 
-  it('falls back to the places when no photo has a location, but still counts the photos', async () => {
+  it('counts an album without located photos, with no heat', async () => {
     await linkAlbum(UNLOCATED);
-    const result = await stats();
-    expect(result.heatSource).toBe('places');
-    expect(result.heat).toHaveLength(2);
-    expect(result.photos).toEqual({ total: 1, located: 0, byDate: [{ date: '2026-05-01', count: 1 }] });
+    expect((await stats()).photos).toEqual({ heat: [], total: 1, located: 0, byDate: [{ date: '2026-05-01', count: 1 }] });
   });
 
-  it('answers from the plan when Immich fails, without Immich’s own error text, and asks again next time', async () => {
+  it('says why when Immich fails, without Immich’s own error text, and asks again next time', async () => {
     await linkAlbum(ALBUM);
     library.failing = true;
     const result = await stats();
-    expect(result).toMatchObject({ heatSource: 'places', photos: null, photosError: 'Immich ist nicht erreichbar' });
+    expect(result).toEqual({ photos: null, photosError: 'Immich ist nicht erreichbar' });
     expect(JSON.stringify(result)).not.toContain('ECONNREFUSED');
 
     library.failing = false;
-    expect((await stats()).heatSource).toBe('photos');
+    expect((await stats()).photos?.total).toBe(4);
   });
 
   it('says so when the linked album is gone', async () => {
     await linkAlbum(ALBUM);
     library.photos.delete(ALBUM);
-    expect(await stats()).toMatchObject({
-      heatSource: 'places',
-      photos: null,
-      photosError: 'Das verknüpfte Album gibt es in Immich nicht mehr',
-    });
+    expect(await stats()).toEqual({ photos: null, photosError: 'Das verknüpfte Album gibt es in Immich nicht mehr' });
+  });
+
+  it('reads the album again once the cache has expired', async () => {
+    await linkAlbum(ALBUM);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await stats();
+      const reads = library.reads;
+      vi.setSystemTime(Date.now() + ALBUM_CACHE_MS - 1000);
+      await stats();
+      expect(library.reads).toBe(reads);
+      vi.setSystemTime(Date.now() + 2000);
+      await stats();
+      expect(library.reads).toBe(reads + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shares one Immich read between requests that arrive while it runs', async () => {
+    await linkAlbum(ALBUM);
+    const reads = library.reads;
+    library.delayMs = 50;
+    const results = await Promise.all([stats(), stats(), stats()]);
+    expect(results.map((r) => r.photos?.total)).toEqual([4, 4, 4]);
+    expect(library.reads).toBe(reads + 1);
+  });
+
+  it(`keeps the ${ALBUM_CACHE_SIZE} most recent albums`, async () => {
+    const ids = Array.from({ length: ALBUM_CACHE_SIZE + 1 }, (_, n) => `0b8a8a3e-9999-4c2e-9a51-${String(n).padStart(12, '0')}`);
+    for (const id of ids) library.photos.set(id, library.photos.get(ALBUM)!);
+    const look = async (albumId: string) => {
+      t.db.prepare('UPDATE trips SET photo_album_id = ? WHERE id = ?').run(albumId, trip.id);
+      await stats();
+    };
+    for (const id of ids) await look(id);
+    const reads = library.reads;
+    // The newest are still cached; the first one made room for the last.
+    await look(ids[ids.length - 1]!);
+    await look(ids[1]!);
+    expect(library.reads).toBe(reads);
+    await look(ids[0]!);
+    expect(library.reads).toBe(reads + 1);
   });
 
   it('leaves the library alone for accounts it is not shared with, and without a library', async () => {
@@ -153,7 +178,7 @@ describe('trip statistics', () => {
         const owner = await new Client(app.app).register();
         const own = await owner.createTrip();
         app.db.prepare('UPDATE trips SET photo_album_id = ? WHERE id = ?').run(ALBUM, own.id);
-        expect(await stats(own.id, owner)).toEqual({ heatSource: 'places', heat: [], photos: null, photosError: null });
+        expect(await stats(own.id, owner)).toEqual({ photos: null, photosError: null });
       }
       expect(library.reads).toBe(reads);
     } finally {

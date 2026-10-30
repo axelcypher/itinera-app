@@ -20,7 +20,7 @@ import { errorMessage } from '../../lib/api';
 import { formatRating } from '../../lib/format';
 import { routeQueryOptions, useConfig, usePlaceDetails } from '../../lib/queries';
 import { dayIndex, placeIdsInTrip, sectionColor, sectionLabel } from '../../lib/sections';
-import { StatsPanel, StatsToggle, TripHeatmap, useStatsOpen } from './stats/MapStats';
+import { StatsPanel, StatsToggle, TripHeatmap, useMapStats } from './stats/MapStats';
 import { fallbackLabel, legsByItem } from './travel';
 import { useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
@@ -342,7 +342,7 @@ function PoiCard({
 function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps & { mapId: string }) {
   const ui = useTripUi();
   const [poiPlaceId, setPoiPlaceId] = useState<string | null>(null);
-  const [statsOpen, toggleStats] = useStatsOpen();
+  const stats = useMapStats(trip);
   const days = trip.sections.filter((s) => s.type === 'day');
 
   const routes = useQueries({ queries: days.map((section) => routeQueryOptions(trip.id, section)) });
@@ -494,7 +494,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
             </div>
           </AdvancedMarker>
         ))}
-        {statsOpen && <TripHeatmap trip={trip} />}
+        <TripHeatmap points={stats.points} onFailed={stats.onHeatFailed} />
       </GoogleMap>
 
       {/* Below the day chips, clear of the place card, the phone's list/map toggle and Google's logo. */}
@@ -513,8 +513,8 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
         </button>
       )}
       <StatsToggle
-        open={statsOpen}
-        onToggle={toggleStats}
+        open={stats.open}
+        onToggle={stats.toggle}
         className={clsx(days.length > 0 ? 'top-14' : 'top-3', places.length > 0 ? 'right-16' : 'right-3')}
       />
       {(standIn || estimated) && (
@@ -553,7 +553,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
           ))}
         </div>
       )}
-      {statsOpen && <StatsPanel trip={trip} />}
+      {stats.open && <StatsPanel trip={trip} stats={stats} />}
 
       {poiPlaceId ? (
         <PoiCard key={poiPlaceId} trip={trip} actions={actions} placeId={poiPlaceId} onClose={() => setPoiPlaceId(null)} />

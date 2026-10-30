@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { heatCells, heatForDay, photoCounts, photoHeat, placeHeat, plannedHours } from './stats';
+import { heatCells, heatForDay, photoHeat, photoStats, placeHeat, plannedHours } from './stats';
 import type { Item, PhotoAsset, Section } from './types';
 
 const photo = (id: string, takenAt: string | null, lat: number | null, lng: number | null): PhotoAsset => ({
@@ -80,13 +80,17 @@ describe('heat cells', () => {
   });
 
   it('counts the album’s photos per day', () => {
-    const counts = photoCounts([
+    const counts = photoStats([
       photo('a', '2026-04-03T09:00', 35, 135),
       photo('b', '2026-04-02T10:00', null, null),
       photo('c', '2026-04-03T11:00', null, null),
       photo('d', null, 35, 135),
     ]);
     expect(counts).toEqual({
+      heat: [
+        { lat: 35, lng: 135, date: null, weight: 1 },
+        { lat: 35, lng: 135, date: '2026-04-03', weight: 1 },
+      ],
       total: 4,
       located: 2,
       byDate: [
@@ -96,7 +100,7 @@ describe('heat cells', () => {
     });
   });
 
-  it('falls back to the plan: planned hours as weight, an hour without times, hidden places left out', () => {
+  it('falls back to the days’ places: planned hours as weight, an hour without times; lists and hidden places left out', () => {
     const sections = [
       section('list', null, [place(35.6, 139.7)]),
       section('day', '2026-04-02', [
@@ -107,7 +111,6 @@ describe('heat cells', () => {
       ]),
     ];
     expect(placeHeat(sections)).toEqual([
-      { lat: 35.6, lng: 139.7, date: null, weight: 1 },
       { lat: 35.1, lng: 135.1, date: '2026-04-02', weight: 3.5 },
       { lat: 35.2, lng: 135.2, date: '2026-04-02', weight: 1 },
     ]);
