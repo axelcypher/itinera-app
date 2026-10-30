@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { keepPreviousData, queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
+  effectiveLegMinutes,
   effectiveLegMode,
   type RecommendationCategory,
   type Section,
@@ -22,6 +23,7 @@ export const keys = {
   savedPlaces: ['saved-places'] as const,
   apiTokens: ['api-tokens'] as const,
   albumPhotos: (albumId: string) => ['album-photos', albumId] as const,
+  tripStats: (tripId: string, albumId: string | null) => ['trip-stats', tripId, albumId] as const,
 };
 
 export const useConfig = () => useQuery({ queryKey: keys.config, queryFn: api.config, staleTime: Infinity });
@@ -40,11 +42,17 @@ const placesOf = (section: Section) => section.items.filter((i) => i.place);
 const placeIds = (section: Section) => placesOf(section).map((i) => i.id);
 /** The leg mode each place's leg has as the client shows it (null = day's mode). */
 const legModes = (section: Section) => placesOf(section).map((p, i, all) => effectiveLegMode(p, all[i + 1]?.id));
+/** The travel time entered by hand for each place's leg as the client shows it (null = the route's). */
+const legMinutes = (section: Section) => {
+  const modes = legModes(section);
+  return placesOf(section).map((p, i, all) => effectiveLegMinutes(p, all[i + 1]?.id, modes[i] ?? section.travelMode));
+};
 
-/** Changes whenever the legs of a day would change: travel modes, or which places follow each other. */
+/** Changes whenever the legs of a day would change: travel modes and times, or which places follow each other. */
 export function routeSignature(section: Section): string {
   const modes = legModes(section);
-  const places = placesOf(section).map((p, i) => `${p.id}@${p.place!.lat},${p.place!.lng}:${modes[i] ?? ''}`);
+  const minutes = legMinutes(section);
+  const places = placesOf(section).map((p, i) => `${p.id}@${p.place!.lat},${p.place!.lng}:${modes[i] ?? ''}:${minutes[i] ?? ''}`);
   return `${section.id}|${section.travelMode}|${places.join(';')}`;
 }
 
@@ -56,8 +64,8 @@ export const routeQueryOptions = (tripId: string, section: Section) => {
   const enabled = section.type === 'day' && placeIds(section).length > 1;
   return queryOptions({
     queryKey: keys.route(tripId, routeSignature(section)),
-    // Order and modes travel with the request, so the answer always matches this key.
-    queryFn: () => api.sectionRoute(tripId, section.id, placeIds(section), legModes(section)),
+    // Order, modes and times travel with the request, so the answer always matches this key.
+    queryFn: () => api.sectionRoute(tripId, section.id, placeIds(section), legModes(section), legMinutes(section)),
     enabled,
     // The server caches legs, and the key changes with every relevant edit.
     staleTime: Infinity,

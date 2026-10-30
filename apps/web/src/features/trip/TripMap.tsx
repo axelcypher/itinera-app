@@ -20,6 +20,7 @@ import { errorMessage } from '../../lib/api';
 import { formatRating } from '../../lib/format';
 import { routeQueryOptions, useConfig, usePlaceDetails } from '../../lib/queries';
 import { dayIndex, placeIdsInTrip, sectionColor, sectionLabel } from '../../lib/sections';
+import { StatsPanel, StatsToggle, TripHeatmap, useMapStats } from './stats/MapStats';
 import { fallbackLabel, legsByItem } from './travel';
 import { useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
@@ -341,6 +342,7 @@ function PoiCard({
 function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps & { mapId: string }) {
   const ui = useTripUi();
   const [poiPlaceId, setPoiPlaceId] = useState<string | null>(null);
+  const stats = useMapStats(trip);
   const days = trip.sections.filter((s) => s.type === 'day');
 
   const routes = useQueries({ queries: days.map((section) => routeQueryOptions(trip.id, section)) });
@@ -492,6 +494,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
             </div>
           </AdvancedMarker>
         ))}
+        <TripHeatmap points={stats.points} onStatus={stats.onHeatStatus} />
       </GoogleMap>
 
       {/* Below the day chips, clear of the place card, the phone's list/map toggle and Google's logo. */}
@@ -509,6 +512,11 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
           <Scan className="h-5 w-5" aria-hidden />
         </button>
       )}
+      <StatsToggle
+        open={stats.open}
+        onToggle={stats.toggle}
+        className={clsx(days.length > 0 ? 'top-14' : 'top-3', places.length > 0 ? 'right-16' : 'right-3')}
+      />
       {(standIn || estimated) && (
         <ul
           aria-label="Linien auf der Karte"
@@ -545,6 +553,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
           ))}
         </div>
       )}
+      {stats.open && <StatsPanel trip={trip} stats={stats} />}
 
       {poiPlaceId ? (
         <PoiCard key={poiPlaceId} trip={trip} actions={actions} placeId={poiPlaceId} onClose={() => setPoiPlaceId(null)} />

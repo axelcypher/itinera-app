@@ -4,7 +4,15 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities';
 import { ArrowDownWideNarrow, ChevronDown, Map as MapIcon, MoreHorizontal, Route, Sparkles, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
-import { effectiveLegMode, TRAVEL_MODES, type Item, type Reservation, type Section, type TripDetail } from '@itinera/shared';
+import {
+  effectiveLegMinutes,
+  effectiveLegMode,
+  TRAVEL_MODES,
+  type Item,
+  type Reservation,
+  type Section,
+  type TripDetail,
+} from '@itinera/shared';
 import { IconButton } from '../../components/ui/Button';
 import { InlineText } from '../../components/ui/InlineText';
 import { Menu } from '../../components/ui/Menu';
@@ -147,10 +155,11 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
               {segments.length > 0 && (
                 <>
                   {' · '}
-                  {segments.some((s) => s.estimated) && 'ca. '}
+                  {segments.some((s) => s.estimated && !s.manual) && 'ca. '}
                   {formatDuration(totals.seconds)}
-                  {/* The mode word only fits when every leg uses the same one (a car route standing in for transit does not). */}
-                  {segments.every((s) => s.mode === section.travelMode && !s.fallbackMode) &&
+                  {/* The mode word only fits when every leg uses the same one (a car route standing in for transit
+                      does not, unless its time was entered by hand). */}
+                  {segments.every((s) => s.mode === section.travelMode && (!s.fallbackMode || s.manual)) &&
                     ` ${TRAVEL_MODE_INFO[section.travelMode].label.toLowerCase()}`}
                   {' · '}
                   {formatDistance(totals.meters)}
@@ -264,6 +273,7 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
                 const item = row.item;
                 const segment = legs.get(item.id);
                 const next = segment && items.find((i) => i.id === segment.toItemId);
+                const legMode = next ? effectiveLegMode(item, next.id) : null;
                 const number = isDay && item.place ? ++placeNumber : null;
                 return (
                   <Fragment key={item.id}>
@@ -293,8 +303,12 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
                         from={item.place}
                         to={next.place}
                         dayMode={section.travelMode}
-                        legMode={effectiveLegMode(item, next.id)}
-                        onChangeMode={(legMode) => void actions.updateItem(item.id, { legMode, legTo: legMode ? next.id : null })}
+                        legMode={legMode}
+                        legMinutes={effectiveLegMinutes(item, next.id, legMode ?? section.travelMode)}
+                        onChangeMode={(mode) => void actions.updateItem(item.id, { legMode: mode, legTo: mode ? next.id : null })}
+                        onChangeMinutes={(minutes) =>
+                          actions.setLegMinutes(item.id, minutes, next.id, legMode ?? section.travelMode)
+                        }
                       />
                     )}
                   </Fragment>

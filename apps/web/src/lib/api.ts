@@ -28,6 +28,7 @@ import type {
   TripCover,
   TripDetail,
   TripMutationResult,
+  TripStats,
   TripSummary,
   UpdateExpenseInput,
   UpdateItemInput,
@@ -171,6 +172,7 @@ export const api = {
   deleteCalendarFeed: (id: string) => request<TripMutationResult>(`/trips/${id}/calendar-feed`, { method: 'DELETE' }),
   recommendations: (id: string, category: RecommendationCategory) =>
     request<PlaceSnapshot[]>(`/trips/${id}/recommendations?${query({ category })}`),
+  tripStats: (id: string) => request<TripStats>(`/trips/${id}/stats`),
 
   createSection: (tripId: string, input: CreateSectionInput) =>
     request<TripMutationResult>(`/trips/${tripId}/sections`, { method: 'POST', body: input }),
@@ -181,9 +183,19 @@ export const api = {
   optimizeSection: (tripId: string, sectionId: string, options: { fixStart: boolean; fixEnd: boolean }) =>
     request<TripMutationResult>(`/trips/${tripId}/sections/${sectionId}/optimize`, { method: 'POST', body: options }),
   /** Legs for the places in exactly this order (the client's current view, which may be ahead of the server). */
-  sectionRoute: (tripId: string, sectionId: string, placeItemIds: string[], legModes: (TravelMode | null)[]) =>
+  sectionRoute: (
+    tripId: string,
+    sectionId: string,
+    placeItemIds: string[],
+    legModes: (TravelMode | null)[],
+    legMinutes: (number | null)[],
+  ) =>
     request<SectionRoute>(
-      `/trips/${tripId}/sections/${sectionId}/route?${query({ items: placeItemIds.join(','), modes: legModes.map((m) => m ?? '').join(',') })}`,
+      `/trips/${tripId}/sections/${sectionId}/route?${query({
+        items: placeItemIds.join(','),
+        modes: legModes.map((m) => m ?? '').join(','),
+        minutes: legMinutes.map((m) => m ?? '').join(','),
+      })}`,
     ),
 
   createItem: (tripId: string, sectionId: string, input: CreateItemInput) =>

@@ -73,6 +73,9 @@ export interface ItemRow {
   place_json: string | null;
   leg_mode: TravelMode | null;
   leg_to: string | null;
+  leg_minutes: number | null;
+  leg_minutes_to: string | null;
+  leg_minutes_mode: TravelMode | null;
   hidden_on_map: number;
   created_at: string;
 }
@@ -174,6 +177,9 @@ export const toItem = (row: ItemRow): Item => ({
   place: parsePlace(row.place_json),
   legMode: row.leg_mode,
   legTo: row.leg_to,
+  legMinutes: row.leg_minutes,
+  legMinutesTo: row.leg_minutes_to,
+  legMinutesMode: row.leg_minutes_mode,
   hiddenOnMap: row.hidden_on_map === 1,
   createdAt: row.created_at,
 });

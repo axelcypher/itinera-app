@@ -1,5 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify';
 import {
+  FLIGHT_ESTIMATE_METERS,
   haversineMeters,
   type AutocompleteSuggestion,
   type LatLng,
@@ -27,9 +28,10 @@ const TRANSIT_NO_ROUTE_TTL_MS = 7 * DAY_MS;
 /**
  * Beyond this straight-line distance a transit leg is a flight (Frankfurt → Doha) or an overnight
  * train: no car route stands in for it, which would cost a Routes call and show a days-long drive as
- * if it were the real thing. Long Shinkansen legs (Tokyo → Hakata, about 880 km) stay below it.
+ * if it were the real thing; its estimate assumes a flight. Long Shinkansen legs (Tokyo → Hakata,
+ * about 880 km) stay below it.
  */
-const MAX_FALLBACK_METERS = 1_000_000;
+const MAX_FALLBACK_METERS = FLIGHT_ESTIMATE_METERS;
 const PHOTO_TTL_MS = 60 * 60 * 1000;
 const PHOTO_CACHE_LIMIT = 2000;
 const PHOTO_NAME = /^places\/([A-Za-z0-9_-]+)\/photos\/[A-Za-z0-9_-]+$/;

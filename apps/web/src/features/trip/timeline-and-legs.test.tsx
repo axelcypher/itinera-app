@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Reservation, RouteSegment, TripDetail } from '@itinera/shared';
 import { ToastProvider } from '../../components/ui/Toast';
@@ -73,20 +73,27 @@ describe('TravelLeg', () => {
     polyline: null,
     estimated: false,
     fallbackMode: null,
+    manual: false,
   };
+
+  type LegProps = Partial<ComponentProps<typeof TravelLeg>>;
+  const leg = (props: LegProps = {}) => (
+    <TravelLeg
+      segment={segment}
+      from={place('Tokio')}
+      to={place('Kyoto')}
+      dayMode="DRIVE"
+      legMode={null}
+      legMinutes={null}
+      onChangeMode={vi.fn()}
+      onChangeMinutes={vi.fn()}
+      {...props}
+    />
+  );
 
   it('offers the travel mode of this leg as radio items and reports the choice', async () => {
     const onChangeMode = vi.fn();
-    render(
-      <TravelLeg
-        segment={segment}
-        from={place('A')}
-        to={place('B')}
-        dayMode="DRIVE"
-        legMode={null}
-        onChangeMode={onChangeMode}
-      />,
-    );
+    render(leg({ onChangeMode }));
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /Verkehrsmittel dieser Etappe/ }));
     expect(screen.getByRole('menuitemradio', { name: /Wie der Tag/ })).toHaveAttribute('aria-checked', 'true');
@@ -97,19 +104,180 @@ describe('TravelLeg', () => {
 
   it('says when the car route stands in for a transit leg without a connection', () => {
     const fallback: RouteSegment = { ...segment, mode: 'TRANSIT', polyline: 'abc', fallbackMode: 'DRIVE' };
-    const leg = (s: RouteSegment, legMode: 'WALK' | null = null) => (
-      <TravelLeg segment={s} from={place('A')} to={place('B')} dayMode="TRANSIT" legMode={legMode} onChangeMode={vi.fn()} />
-    );
-    const { rerender } = render(leg(fallback));
+    const { rerender } = render(leg({ segment: fallback, dayMode: 'TRANSIT' }));
     // The reason in short on the card, in full on hover.
     expect(screen.getByTitle('Auto-Route – keine ÖPNV-Verbindung gefunden')).toHaveTextContent('Auto-Route (kein ÖPNV)');
-    expect(screen.getByText(/10 Min\. · 4 km/)).not.toHaveTextContent('ca.');
+    expect(screen.getByRole('button', { name: 'Fahrzeit 10 Min. ändern' })).toBeInTheDocument();
+    expect(screen.getByText('4 km')).toBeInTheDocument();
 
     // A leg on its own route says nothing, nor does the old answer while another mode is loading.
-    rerender(leg({ ...segment, mode: 'TRANSIT' }));
+    rerender(leg({ segment: { ...segment, mode: 'TRANSIT' }, dayMode: 'TRANSIT' }));
     expect(screen.queryByText(/Auto-Route/)).not.toBeInTheDocument();
-    rerender(leg(fallback, 'WALK'));
+    rerender(leg({ segment: fallback, dayMode: 'TRANSIT', legMode: 'WALK' }));
     expect(screen.queryByText(/Auto-Route/)).not.toBeInTheDocument();
+  });
+
+  it('opens exactly this leg in Google Maps, in the mode it shows', () => {
+    const from = { ...place('Tokio', 35.68, 139.77), placeId: 'ChIJtokyo' };
+    const to = { ...place('Kyoto', 34.99, 135.76), placeId: 'ChIJkyoto' };
+    const { rerender } = render(leg({ from, to, dayMode: 'TRANSIT', segment: { ...segment, mode: 'TRANSIT' } }));
+    const link = () => screen.getByRole('link', { name: 'Etappe Tokio → Kyoto in Google Maps öffnen' });
+    expect(link()).toHaveAttribute('target', '_blank');
+    expect(link()).toHaveAttribute('rel', 'noopener noreferrer');
+    const params = () => Object.fromEntries(new URL(link().getAttribute('href')!).searchParams);
+    expect(params()).toEqual({
+      api: '1',
+      origin: '35.68,139.77',
+      origin_place_id: 'ChIJtokyo',
+      destination: '34.99,135.76',
+      destination_place_id: 'ChIJkyoto',
+      travelmode: 'transit',
+    });
+    rerender(leg({ from, to, dayMode: 'TRANSIT', legMode: 'WALK' }));
+    expect(params().travelmode).toBe('walking');
+    rerender(leg({ from, to, dayMode: 'BICYCLE' }));
+    expect(params().travelmode).toBe('bicycling');
+    rerender(leg({ from, to }));
+    expect(params().travelmode).toBe('driving');
+  });
+
+  it('takes a travel time as h:mm or minutes; Enter saves, focus returns and the value is announced', async () => {
+    const onChangeMinutes = vi.fn();
+    render(leg({ onChangeMinutes }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Fahrzeit 10 Min. ändern' }));
+    const input = screen.getByRole('textbox', { name: 'Fahrzeit Tokio → Kyoto' });
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('');
+    expect(input).toHaveAccessibleDescription(/Minuten oder Std\.:Min\./);
+
+    await user.type(input, 'zwei Stunden{Enter}');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAccessibleDescription(/Bitte Minuten \(135\) oder Std\.:Min\. \(2:15\)/);
+    expect(screen.getByRole('status')).toHaveTextContent('Bitte Minuten (135) oder Std.:Min. (2:15) eingeben');
+    expect(onChangeMinutes).not.toHaveBeenCalled();
+
+    // Leaving the field with something unreadable keeps it open with the error instead of dropping it.
+    await user.tab();
+    expect(screen.getByRole('textbox', { name: 'Fahrzeit Tokio → Kyoto' })).toHaveValue('zwei Stunden');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(onChangeMinutes).not.toHaveBeenCalled();
+
+    await user.clear(input);
+    await user.type(input, '2 hr 15 min{Enter}');
+    expect(onChangeMinutes).toHaveBeenCalledWith(135);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Fahrzeit .* ändern$/ })).toHaveFocus();
+    expect(screen.getByRole('status')).toHaveTextContent('Fahrzeit 2 Std. 15 Min. gespeichert');
+
+    // The keyboard alone: Enter on the time opens the field again.
+    await user.keyboard('{Enter}');
+    await user.type(screen.getByRole('textbox'), '45{Enter}');
+    expect(onChangeMinutes).toHaveBeenLastCalledWith(45);
+  });
+
+  it('cancels with Escape without saving', async () => {
+    const onChangeMinutes = vi.fn();
+    render(leg({ onChangeMinutes }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Fahrzeit 10 Min. ändern' }));
+    await user.type(screen.getByRole('textbox'), '90{Escape}');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fahrzeit 10 Min. ändern' })).toHaveFocus();
+    expect(onChangeMinutes).not.toHaveBeenCalled();
+  });
+
+  it('marks a time entered by hand and resets it to the automatic one', async () => {
+    const onChangeMinutes = vi.fn();
+    const estimated: RouteSegment = { ...segment, estimated: true, durationSeconds: 21_600 };
+    const { rerender } = render(leg({ segment: estimated, legMinutes: 135, onChangeMinutes }));
+    // The time entered is no estimate; the distance still is.
+    const time = screen.getByRole('button', { name: 'Fahrzeit 2 Std. 15 Min. (manuell) ändern' });
+    expect(time).toHaveTextContent(/^2 Std\. 15 Min\.$/);
+    expect(screen.getByText('manuell')).toBeInTheDocument();
+    expect(screen.getByText(/ca\. 4 km/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /hier eintragen/ })).not.toBeInTheDocument();
+
+    // Editing starts from the time entered.
+    const user = userEvent.setup();
+    await user.click(time);
+    expect(screen.getByRole('textbox')).toHaveValue('2:15');
+    await user.keyboard('{Escape}');
+
+    await user.click(screen.getByRole('button', { name: 'Automatische Fahrzeit verwenden' }));
+    expect(onChangeMinutes).toHaveBeenCalledWith(null);
+    expect(screen.getByRole('status')).toHaveTextContent('Fahrzeit wieder automatisch');
+    // The old answer (still the manual time) shows dimmed until the route's comes.
+    rerender(leg({ segment: { ...estimated, manual: true, durationSeconds: 8100 }, legMinutes: null, onChangeMinutes }));
+    expect(screen.queryByText('manuell')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Fahrzeit .* ändern$/ })).toHaveFocus();
+
+    // An empty field goes back to the automatic time as well.
+    rerender(leg({ segment: estimated, legMinutes: 135, onChangeMinutes }));
+    await user.click(screen.getByRole('button', { name: /^Fahrzeit .* ändern$/ }));
+    await user.clear(screen.getByRole('textbox'));
+    await user.keyboard('{Enter}');
+    expect(onChangeMinutes).toHaveBeenLastCalledWith(null);
+  });
+
+  it('points to Google Maps where Google had no time of its own', async () => {
+    const fallback: RouteSegment = { ...segment, mode: 'TRANSIT', fallbackMode: 'DRIVE', durationSeconds: 21_600 };
+    const onChangeMinutes = vi.fn();
+    const { rerender } = render(leg({ segment: fallback, dayMode: 'TRANSIT', onChangeMinutes }));
+    expect(screen.getByText(/Keine ÖPNV-Zeit von Google\. Zeit in Google Maps nachsehen und/)).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Fahrzeit Tokio → Kyoto hier eintragen' }));
+    await user.type(screen.getByRole('textbox', { name: 'Fahrzeit Tokio → Kyoto' }), '2:15{Enter}');
+    expect(onChangeMinutes).toHaveBeenCalledWith(135);
+
+    rerender(leg({ segment: fallback, dayMode: 'TRANSIT', legMinutes: 135, onChangeMinutes }));
+    expect(screen.queryByText(/Keine ÖPNV-Zeit/)).not.toBeInTheDocument();
+    rerender(leg({ segment: { ...segment, estimated: true } }));
+    expect(screen.getByText(/Nur geschätzt\./)).toBeInTheDocument();
+    rerender(leg());
+    expect(screen.queryByText(/nachsehen/)).not.toBeInTheDocument();
+  });
+
+  it('labels a leg over 1000 km without a route as a flight estimate', () => {
+    const doha = place('Doha', 25.27, 51.61);
+    const narita = place('Narita', 35.77, 140.39);
+    const flight: RouteSegment = { ...segment, mode: 'TRANSIT', estimated: true, durationSeconds: 44_500 };
+    const { rerender } = render(leg({ segment: flight, dayMode: 'TRANSIT', from: doha, to: narita }));
+    expect(screen.getByTitle(/als Flug geschätzt/)).toHaveTextContent('Flug (geschätzt)');
+    expect(screen.getByRole('button', { name: 'Fahrzeit ca. 12 Std. 22 Min. ändern' })).toBeInTheDocument();
+    expect(screen.getByText(/Als Flug geschätzt\./)).toBeInTheDocument();
+    // A time entered by hand wins: no flight label, and the distance is the great circle.
+    rerender(leg({ segment: { ...flight, manual: true }, dayMode: 'TRANSIT', from: doha, to: narita, legMinutes: 600 }));
+    expect(screen.queryByText('Flug (geschätzt)')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fahrzeit 10 Std. (manuell) ändern' })).toBeInTheDocument();
+    expect(screen.getByText('Luftlinie 4 km')).toBeInTheDocument();
+    // Close by, an estimate is a straight line, not a flight.
+    rerender(leg({ segment: flight, dayMode: 'TRANSIT' }));
+    expect(screen.queryByText('Flug (geschätzt)')).not.toBeInTheDocument();
+  });
+
+  it('announces every refused entry and lets the mouse discard it', async () => {
+    const onChangeMinutes = vi.fn();
+    render(leg({ onChangeMinutes }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Fahrzeit 10 Min. ändern' }));
+    await user.type(screen.getByRole('textbox'), 'bald{Enter}');
+    const first = screen.getByRole('status').textContent;
+    await user.keyboard('{Enter}');
+    const second = screen.getByRole('status').textContent;
+    expect(first).toMatch(/^Bitte Minuten/);
+    expect(second).not.toBe(first);
+    expect(second!.trim()).toBe(first!.trim());
+
+    // The field stays open on blur with something unreadable; × throws the entry away.
+    await user.click(screen.getByRole('button', { name: 'Eingabe verwerfen' }));
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fahrzeit 10 Min. ändern' })).toHaveFocus();
+    // Also with something valid typed: discarding never saves it.
+    await user.click(screen.getByRole('button', { name: 'Fahrzeit 10 Min. ändern' }));
+    await user.type(screen.getByRole('textbox'), '2:15');
+    await user.click(screen.getByRole('button', { name: 'Eingabe verwerfen' }));
+    expect(onChangeMinutes).not.toHaveBeenCalled();
   });
 });
 

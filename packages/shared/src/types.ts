@@ -155,6 +155,15 @@ export interface Item {
   legMode: TravelMode | null;
   legTo: string | null;
   /**
+   * Travel time in minutes entered by hand for the leg from this place (e.g. read from Google Maps,
+   * where the Routes API has no transit). Like `legMode`, it belongs to the leg it was entered for:
+   * it only applies while `legMinutesTo` follows and the leg still has `legMinutesMode` (see
+   * effectiveLegMinutes); otherwise the route's own time is used.
+   */
+  legMinutes: number | null;
+  legMinutesTo: string | null;
+  legMinutesMode: TravelMode | null;
+  /**
    * Left out of the map (no marker, no route line, not part of the fitted view), e.g. a stopover on
    * another continent; it stays in the plan.
    */
@@ -371,6 +380,11 @@ export interface RouteSegment {
    * route); null when the leg is the requested mode's own route or an estimate.
    */
   fallbackMode: TravelMode | null;
+  /**
+   * `durationSeconds` is the travel time entered by hand for this leg instead of the route's;
+   * distance and polyline still come from the route (or the estimate, or the stand-in route).
+   */
+  manual: boolean;
 }
 
 export interface SectionRoute {

@@ -480,6 +480,10 @@ export class TripStore {
       leg_mode: patch.legMode,
       // Clearing the mode clears its target; setting one always comes with the target (schema).
       leg_to: patch.legMode === null ? null : patch.legTo,
+      // The same for a time and its leg (place and mode): set together (schema), cleared together.
+      leg_minutes: patch.legMinutes,
+      leg_minutes_to: patch.legMinutes === null ? null : patch.legMinutesTo,
+      leg_minutes_mode: patch.legMinutes === null ? null : patch.legMinutesMode,
       hidden_on_map: patch.hiddenOnMap === undefined ? undefined : patch.hiddenOnMap ? 1 : 0,
     });
     return this.getItem(itemId);

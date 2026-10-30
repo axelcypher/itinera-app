@@ -27,6 +27,7 @@ import { MCP_PATH, mcpRoutes } from './routes/mcp';
 import { photoRoutes } from './routes/photos';
 import { savedPlacesRoutes } from './routes/saved';
 import { shareRoutes } from './routes/share';
+import { statsRoutes } from './routes/stats';
 import { tokenRoutes } from './routes/tokens';
 import { SavedPlacesStore } from './saved/store';
 import { placesRoutes } from './routes/places';
@@ -250,6 +251,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     await exportRoutes(api, ctx);
     await photoRoutes(api, ctx);
     await coverRoutes(api, ctx);
+    await statsRoutes(api, ctx);
     await shareRoutes(api, ctx);
     await savedPlacesRoutes(api, ctx);
     await tokenRoutes(api, ctx);
