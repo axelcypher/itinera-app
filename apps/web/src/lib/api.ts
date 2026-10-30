@@ -22,8 +22,10 @@ import type {
   SavedPlace,
   SavePhotosInput,
   SectionRoute,
+  SetCoverInput,
   ShareLinkResult,
   TravelMode,
+  TripCover,
   TripDetail,
   TripMutationResult,
   TripStats,
@@ -123,11 +125,17 @@ export const libraryPhotoUrl = (assetId: string, size: 'thumbnail' | 'preview' =
 /** The media of a public link, through its own proxies (they serve only the shared trip). */
 export const publicUrls = (token: string) => {
   const base = `/api/public/${encodeURIComponent(token)}`;
+  const placePhoto = (photoName: string, width: number) => `${base}/place-photo?${query({ name: photoName, w: width })}`;
   return {
     photo: (photoId: string, size: 'thumbnail' | 'preview') => `${base}/photos/${encodeURIComponent(photoId)}?${query({ size })}`,
-    placePhoto: (photoName: string, width: number) => `${base}/place-photo?${query({ name: photoName, w: width })}`,
+    placePhoto,
+    cover: (cover: TripCover, width: number) =>
+      cover.kind === 'google' ? placePhoto(cover.photoName, width) : `${base}/cover?${query({ v: cover.version })}`,
   };
 };
+/** The trip's cover: a Google photo through the places proxy, an own one (upload or Immich) through the trip. */
+export const coverUrl = (tripId: string, cover: TripCover, width: number) =>
+  cover.kind === 'google' ? photoUrl(cover.photoName, width) : `/api/trips/${tripId}/cover?${query({ v: cover.version })}`;
 export const attachmentUrl = (tripId: string, attachmentId: string) => `/api/trips/${tripId}/attachments/${attachmentId}`;
 
 export type ExportFormat = 'ics' | 'kml' | 'json';
@@ -223,6 +231,17 @@ export const api = {
   },
   deleteAttachment: (tripId: string, id: string) =>
     request<TripMutationResult>(`/trips/${tripId}/attachments/${id}`, { method: 'DELETE' }),
+
+  setCover: (tripId: string, input: SetCoverInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/cover`, { method: 'PUT', body: input }),
+  uploadCover: (tripId: string, image: Blob, filename: string) => {
+    const form = new FormData();
+    form.append('file', image, filename);
+    return request<TripMutationResult>(`/trips/${tripId}/cover/upload`, { method: 'POST', body: form });
+  },
+  setCoverPosition: (tripId: string, position: number) =>
+    request<TripMutationResult>(`/trips/${tripId}/cover`, { method: 'PATCH', body: { position } }),
+  resetCover: (tripId: string) => request<TripMutationResult>(`/trips/${tripId}/cover`, { method: 'DELETE' }),
 
   savedPlaces: () => request<SavedPlace[]>('/saved-places'),
   savePlace: (input: CreateSavedPlaceInput) => request<SavedPlace>('/saved-places', { method: 'POST', body: input }),

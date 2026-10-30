@@ -1,10 +1,13 @@
+import { createHash } from 'node:crypto';
 import type {
   Attachment,
+  CoverKind,
   Expense,
   ExpenseCategory,
   Item,
   ItemPhoto,
   ItemType,
+  PlacePhoto,
   PlaceSnapshot,
   Reservation,
   ReservationType,
@@ -12,6 +15,7 @@ import type {
   SectionType,
   TravelMode,
   Trip,
+  TripCover,
 } from '@itinera/shared';
 
 // Row shapes as SQLite returns them, and their mapping to API objects.
@@ -33,6 +37,11 @@ export interface TripRow {
   share_notes: number;
   notes: string;
   cover_photo_name: string | null;
+  cover_kind: CoverKind;
+  cover_ref: string | null;
+  cover_type: string | null;
+  cover_credit: string | null;
+  cover_position: number;
   budget: number | null;
   currency: string;
   created_at: string;
@@ -119,6 +128,20 @@ export interface ItemPhotoRow {
   created_at: string;
 }
 
+/** Changes with the picture without naming its asset or file. */
+const coverVersion = (ref: string) => createHash('sha256').update(ref).digest('hex').slice(0, 16);
+
+export function toCover(row: TripRow): TripCover | null {
+  const position = row.cover_position;
+  if (row.cover_kind === 'immich' && row.cover_ref) {
+    return { kind: 'immich', assetId: row.cover_ref, version: coverVersion(row.cover_ref), position };
+  }
+  if (row.cover_kind === 'upload' && row.cover_ref) return { kind: 'upload', version: coverVersion(row.cover_ref), position };
+  if (!row.cover_photo_name) return null;
+  const credit = row.cover_credit ? (JSON.parse(row.cover_credit) as PlacePhoto['attributions']) : [];
+  return { kind: 'google', photoName: row.cover_photo_name, credit, position };
+}
+
 const parsePlace = (json: string | null): PlaceSnapshot | null => (json ? (JSON.parse(json) as PlaceSnapshot) : null);
 
 export const toTrip = (row: TripRow): Trip => ({
@@ -134,7 +157,7 @@ export const toTrip = (row: TripRow): Trip => ({
   endDate: row.end_date,
   timeZone: row.time_zone,
   notes: row.notes,
-  coverPhotoName: row.cover_photo_name,
+  cover: toCover(row),
   budget: row.budget,
   currency: row.currency,
   createdAt: row.created_at,

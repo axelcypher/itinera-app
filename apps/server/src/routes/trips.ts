@@ -70,6 +70,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
       startDate: input.startDate,
       endDate: input.endDate,
       coverPhotoName: place.photoName,
+      coverCredit: (place.photoName && ctx.places.cachedPhoto(input.destinationPlaceId, place.photoName)?.attributions) || [],
       timeZone: timeZoneAt(place.lat, place.lng),
     });
     return reply.status(201).send(tripResult(ctx, id, id));

@@ -7,7 +7,7 @@ Tage per Drag & Drop planen, Fahrzeiten und Routen auf der Karte sehen, Reservie
 
 | Bereich | Was es kann |
 | --- | --- |
-| **Reisen** | Reiseziel per Google-Suche, Zeitraum (bis 90 Tage), Titelbild vom Ziel, Übersicht anstehender/vergangener Reisen |
+| **Reisen** | Reiseziel per Google-Suche, Zeitraum (bis 90 Tage), Titelbild vom Ziel – oder selbst gewählt: ein Google-Foto der Orte, ein Foto aus dem Immich-Album oder ein eigenes Bild (im Browser verkleinert, Bildausschnitt wählbar), Übersicht anstehender/vergangener Reisen |
 | **Planer** | Listen („Orte zum Besuchen", eigene Listen), Checklisten, ein Abschnitt pro Tag mit Untertitel |
 | **Orte** | Google-Autovervollständigung (am Ziel gewichtet), Details (Fotos, Öffnungszeiten, Website, Telefon, Bewertung), Notizen, Uhrzeiten |
 | **Drag & Drop** | Orte und Notizen innerhalb und zwischen Listen/Tagen verschieben (Maus und Tastatur, deutsche Screenreader-Ansagen), „Verschieben nach …"-Menü, „Nach Uhrzeit sortieren" |
@@ -48,7 +48,7 @@ deploy/homelab  Vorlagen für gitops-homelab (Komodo-Stack, Compose mit Traefik,
   optionaler `SETUP_TOKEN` für die Registrierung, Google-Fehlertexte nur im Log. Zugriffstokens für KI-Assistenten
   (`Authorization: Bearer`) werden nur gehasht gespeichert und ignorieren Cookies; sie erreichen nur `/mcp` und die
   API-Routen, die dessen Werkzeuge aufrufen (Liste `TOKEN_ROUTES`) – nicht Anmeldung, Tokens, Freigabelinks, Kalender-Abos,
-  Exporte, Anhänge, Fotos oder das Löschen von Reisen.
+  Exporte, Anhänge, Fotos, das Titelbild oder das Löschen von Reisen.
 - **Betrieb**: Migrationen beim Start, stündliches Housekeeping (Sessions, Cache, gelöschte Einträge), täglicher
   konsistenter SQLite-Snapshot in `/data/backups`, Suchbegriffe aus Query-Strings landen nicht im Log.
 
@@ -126,7 +126,7 @@ sonst jemand eine eingetragene Adresse zuerst registrieren.
    Rate-Limits); Änderungen erscheinen sofort im Planer, gelöschte Einträge lassen sich 24 h wiederherstellen.
 
 Ein Token sieht und ändert alle Reisen seines Kontos, aber nur über diese Werkzeuge: Reisen löschen oder teilen,
-Kalender-Abos, Exporte, Anhänge, Fotos, Konto und Tokens bleiben der Anmeldung im Browser vorbehalten. Im selben Dialog
+Kalender-Abos, Exporte, Anhänge, Fotos, Titelbild, Konto und Tokens bleiben der Anmeldung im Browser vorbehalten. Im selben Dialog
 stehen alle Zugriffe mit letzter Nutzung; nicht mehr gebrauchte dort widerrufen (höchstens 20 pro Konto).
 
 ## Deployment (Komodo)

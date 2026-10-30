@@ -7,12 +7,15 @@ import {
   shownPhotos,
   type PublicTrip,
   type ShareLinkResult,
+  type TripCover,
   type TripDetail,
   type TripMutationResult,
 } from '@itinera/shared';
 import { GOOGLE_RATE_LIMIT, idParam, PHOTO_RATE_LIMIT, requireTrip, type AppContext } from '../context';
 import { HttpError, notFound, parse } from '../http/errors';
 import { PhotoLibraryError } from '../photos/immich';
+import { TripCovers } from '../trips/covers';
+import { sendCover } from './cover';
 import { mayUsePhotos } from './photos';
 
 const SHARE_TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -33,7 +36,8 @@ const publicPlacePhotoSchema = z.object({
  * and places from lists only where they have photos (lists are ideas, often private ones). No notes
  * or to-dos, bookings, costs, files or trip notes; the places' notes only when the link was made
  * with them; the photos only while the owner may use the photo library, never the hidden ones, and
- * without their Immich ids (the link addresses them by their own id).
+ * without their Immich ids (the link addresses them by their own id). An Immich cover follows the
+ * photos (without its id, and not when it is a hidden one); an uploaded one is always shown.
  */
 export function toPublicTrip(trip: TripDetail, { notes, photos }: { notes: boolean; photos: boolean }): PublicTrip {
   // A list place whose photos are all hidden is left out like one without photos.
@@ -51,12 +55,19 @@ export function toPublicTrip(trip: TripDetail, { notes, photos }: { notes: boole
       return { ...section, items, ...(blank && { title: '', subtitle: '' }) };
     });
   const places = new Set(sections.flatMap((s) => s.items.map((i) => i.id)));
+  let cover: TripCover | null = trip.cover;
+  if (cover?.kind === 'immich') {
+    // A photo hidden from the link is hidden as the cover too.
+    const assetId = cover.assetId;
+    const hidden = trip.photos.some((p) => p.hidden && p.assetId === assetId);
+    cover = photos && !hidden ? { ...cover, assetId: '' } : null;
+  }
   return {
     title: trip.title,
     destination: trip.destination,
     startDate: trip.startDate,
     endDate: trip.endDate,
-    coverPhotoName: trip.coverPhotoName,
+    cover,
     sections,
     // Shown ones only, so their hidden flag says nothing.
     photos: shown.filter((p) => places.has(p.itemId)).map(({ hidden: _hidden, ...p }) => ({ ...p, assetId: '' })),
@@ -72,6 +83,8 @@ function placeIdsOf(trip: PublicTrip): Set<string> {
 }
 
 export async function shareRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
+  const covers = new TripCovers(ctx.db);
+
   // ------------------------------------------------------------ the owner's side
 
   // A new link replaces (and so revokes) the old one.
@@ -123,12 +136,13 @@ export async function shareRoutes(app: FastifyInstance, ctx: AppContext): Promis
     const { name, w } = parse(publicPlacePhotoSchema, request.query);
     // Photo names carry their place (places/<placeId>/photos/<photo>). Only names this server handed
     // out for the trip's places count: a made-up one must not cost a Google call.
+    // The cover may show a place the link leaves out (from a list), so it counts on its own.
     const placeId = name.split('/')[1]!;
     const known =
-      placeIdsOf(trip).has(placeId) &&
-      (name === trip.coverPhotoName ||
-        trip.sections.some((s) => s.items.some((i) => i.place?.photoName === name)) ||
-        ctx.places.cachedPhotoNames(placeId).includes(name));
+      (trip.cover?.kind === 'google' && name === trip.cover.photoName) ||
+      (placeIdsOf(trip).has(placeId) &&
+        (trip.sections.some((s) => s.items.some((i) => i.place?.photoName === name)) ||
+          ctx.places.cachedPhotoNames(placeId).includes(name)));
     if (!known) throw notFound('Foto');
     const url = await ctx.places.photoUrl(name, w);
     if (!url) throw notFound('Foto');
@@ -153,5 +167,17 @@ export async function shareRoutes(app: FastifyInstance, ctx: AppContext): Promis
     if (!image) throw notFound('Foto');
     // Not "immutable": after the link is revoked, a viewer's browser should not keep it for a week.
     return reply.header('Cache-Control', 'private, max-age=3600').type(image.contentType).send(image.data);
+  });
+
+  // Only the trip's own cover: its uploaded file, or the one Immich photo chosen for it.
+  app.get('/api/public/:token/cover', PUBLIC_THUMBNAIL_LIMIT, async (request, reply) => {
+    const { trip, detail, photos } = shared(request, reply);
+    return sendCover(ctx, request, reply, {
+      cover: trip.cover,
+      stored: covers.find(detail.id)!,
+      library: photos,
+      // Not "immutable": after the link is revoked, a viewer's browser should not keep it for a week.
+      cacheControl: 'private, max-age=3600',
+    });
   });
 }

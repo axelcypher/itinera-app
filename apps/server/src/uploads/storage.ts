@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
 import type { FastifyBaseLogger } from 'fastify';
 
-/** Attachment files on disk, named by random keys; the original filename lives only in the database. */
+/** Attachment and cover files on disk, named by random keys; the original filename lives only in the database. */
 export class UploadStorage {
   constructor(private readonly dir: string) {
     fs.mkdirSync(dir, { recursive: true });
@@ -40,6 +40,18 @@ export class UploadStorage {
     return fs.createReadStream(this.resolve(key));
   }
 
+  /** The first `bytes` bytes of a file (fewer when it is shorter), e.g. to check its type by its signature. */
+  async head(key: string, bytes: number): Promise<Buffer> {
+    const handle = await fsp.open(this.resolve(key), 'r');
+    try {
+      const buffer = Buffer.alloc(bytes);
+      const { bytesRead } = await handle.read(buffer, 0, bytes, 0);
+      return buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+  }
+
   async remove(key: string): Promise<void> {
     await fsp.rm(this.resolve(key), { force: true });
   }
@@ -53,7 +65,7 @@ export class UploadStorage {
     }
   }
 
-  /** Deletes files no attachment row points to (left over from crashes mid-upload). */
+  /** Deletes files no attachment or cover points to (left over from crashes mid-upload). */
   async sweepOrphans(knownKeys: Set<string>, log: FastifyBaseLogger): Promise<number> {
     const files = await fsp.readdir(this.dir);
     const orphans = files.filter((name) => UploadStorage.KEY.test(name) && !knownKeys.has(name));

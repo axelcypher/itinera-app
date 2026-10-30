@@ -5,6 +5,7 @@ import {
   type Destination,
   type Item,
   type ItemType,
+  type PlacePhoto,
   type PlaceSnapshot,
   type ReorderItemsInput,
   type Section,
@@ -124,6 +125,8 @@ export class TripStore {
     startDate: string;
     endDate: string;
     coverPhotoName: string | null;
+    /** The authors of the cover photo. */
+    coverCredit: PlacePhoto['attributions'];
     timeZone: string | null;
   }): string {
     const id = randomUUID();
@@ -132,8 +135,8 @@ export class TripStore {
       this.db
         .prepare(
           `INSERT INTO trips (id, owner_id, title, destination_name, destination_place_id, destination_lat, destination_lng,
-             start_date, end_date, time_zone, cover_photo_name, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             start_date, end_date, time_zone, cover_photo_name, cover_credit, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -147,6 +150,7 @@ export class TripStore {
           input.endDate,
           input.timeZone,
           input.coverPhotoName,
+          JSON.stringify(input.coverCredit),
           timestamp,
           timestamp,
         );
@@ -166,7 +170,6 @@ export class TripStore {
         notes: patch.notes,
         budget: patch.budget,
         currency: patch.currency,
-        cover_photo_name: patch.coverPhotoName,
         time_zone: patch.timeZone,
         updated_at: now(),
       });
@@ -232,12 +235,15 @@ export class TripStore {
     return list?.id ?? this.insertSection(tripId, 'list', DEFAULT_LIST_TITLE, null, 0);
   }
 
-  /** Returns storage keys of the trip's attachments so the caller can remove the files. */
+  /** Returns storage keys of the trip's attachments and uploaded cover so the caller can remove the files. */
   deleteTrip(tripId: string): string[] {
     const keys = (
-      this.db.prepare('SELECT storage_key FROM attachments WHERE trip_id = ?').all(tripId) as {
-        storage_key: string;
-      }[]
+      this.db
+        .prepare(
+          `SELECT storage_key FROM attachments WHERE trip_id = ?
+           UNION ALL SELECT cover_ref FROM trips WHERE id = ? AND cover_kind = 'upload' AND cover_ref IS NOT NULL`,
+        )
+        .all(tripId, tripId) as { storage_key: string }[]
     ).map((r) => r.storage_key);
     this.db.prepare('DELETE FROM trips WHERE id = ?').run(tripId);
     return keys;

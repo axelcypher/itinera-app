@@ -190,6 +190,23 @@ export interface Destination {
   lng: number;
 }
 
+export const COVER_KINDS = ['google', 'immich', 'upload'] as const;
+export type CoverKind = (typeof COVER_KINDS)[number];
+
+/** Vertical focal point of a cover (object-position y, 0 = top, 100 = bottom) when it is cropped to a banner. */
+export const DEFAULT_COVER_POSITION = 50;
+
+/**
+ * The trip's cover picture: a Google photo (of the destination or a place of the trip), a photo of the
+ * trip's Immich album, or an uploaded image. `version` changes with the picture, so its URL can be cached.
+ */
+export type TripCover =
+  /** `credit`: the photo's authors, to be named next to it (empty when unknown: then "Google"). */
+  | { kind: 'google'; photoName: string; credit: PlacePhoto['attributions']; position: number }
+  /** `assetId` is blank behind a public link, like its photos' ids. */
+  | { kind: 'immich'; assetId: string; version: string; position: number }
+  | { kind: 'upload'; version: string; position: number };
+
 export interface Trip {
   id: string;
   title: string;
@@ -202,7 +219,8 @@ export interface Trip {
    */
   timeZone: string | null;
   notes: string;
-  coverPhotoName: string | null;
+  /** Null: no picture (a destination without Google photos). */
+  cover: TripCover | null;
   budget: number | null;
   currency: string;
   createdAt: string;
@@ -322,10 +340,7 @@ export type PublicPhoto = Omit<ItemPhoto, 'hidden'>;
 export type PresentedPhoto = PublicPhoto & Partial<Pick<ItemPhoto, 'hidden'>>;
 
 /** What the presentation (and the public plan) shows of a trip: the owner's, or the public link's (`PublicTrip`). */
-export type PresentedTrip = Pick<
-  TripDetail,
-  'title' | 'destination' | 'startDate' | 'endDate' | 'coverPhotoName' | 'sections'
-> & {
+export type PresentedTrip = Pick<TripDetail, 'title' | 'destination' | 'startDate' | 'endDate' | 'cover' | 'sections'> & {
   photos: PresentedPhoto[];
 };
 
