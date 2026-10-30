@@ -44,13 +44,21 @@ const CLOCK = /^(\d{1,2}):([0-5]\d)$/;
 // German and English units, as typed or as Google Maps writes them ("2 hr 15 min", "45 mins").
 const HOUR_UNIT = String.raw`(?:hours?|hrs?|h|std\.?|stunden?)`;
 const MINUTE_UNIT = String.raw`(?:minutes?|minuten?|mins?\.?|m)`;
-/** Hours (whole or decimal: "2,5 h") and/or minutes, each with its unit; minutes alone may go without. */
-const SPELLED = new RegExp(String.raw`^(?:(\d{1,2}(?:[.,]\d{1,2})?)\s*${HOUR_UNIT})?\s*(?:(\d{1,4})\s*(${MINUTE_UNIT})?)?$`);
+const DAY_UNIT = String.raw`(?:days?|tage?|d)`;
+/** Between two parts: a space, or "und" / "and" ("2 Std. und 15 Min."). */
+const AND = String.raw`\s*(?:(?:und|and)\s*)?`;
+/**
+ * Days, hours (whole or decimal: "2,5 h") and/or minutes, each with its unit, in this order; minutes
+ * alone may go without.
+ */
+const SPELLED = new RegExp(
+  String.raw`^(?:(\d{1,2})\s*${DAY_UNIT}${AND})?(?:(\d{1,2}(?:[.,]\d{1,2})?)\s*${HOUR_UNIT}${AND})?(?:(\d{1,4})\s*${MINUTE_UNIT}?)?$`,
+);
 
 /**
  * A travel time as typed: minutes ("135", "90 Minuten", "45 mins"), hours and minutes ("2:15",
- * "2 Std. 15 Min.", "2 hr 15 min") or decimal hours ("2,5 h"). Null when it is none of these or
- * outside 1 minute to 99:59.
+ * "2 Std. 15 Min.", "2 Std. und 15 Min.", "2 hr 15 min"), decimal hours ("2,5 h") or with days
+ * ("1 Tag 2 Std.", "1 day 2 hr"). Null when it is none of these or outside 1 minute to 99:59.
  */
 export function parseLegMinutes(input: string): number | null {
   const value = input.trim().toLowerCase();
@@ -59,11 +67,12 @@ export function parseLegMinutes(input: string): number | null {
   const spelled = SPELLED.exec(value);
   if (clock) {
     minutes = Number(clock[1]) * 60 + Number(clock[2]);
-  } else if (spelled && (spelled[1] || spelled[2])) {
-    const [, hours, rest] = spelled;
+  } else if (spelled && (spelled[1] || spelled[2] || spelled[3]) && !/(?:und|and)$/.test(value)) {
+    const [, days, hours, rest] = spelled;
     // Minutes after hours are the rest of an hour, and only after whole hours ("2,5 h 10" means nothing).
     const valid = !hours || !rest || (!/[.,]/.test(hours) && Number(rest) < 60);
-    if (valid) minutes = Math.round(Number((hours ?? '0').replace(',', '.')) * 60) + Number(rest ?? 0);
+    const hourMinutes = Math.round(Number((hours ?? '0').replace(',', '.')) * 60);
+    if (valid) minutes = Number(days ?? 0) * 24 * 60 + hourMinutes + Number(rest ?? 0);
   }
   return minutes !== null && minutes >= 1 && minutes <= MAX_LEG_MINUTES ? minutes : null;
 }

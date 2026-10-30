@@ -61,17 +61,21 @@ function ReservationLine({ entry }: { entry: DayReservation }) {
 function legLine(leg: RouteSegment, from: PlaceSnapshot, to: PlaceSnapshot): string {
   const mode = TRAVEL_MODE_INFO[leg.mode].label;
   const distance = formatDistance(leg.distanceMeters);
+  const flight = isFlightEstimate(leg.estimated, from, to);
   if (leg.manual) {
+    // As in the planner: no flight label; a flight estimate's distance is just the great circle.
     const source = leg.fallbackMode
       ? `${TRAVEL_MODE_INFO[leg.fallbackMode].label}-Route: ${distance}`
       : leg.estimated
-        ? `Luftlinie geschätzt: ca. ${distance}`
+        ? flight
+          ? `Luftlinie: ${distance}`
+          : `Luftlinie geschätzt: ca. ${distance}`
         : distance;
     return `${mode}, ${formatDuration(leg.durationSeconds)} (manuell) · ${source}`;
   }
   const label = leg.fallbackMode
     ? `${TRAVEL_MODE_INFO[leg.fallbackMode].label}-Route (${fallbackReason(leg.mode)})`
-    : isFlightEstimate(leg.estimated, from, to)
+    : flight
       ? FLIGHT_ESTIMATE_LABEL
       : mode;
   return `${label}, ${leg.estimated ? 'ca. ' : ''}${formatDuration(leg.durationSeconds)} · ${distance}`;

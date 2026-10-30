@@ -324,6 +324,16 @@ describe('PrintPage', () => {
     expect(await screen.findByText(/↓ Flug \(geschätzt\), ca\. 14 Std\. 27 Min\. · 11\.100 km/)).toBeInTheDocument();
   });
 
+  it('prints a time entered by hand for a flight-length leg like the planner: no flight label, great-circle distance', async () => {
+    const trip = buildTrip();
+    const day = trip.sections[2]!;
+    const [a, b] = day.items;
+    day.items = [a!, { ...b!, place: { ...b!.place!, lat: 35.77, lng: 140.39 } }, ...day.items.slice(2)];
+    const leg = { fromItemId: a!.id, toItemId: b!.id, mode: 'TRANSIT', durationSeconds: 36_000, distanceMeters: 11_100_000 };
+    renderAt(`/trips/${trip.id}/print`, trip, [{ ...leg, polyline: null, estimated: true, fallbackMode: null, manual: true }]);
+    expect(await screen.findByText('↓ ÖPNV, 10 Std. (manuell) · Luftlinie: 11.100 km')).toBeInTheDocument();
+  });
+
   it('prints from its button and links back to the plan', async () => {
     const trip = buildTrip();
     renderAt(`/trips/${trip.id}/print`, trip);

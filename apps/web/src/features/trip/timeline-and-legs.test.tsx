@@ -246,9 +246,38 @@ describe('TravelLeg', () => {
     expect(screen.getByTitle(/als Flug geschätzt/)).toHaveTextContent('Flug (geschätzt)');
     expect(screen.getByRole('button', { name: 'Fahrzeit ca. 12 Std. 22 Min. ändern' })).toBeInTheDocument();
     expect(screen.getByText(/Als Flug geschätzt\./)).toBeInTheDocument();
+    // A time entered by hand wins: no flight label, and the distance is the great circle.
+    rerender(leg({ segment: { ...flight, manual: true }, dayMode: 'TRANSIT', from: doha, to: narita, legMinutes: 600 }));
+    expect(screen.queryByText('Flug (geschätzt)')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fahrzeit 10 Std. (manuell) ändern' })).toBeInTheDocument();
+    expect(screen.getByText('Luftlinie 4 km')).toBeInTheDocument();
     // Close by, an estimate is a straight line, not a flight.
     rerender(leg({ segment: flight, dayMode: 'TRANSIT' }));
     expect(screen.queryByText('Flug (geschätzt)')).not.toBeInTheDocument();
+  });
+
+  it('announces every refused entry and lets the mouse discard it', async () => {
+    const onChangeMinutes = vi.fn();
+    render(leg({ onChangeMinutes }));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Fahrzeit 10 Min. ändern' }));
+    await user.type(screen.getByRole('textbox'), 'bald{Enter}');
+    const first = screen.getByRole('status').textContent;
+    await user.keyboard('{Enter}');
+    const second = screen.getByRole('status').textContent;
+    expect(first).toMatch(/^Bitte Minuten/);
+    expect(second).not.toBe(first);
+    expect(second!.trim()).toBe(first!.trim());
+
+    // The field stays open on blur with something unreadable; × throws the entry away.
+    await user.click(screen.getByRole('button', { name: 'Eingabe verwerfen' }));
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Fahrzeit 10 Min. ändern' })).toHaveFocus();
+    // Also with something valid typed: discarding never saves it.
+    await user.click(screen.getByRole('button', { name: 'Fahrzeit 10 Min. ändern' }));
+    await user.type(screen.getByRole('textbox'), '2:15');
+    await user.click(screen.getByRole('button', { name: 'Eingabe verwerfen' }));
+    expect(onChangeMinutes).not.toHaveBeenCalled();
   });
 });
 

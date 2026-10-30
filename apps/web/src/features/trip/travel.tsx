@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import clsx from 'clsx';
-import { Bike, Bus, Car, ExternalLink, Footprints, Plane, RotateCcw, type LucideIcon } from 'lucide-react';
+import { Bike, Bus, Car, ExternalLink, Footprints, Plane, RotateCcw, X, type LucideIcon } from 'lucide-react';
 import {
   formatLegMinutes,
   googleDirectionsUrl,
@@ -61,6 +61,7 @@ function FallbackNote({ mode, fallbackMode }: { mode: TravelMode; fallbackMode: 
 export const FLIGHT_ESTIMATE_LABEL = 'Flug (geschätzt)';
 export const FLIGHT_ESTIMATE_TITLE = 'Keine Route über 1000 km: als Flug geschätzt (800 km/h plus 2 Std. am Flughafen)';
 const INVALID_TIME = 'Bitte Minuten (135) oder Std.:Min. (2:15) eingeben';
+const NO_BREAK_SPACE = String.fromCharCode(0xa0);
 
 const Dot = () => (
   <span className="text-gray-300" aria-hidden>
@@ -132,10 +133,12 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
     refocus.current = returnFocus;
     setEditing(false);
   };
+  // A live region only speaks when its text changes: the same message again gets a trailing no-break space.
+  const announce = (text: string) => setAnnouncement((previous) => (previous === text ? text + NO_BREAK_SPACE : text));
   const save = (minutes: number | null) => {
     if (minutes === legMinutes) return;
     void onChangeMinutes(minutes);
-    setAnnouncement(minutes === null ? 'Fahrzeit wieder automatisch' : `Fahrzeit ${formatDuration(minutes * 60)} gespeichert`);
+    announce(minutes === null ? 'Fahrzeit wieder automatisch' : `Fahrzeit ${formatDuration(minutes * 60)} gespeichert`);
   };
   /** Saves what was typed; an empty field goes back to the route's time. */
   const commit = (returnFocus: boolean) => {
@@ -144,7 +147,7 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
     if (draft.trim() && minutes === null) {
       // Nothing typed is thrown away: the field stays open and says what it needs.
       setInvalid(true);
-      setAnnouncement(INVALID_TIME);
+      announce(INVALID_TIME);
       return;
     }
     save(minutes);
@@ -202,7 +205,8 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
             <Dot />
           </>
         )}
-        {flight && !loading && (
+        {/* A time entered by hand is no flight estimate, whatever the distance. */}
+        {flight && !loading && !manual && (
           <>
             <span title={FLIGHT_ESTIMATE_TITLE} className="inline-flex items-center gap-1">
               <Plane className="h-3.5 w-3.5" aria-hidden />
@@ -232,6 +236,16 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
             <span id={helpId} className={clsx(invalid && 'font-semibold text-red-700')}>
               {invalid ? INVALID_TIME : 'Minuten oder Std.:Min., leer = automatisch'}
             </span>
+            <button
+              // Keeps the field from losing focus first, which would save what was typed.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => close(true)}
+              aria-label="Eingabe verwerfen"
+              title="Eingabe verwerfen"
+              className="rounded-full p-0.5 hover:bg-gray-100 hover:text-ink"
+            >
+              <X className="h-3 w-3" aria-hidden />
+            </button>
           </span>
         ) : (
           <span className={clsx('inline-flex items-center gap-1', stale && 'opacity-50')}>
@@ -269,7 +283,8 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
         )}
         <Dot />
         <span className={clsx(stale && 'opacity-50')}>
-          {segment.estimated && 'ca. '}
+          {/* With a time entered by hand, a flight estimate's distance is just the great circle. */}
+          {segment.estimated && (manual && flight ? 'Luftlinie ' : 'ca. ')}
           {formatDistance(segment.distanceMeters)}
         </span>
         <Dot />

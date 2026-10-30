@@ -64,6 +64,13 @@ describe('parseLegMinutes', () => {
       ['2,5 h', 150],
       ['1.5 Stunden', 90],
       ['0,25 h', 15],
+      ['2 Std. und 15 Min.', 135],
+      ['2 hours and 15 minutes', 135],
+      ['1 Tag 2 Std.', 1560],
+      ['1 day 2 hr', 1560],
+      ['2 Tage', 2880],
+      ['1 Tag und 30 Min.', 1470],
+      ['4 days 3 hr 59 min', 5999],
     ];
     for (const [input, minutes] of cases) expect(parseLegMinutes(input), input).toBe(minutes);
   });
@@ -85,6 +92,11 @@ describe('parseLegMinutes', () => {
       '2,5 h 10',
       'h',
       'min',
+      '2 Std. und',
+      'und 15 Min.',
+      '5 Tage',
+      '4 days 4 hr',
+      '1 Tag 2 Std. 60 Min.',
     ];
     for (const input of refused) {
       expect(parseLegMinutes(input), input).toBeNull();
