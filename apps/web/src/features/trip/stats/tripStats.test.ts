@@ -30,6 +30,7 @@ const leg = (from: string, to: string, overrides: Partial<RouteSegment> = {}): R
   polyline: 'abc',
   estimated: false,
   fallbackMode: null,
+  manual: false,
   ...overrides,
 });
 

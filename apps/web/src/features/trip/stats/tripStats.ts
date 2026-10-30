@@ -101,8 +101,6 @@ function photoCards(stats: TripStats | undefined, trip: TripDetail, days: Sectio
   return cards;
 }
 
-/** A duration the user entered for a leg (a later route field); it is meant as given, not estimated. */
-const isManual = (leg: RouteSegment) => (leg as RouteSegment & { manual?: boolean }).manual === true;
 const unrouted = (n: number) => `${count(n)} ${n === 1 ? 'Etappe' : 'Etappen'} ohne Route nicht mitgezählt`;
 /** A card whose legs all lack a route: it says so instead of disappearing. */
 const NONE = '–';
@@ -140,9 +138,9 @@ function travelCards(days: Section[], routes: StatInput['routes']): StatCard[] {
       detail: left > 0 ? unrouted(left) : undefined,
     });
   }
-  const timed = legs.filter((leg) => !leg.estimated || isManual(leg));
+  const timed = legs.filter((leg) => !leg.estimated || leg.manual);
   if (legs.length > 0) {
-    const approximate = (leg: RouteSegment) => !isManual(leg) && leg.fallbackMode !== null;
+    const approximate = (leg: RouteSegment) => !leg.manual && leg.fallbackMode !== null;
     const byMode = new Map<TravelMode, { seconds: number; approximate: boolean }>();
     for (const leg of timed) {
       const entry = byMode.get(leg.mode) ?? { seconds: 0, approximate: false };
