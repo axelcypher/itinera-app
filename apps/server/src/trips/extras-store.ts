@@ -153,7 +153,10 @@ export class TripExtrasStore {
   }
 
   storageKeys(): Set<string> {
-    const rows = this.db.prepare('SELECT storage_key FROM attachments').all() as { storage_key: string }[];
+    // Uploaded covers live in the same folder.
+    const rows = this.db
+      .prepare(`SELECT storage_key FROM attachments UNION ALL SELECT cover_ref FROM trips WHERE cover_kind = 'upload'`)
+      .all() as { storage_key: string }[];
     return new Set(rows.map((r) => r.storage_key));
   }
 

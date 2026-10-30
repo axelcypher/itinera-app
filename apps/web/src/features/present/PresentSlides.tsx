@@ -12,11 +12,33 @@ const GOOGLE_LARGE = 1600;
 const GOOGLE_SMALL = 800;
 
 /** An image that disappears (instead of showing a broken icon) when it cannot be loaded. */
-function Img({ src, alt, className, lazy }: { src: string; alt: string; className?: string; lazy?: boolean }) {
+function Img({
+  src,
+  alt,
+  className,
+  lazy,
+  position,
+}: {
+  src: string;
+  alt: string;
+  className?: string;
+  lazy?: boolean;
+  /** Vertical focal point of a cropped picture (0 top, 100 bottom). */
+  position?: number;
+}) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
   if (failed) return null;
-  return <img src={src} alt={alt} loading={lazy ? 'lazy' : undefined} className={className} onError={() => setFailed(true)} />;
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading={lazy ? 'lazy' : undefined}
+      className={className}
+      style={position === undefined ? undefined : { objectPosition: `50% ${position}%` }}
+      onError={() => setFailed(true)}
+    />
+  );
 }
 
 /**
@@ -49,12 +71,12 @@ function dayLabel(trip: PresentedTrip, station: Station): string {
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
 
-/** A full-bleed picture under a dark gradient, for the title and end pages. */
-function Backdrop({ src, children }: { src: string | null; children: ReactNode }) {
+/** A full-bleed picture under a dark gradient, for the title and end pages; `position`: its vertical focal point. */
+function Backdrop({ src, position = 50, children }: { src: string | null; position?: number; children: ReactNode }) {
   return (
     <div className="relative h-full w-full overflow-hidden">
       {src ? (
-        <Img src={src} alt="" className="ken-burns absolute inset-0 h-full w-full object-cover" />
+        <Img src={src} alt="" position={position} className="ken-burns absolute inset-0 h-full w-full object-cover" />
       ) : (
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,#f75940_0%,#1c1917_55%,#0c0a09_100%)]" />
       )}
@@ -86,15 +108,15 @@ export function TitleSlide({
 }) {
   const media = useMedia();
   const days = new Set(deck.stations.flatMap((s) => (s.day ? [s.day.id] : []))).size;
-  // The trip's cover is the same Google picture the planner's header shows.
-  const cover =
-    ownCover(
-      media,
-      deck.stations.find((s) => s.photos.length > 0),
-    ) ?? (trip.coverPhotoName ? media.googlePhoto(trip.coverPhotoName, 1200) : null);
+  // A cover of the user's own (uploaded or from Immich) comes first. A Google cover (the planner's
+  // header) only stands in when no station has an own photo: it needs its author named.
+  const own = trip.cover && trip.cover.kind !== 'google' ? trip.cover : null;
+  const withPhotos = deck.stations.find((s) => s.photos.length > 0);
+  const station = own ? null : ownCover(media, withPhotos);
+  const cover = own ? media.cover(own, 1200) : (station ?? (trip.cover ? media.cover(trip.cover, 1200) : null));
   const hasPlaces = trip.sections.some((s) => s.items.some((i) => i.place));
   return (
-    <Backdrop src={cover}>
+    <Backdrop src={cover} position={station ? 50 : trip.cover?.position}>
       <p className="slide-in text-sm font-semibold uppercase tracking-[0.3em] text-white/70">{trip.destination.name}</p>
       <h1 className="slide-in mt-3 max-w-4xl font-display text-5xl font-semibold leading-[1.05] sm:text-7xl">{trip.title}</h1>
       <p className="slide-in mt-4 text-lg text-white/80 sm:text-xl">{formatDateRange(trip.startDate, trip.endDate)}</p>

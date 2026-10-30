@@ -166,7 +166,6 @@ export class TripStore {
         notes: patch.notes,
         budget: patch.budget,
         currency: patch.currency,
-        cover_photo_name: patch.coverPhotoName,
         time_zone: patch.timeZone,
         updated_at: now(),
       });
@@ -232,12 +231,15 @@ export class TripStore {
     return list?.id ?? this.insertSection(tripId, 'list', DEFAULT_LIST_TITLE, null, 0);
   }
 
-  /** Returns storage keys of the trip's attachments so the caller can remove the files. */
+  /** Returns storage keys of the trip's attachments and uploaded cover so the caller can remove the files. */
   deleteTrip(tripId: string): string[] {
     const keys = (
-      this.db.prepare('SELECT storage_key FROM attachments WHERE trip_id = ?').all(tripId) as {
-        storage_key: string;
-      }[]
+      this.db
+        .prepare(
+          `SELECT storage_key FROM attachments WHERE trip_id = ?
+           UNION ALL SELECT cover_ref FROM trips WHERE id = ? AND cover_kind = 'upload' AND cover_ref IS NOT NULL`,
+        )
+        .all(tripId, tripId) as { storage_key: string }[]
     ).map((r) => r.storage_key);
     this.db.prepare('DELETE FROM trips WHERE id = ?').run(tripId);
     return keys;

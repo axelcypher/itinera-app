@@ -3,6 +3,7 @@ import { CalendarDays, ExternalLink, Images, MapPin, Play, Star, StickyNote } fr
 import clsx from 'clsx';
 import { Link } from 'react-router-dom';
 import { shownPhotos, type Item, type PresentedPhoto, type PresentedTrip, type Section } from '@itinera/shared';
+import { CoverImage } from '../../components/ui/CoverImage';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { formatCount, formatDateRange, formatDayHeader, formatDayShort, formatRating } from '../../lib/format';
 import { dayIndex, sectionColor } from '../../lib/sections';
@@ -212,8 +213,7 @@ export function SharedPlan({
   const days = trip.sections.filter((s) => s.type === 'day');
   const lists = trip.sections.filter((s) => s.type === 'list' && s.items.some((i) => i.place));
   const placeCount = trip.sections.reduce((n, s) => n + s.items.filter((i) => i.place).length, 0);
-  const hasPictures =
-    photos.length > 0 || !!trip.coverPhotoName || trip.sections.some((s) => s.items.some((i) => i.place?.photoName));
+  const hasPictures = photos.length > 0 || !!trip.cover || trip.sections.some((s) => s.items.some((i) => i.place?.photoName));
   const photoHref = (photo: PresentedPhoto) => presentationHref(`photo:${photo.id}`);
 
   const places = (section: Section, numbered: boolean) => {
@@ -296,12 +296,11 @@ export function SharedPlan({
 
       <main className="mx-auto max-w-3xl pb-12">
         <div className="relative">
-          {showPhotos && trip.coverPhotoName ? (
-            <PlacePhoto
-              photoName={trip.coverPhotoName}
+          {showPhotos && trip.cover ? (
+            <CoverImage
+              src={media.cover(trip.cover, COVER_WIDTH)}
+              position={trip.cover.position}
               alt=""
-              width={COVER_WIDTH}
-              url={media.googlePhoto}
               className="h-44 w-full sm:h-56 sm:rounded-b-2xl"
             />
           ) : (

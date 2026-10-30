@@ -8,7 +8,7 @@ import { shownPhotos, type PresentedTrip, type TripDetail } from '@itinera/share
 import { FullPageSpinner } from '../components/FullPageSpinner';
 import { ApiError } from '../lib/api';
 import { useConfig, useTrip } from '../lib/queries';
-import { DETAILS_STALE_MS, useMedia } from '../features/present/media';
+import { DETAILS_STALE_MS, MediaProvider, signedInMedia, useMedia } from '../features/present/media';
 import { DaySlide, EndSlide, ownCover, PhotoSlide, StationSlide, TitleSlide } from '../features/present/PresentSlides';
 import { buildPresentation, chapterLabel, stationStep, type Presentation as Deck, type Slide } from '../features/present/slides';
 import { NotFoundPage } from './NotFoundPage';
@@ -54,7 +54,12 @@ function SignedInPresentation({ trip }: { trip: TripDetail }) {
     if (fromPlanner) navigate(-1);
     else navigate(`/trips/${trip.id}`, { replace: true });
   }, [fromPlanner, navigate, trip.id]);
-  return <Presentation trip={trip} library={library} onExit={exit} />;
+  const media = useMemo(() => signedInMedia(trip.id), [trip.id]);
+  return (
+    <MediaProvider value={media}>
+      <Presentation trip={trip} library={library} onExit={exit} />
+    </MediaProvider>
+  );
 }
 
 const stationsLabel = (n: number) => (n === 1 ? '1 Station' : `${n} Stationen`);

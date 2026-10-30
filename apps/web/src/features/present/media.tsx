@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { useQuery, type QueryKey } from '@tanstack/react-query';
-import type { PlaceDetails, PresentedPhoto } from '@itinera/shared';
-import { api, libraryPhotoUrl, photoUrl, publicUrls } from '../../lib/api';
+import type { PlaceDetails, PresentedPhoto, TripCover } from '@itinera/shared';
+import { api, coverUrl, libraryPhotoUrl, photoUrl, publicUrls } from '../../lib/api';
 import { keys } from '../../lib/queries';
 
 /**
@@ -13,18 +13,24 @@ export interface PresentationMedia {
   readOnly: boolean;
   ownPhoto: (photo: PresentedPhoto, size: 'thumbnail' | 'preview') => string;
   googlePhoto: (photoName: string, width: number) => string;
+  /** The trip's cover picture, whatever its source. */
+  cover: (cover: TripCover, width: number) => string;
   detailsKey: (placeId: string) => QueryKey;
   details: (placeId: string) => Promise<PlaceDetails>;
 }
 
-export const signedInMedia: PresentationMedia = {
-  readOnly: false,
-  ownPhoto: (photo, size) => libraryPhotoUrl(photo.assetId, size),
-  googlePhoto: photoUrl,
-  // Shared with the planner's cards: what was looked up there is not looked up again.
-  detailsKey: keys.place,
-  details: api.placeDetails,
-};
+/** The owner's media; an own cover (upload or Immich) is addressed through the trip. */
+export function signedInMedia(tripId: string): PresentationMedia {
+  return {
+    readOnly: false,
+    ownPhoto: (photo, size) => libraryPhotoUrl(photo.assetId, size),
+    googlePhoto: photoUrl,
+    cover: (cover, width) => coverUrl(tripId, cover, width),
+    // Shared with the planner's cards: what was looked up there is not looked up again.
+    detailsKey: keys.place,
+    details: api.placeDetails,
+  };
+}
 
 export function publicMedia(token: string): PresentationMedia {
   const urls = publicUrls(token);
@@ -32,12 +38,14 @@ export function publicMedia(token: string): PresentationMedia {
     readOnly: true,
     ownPhoto: (photo, size) => urls.photo(photo.id, size),
     googlePhoto: urls.placePhoto,
+    cover: urls.cover,
     detailsKey: (placeId) => ['public-place', token, placeId],
     details: (placeId) => api.publicPlaceDetails(token, placeId),
   };
 }
 
-const MediaContext = createContext<PresentationMedia>(signedInMedia);
+// The owner's presentation and the public link each provide theirs; this default knows no trip.
+const MediaContext = createContext<PresentationMedia>(signedInMedia(''));
 export const MediaProvider = MediaContext.Provider;
 export const useMedia = () => useContext(MediaContext);
 

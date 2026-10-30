@@ -59,7 +59,7 @@ export function trip(overrides: Partial<TripDetail> = {}): TripDetail {
     photoAlbumId: null,
     photos: [],
     notes: '',
-    coverPhotoName: null,
+    cover: null,
     budget: null,
     currency: 'EUR',
     createdAt: '2026-01-01T00:00:00.000Z',

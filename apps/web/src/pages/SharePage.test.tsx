@@ -29,7 +29,7 @@ function publicTrip(): PublicTrip {
   const ideas = section({ type: 'list', title: 'Ideen' });
   const cafe = item(ideas.id, { place: place('Café') });
   ideas.items = [cafe];
-  const { title, destination, startDate, endDate, coverPhotoName, sections } = makeTrip({
+  const { title, destination, startDate, endDate, cover, sections } = makeTrip({
     title: 'Lissabon im Mai',
     startDate: '2026-05-01',
     endDate: '2026-05-02',
@@ -40,7 +40,7 @@ function publicTrip(): PublicTrip {
     destination,
     startDate,
     endDate,
-    coverPhotoName,
+    cover,
     sections,
     photos: [
       { id: 'photo-1', itemId: castelo.id, assetId: '', takenAt: '2026-05-01T10:00' },

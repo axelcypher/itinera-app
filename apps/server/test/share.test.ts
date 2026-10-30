@@ -88,15 +88,7 @@ describe('public presentation link', () => {
     expect(response.headers['cache-control']).toBe('private, no-store');
     expect(response.headers['x-robots-tag']).toBe('noindex, nofollow');
     const shown = response.json() as PublicTrip;
-    expect(Object.keys(shown).sort()).toEqual([
-      'coverPhotoName',
-      'destination',
-      'endDate',
-      'photos',
-      'sections',
-      'startDate',
-      'title',
-    ]);
+    expect(Object.keys(shown).sort()).toEqual(['cover', 'destination', 'endDate', 'photos', 'sections', 'startDate', 'title']);
     expect(shown.sections.some((s) => s.type === 'checklist')).toBe(false);
     const items = shown.sections.flatMap((s) => s.items);
     expect(items.map((i) => i.type)).toEqual(['place']);

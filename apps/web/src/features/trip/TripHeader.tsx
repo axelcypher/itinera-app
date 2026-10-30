@@ -1,19 +1,35 @@
 import { useState } from 'react';
-import { CalendarDays, MapPin } from 'lucide-react';
+import { CalendarDays, ImagePlus, MapPin } from 'lucide-react';
 import { MAX_TRIP_DAYS, tripLength, type TripDetail } from '@itinera/shared';
 import { Button } from '../../components/ui/Button';
+import { CoverImage } from '../../components/ui/CoverImage';
 import { isValidTimeZone, TimeZoneInput } from '../../components/TimeZoneInput';
 import { InlineText } from '../../components/ui/InlineText';
 import { Modal } from '../../components/ui/Modal';
-import { PlacePhoto } from '../../components/ui/PlacePhoto';
+import { coverUrl } from '../../lib/api';
 import { formatDateRange } from '../../lib/format';
+import { CoverDialog } from './CoverDialog';
 import type { TripActions } from './useTripActions';
 
 export function TripHeader({ trip, actions, onEditDates }: { trip: TripDetail; actions: TripActions; onEditDates: () => void }) {
   const placeCount = trip.sections.reduce((n, s) => n + s.items.filter((i) => i.place).length, 0);
+  const [coverOpen, setCoverOpen] = useState(false);
   return (
     <div className="relative">
-      <PlacePhoto photoName={trip.coverPhotoName} alt={trip.destination.name} width={1200} className="h-48 w-full sm:h-56" />
+      <CoverImage
+        src={trip.cover && coverUrl(trip.id, trip.cover, 1200)}
+        position={trip.cover?.position}
+        alt={trip.destination.name}
+        className="h-48 w-full sm:h-56"
+      />
+      <button
+        onClick={() => setCoverOpen(true)}
+        className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1.5 text-sm font-semibold text-ink shadow-card hover:bg-white"
+      >
+        <ImagePlus className="h-4 w-4" aria-hidden />
+        Titelbild ändern
+      </button>
+      {coverOpen && <CoverDialog trip={trip} actions={actions} onClose={() => setCoverOpen(false)} />}
       <div className="relative -mt-20 px-4 sm:px-6">
         <div className="rounded-2xl bg-white p-5 shadow-pop">
           <InlineText

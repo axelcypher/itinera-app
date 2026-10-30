@@ -86,7 +86,6 @@ export const updateTripSchema = dateRange(
       notes: z.string().max(50_000),
       budget: money.nullable(),
       currency: currencySchema,
-      coverPhotoName: photoNameSchema.nullable(),
       timeZone: timeZoneSchema.nullable(),
     })
     .partial()
@@ -268,6 +267,17 @@ export type CreateApiTokenInput = z.infer<typeof createApiTokenSchema>;
 
 export const createShareSchema = z.object({ notes: z.boolean().default(false) });
 export type CreateShareInput = z.input<typeof createShareSchema>;
+
+const coverPositionSchema = z.number().int().min(0).max(100);
+
+/** A cover from a photo the trip already has: a Google photo of its places, or one of its Immich album. */
+export const setCoverSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('google'), photoName: photoNameSchema, position: coverPositionSchema.optional() }),
+  z.object({ kind: z.literal('immich'), assetId: idSchema, position: coverPositionSchema.optional() }),
+]);
+export type SetCoverInput = z.input<typeof setCoverSchema>;
+
+export const coverPositionInputSchema = z.object({ position: coverPositionSchema });
 
 /** One trip links at most this many photos; far more than a trip's album usually holds. */
 export const MAX_TRIP_PHOTOS = 5000;

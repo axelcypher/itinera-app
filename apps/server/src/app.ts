@@ -19,6 +19,7 @@ import { DisabledPlacesProvider, MockPlacesProvider } from './places/mock';
 import type { PlacesProvider } from './places/provider';
 import { PlacesService } from './places/service';
 import { authRoutes, SESSION_COOKIE, setSessionCookie } from './routes/auth';
+import { coverRoutes } from './routes/cover';
 import { exportRoutes } from './routes/export';
 import { extrasRoutes } from './routes/extras';
 import { TOKEN_ROUTES } from './mcp/server';
@@ -48,6 +49,7 @@ const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   '/api/public/:token/places/:placeId',
   '/api/public/:token/place-photo',
   '/api/public/:token/photos/:photoId',
+  '/api/public/:token/cover',
 ]);
 
 /** The credentials of an `Authorization: Bearer …` header ('' when empty); null for no or another scheme. */
@@ -247,6 +249,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     await extrasRoutes(api, ctx);
     await exportRoutes(api, ctx);
     await photoRoutes(api, ctx);
+    await coverRoutes(api, ctx);
     await shareRoutes(api, ctx);
     await savedPlacesRoutes(api, ctx);
     await tokenRoutes(api, ctx);

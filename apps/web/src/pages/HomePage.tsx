@@ -7,9 +7,9 @@ import { Logo } from '../components/Logo';
 import { UserMenu } from '../components/UserMenu';
 import { Button } from '../components/ui/Button';
 import { Menu } from '../components/ui/Menu';
-import { PlacePhoto } from '../components/ui/PlacePhoto';
+import { CoverImage } from '../components/ui/CoverImage';
 import { useToast } from '../components/ui/Toast';
-import { api, errorMessage } from '../lib/api';
+import { api, coverUrl, errorMessage } from '../lib/api';
 import { formatDateRange } from '../lib/format';
 import { keys } from '../lib/queries';
 
@@ -23,7 +23,12 @@ function TripCard({ trip, onDelete }: { trip: TripSummary; onDelete: () => void 
   return (
     <div className="group relative overflow-hidden rounded-2xl bg-white shadow-card transition-shadow hover:shadow-pop">
       <Link to={`/trips/${trip.id}`} className="block">
-        <PlacePhoto photoName={trip.coverPhotoName} alt={trip.destination.name} width={800} className="aspect-[16/9] w-full" />
+        <CoverImage
+          src={trip.cover && coverUrl(trip.id, trip.cover, 800)}
+          position={trip.cover?.position}
+          alt={trip.destination.name}
+          className="aspect-[16/9] w-full"
+        />
         <div className="p-4">
           <h3 className="truncate text-lg font-bold">{trip.title}</h3>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted">
