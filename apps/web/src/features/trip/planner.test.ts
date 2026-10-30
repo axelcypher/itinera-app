@@ -53,6 +53,7 @@ describe('legsByItem', () => {
     polyline: null,
     estimated: true,
     fallbackMode: null,
+    manual: false,
   });
 
   it('keeps legs only between places that really follow each other', () => {

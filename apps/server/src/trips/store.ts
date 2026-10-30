@@ -11,6 +11,7 @@ import {
   type SectionType,
   type Trip,
   type TripDetail,
+  type TravelMode,
   type TripSummary,
   type UpdateItemInput,
   type UpdateSectionInput,
@@ -464,7 +465,9 @@ export class TripStore {
     });
   }
 
-  updateItem(itemId: string, patch: UpdateItemInput): Item {
+  /** `leg`: the leg a new `legMinutes` belongs to (the place that follows now, the leg's mode). */
+  updateItem(itemId: string, patch: UpdateItemInput, leg?: { to: string; mode: TravelMode }): Item {
+    if (patch.legMinutes && !leg) throw new Error('legMinutes needs the leg it belongs to');
     updateColumns(this.db, 'items', itemId, {
       text: patch.text,
       notes: patch.notes,
@@ -474,6 +477,10 @@ export class TripStore {
       leg_mode: patch.legMode,
       // Clearing the mode clears its target; setting one always comes with the target (schema).
       leg_to: patch.legMode === null ? null : patch.legTo,
+      // Clearing the time clears what it was bound to.
+      leg_minutes: patch.legMinutes,
+      leg_minutes_to: patch.legMinutes === undefined ? undefined : patch.legMinutes === null ? null : leg!.to,
+      leg_minutes_mode: patch.legMinutes === undefined ? undefined : patch.legMinutes === null ? null : leg!.mode,
       hidden_on_map: patch.hiddenOnMap === undefined ? undefined : patch.hiddenOnMap ? 1 : 0,
     });
     return this.getItem(itemId);

@@ -12,11 +12,13 @@ import {
   updateItemSchema,
   updateSectionSchema,
   updateTripSchema,
+  effectiveLegMinutes,
   effectiveLegMode,
   type Item,
   type RecommendationCategory,
   type RouteSegment,
   type SectionRoute,
+  type TravelMode,
 } from '@itinera/shared';
 import { GOOGLE_RATE_LIMIT, idParam, requireTrip, requireUser, ROUTE_RATE_LIMIT, tripResult, type AppContext } from '../context';
 import { badRequest, notFound, parse } from '../http/errors';
@@ -140,30 +142,34 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
 
   /**
    * Travel legs between consecutive places. With ?items= the client names the places in the order
-   * it shows them, and with ?modes= the leg modes it shows; that keeps legs right while a reorder, a
-   * move or a mode change is still on its way to the server (so places of the whole trip are
-   * accepted, each at most once). Without them, the stored order and modes are used.
+   * it shows them, and with ?modes= and ?minutes= the leg modes and hand-entered travel times it
+   * shows; that keeps legs right while a reorder, a move or a mode or time change is still on its way
+   * to the server (so places of the whole trip are accepted, each at most once). Without them, the
+   * stored order, modes and times are used (a time only while it fits its leg).
    */
   app.get('/api/trips/:tripId/sections/:sectionId/route', ROUTE_RATE_LIMIT, async (request) => {
     const trip = requireTrip(ctx, request);
     const section = requireSection(trip.id, idParam(request, 'sectionId'));
-    const { items, modes } = parse(routeQuerySchema, request.query);
+    const { items, modes, minutes } = parse(routeQuerySchema, request.query);
     // Without ?items= the section's own places; capped like the query, so one request stays bounded.
     const places = (items ? ctx.trips.placesInOrder(trip.id, items) : section.items.filter((i) => i.place)).slice(0, 100);
     const legs = places.slice(1).map((to, i) => ({ from: places[i]!, to, index: i }));
     const segments = await mapLimited(legs, ROUTE_CONCURRENCY, async ({ from, to, index }): Promise<RouteSegment> => {
       const chosen = modes ? modes[index] || null : effectiveLegMode(from, to.id);
       const mode = chosen ?? section.travelMode;
+      // A time entered by hand replaces the route's; distance and line stay the route's.
+      const manual = minutes ? (minutes[index] ?? null) : effectiveLegMinutes(from, to.id, mode);
       const leg = await ctx.places.route(from.place!, to.place!, mode);
       return {
         fromItemId: from.id,
         toItemId: to.id,
         mode,
-        durationSeconds: leg.durationSeconds,
+        durationSeconds: manual ? manual * 60 : leg.durationSeconds,
         distanceMeters: leg.distanceMeters,
         polyline: leg.polyline,
         estimated: leg.estimated,
         fallbackMode: leg.fallbackMode,
+        manual: !!manual,
       };
     });
     return { sectionId: section.id, mode: section.travelMode, segments } satisfies SectionRoute;
@@ -207,7 +213,18 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
         throw badRequest('Etappen gibt es nur zwischen zwei Orten dieser Reise');
       }
     }
-    ctx.trips.updateItem(item.id, patch);
+    let leg: { to: string; mode: TravelMode } | undefined;
+    if (patch.legMinutes) {
+      // A travel time belongs to the leg as it is now: the place that follows, in the leg's mode
+      // (including a mode set by this same request).
+      const section = ctx.trips.findSection(trip.id, item.sectionId)!;
+      const places = section.items.filter((i) => i.place);
+      const next = item.place ? places[places.findIndex((i) => i.id === item.id) + 1] : undefined;
+      if (!next) throw badRequest('Nach diesem Ort folgt in seinem Abschnitt kein weiterer Ort');
+      const chosen = patch.legMode === undefined ? item : { legMode: patch.legMode, legTo: patch.legTo ?? null };
+      leg = { to: next.id, mode: effectiveLegMode(chosen, next.id) ?? section.travelMode };
+    }
+    ctx.trips.updateItem(item.id, patch, leg);
     return tripResult(ctx, trip.id);
   });
 

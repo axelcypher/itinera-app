@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaceDetails, SectionRoute, TripDetail, TripMutationResult } from '@itinera/shared';
 import { loadConfig } from '../src/config';
 import { migrate, openDatabase } from '../src/db/database';
+import { migrations } from '../src/db/migrations';
 import type { PlacesProvider } from '../src/places/provider';
 import { PlacesService } from '../src/places/service';
 import { Client, createTestApp, type TestApp } from './helpers';
@@ -135,6 +136,99 @@ describe('items, undo and expenses', () => {
     ).json().trip as TripDetail;
     expect(days(moved)[0]!.items.map((i) => i.id)).toEqual([b]);
     expect(days(moved)[1]!.items.map((i) => i.id)).toEqual([a, c]);
+  });
+
+  describe('travel times entered by hand', () => {
+    const setup = async () => {
+      const trip = await client.createTrip();
+      const day = days(trip)[0]!;
+      const { id: a } = await addPlace(trip.id, day.id, 'mock_castelo');
+      const { id: b } = await addPlace(trip.id, day.id, 'mock_alfama');
+      const { id: c } = await addPlace(trip.id, day.id, 'mock_lx_factory');
+      const route = async (query = '') =>
+        (await client.get(`/api/trips/${trip.id}/sections/${day.id}/route${query}`)).json() as SectionRoute;
+      const patch = (itemId: string, body: object) => client.patch(`/api/trips/${trip.id}/items/${itemId}`, body);
+      const order = (itemIds: string[]) =>
+        client.put(`/api/trips/${trip.id}/items/order`, { sections: [{ sectionId: day.id, itemIds }] });
+      const stored = async () => days((await client.get(`/api/trips/${trip.id}`)).json() as TripDetail)[0]!.items;
+      return { trip, day, a: a!, b: b!, c: c!, route, patch, order, stored };
+    };
+
+    it('replaces the leg’s duration, keeps its distance and flags it; clearing brings the route back', async () => {
+      const { a, b, day, route, patch, stored } = await setup();
+      const automatic = (await route()).segments[0]!;
+      expect(automatic.manual).toBe(false);
+
+      const set = await patch(a, { legMinutes: 135 });
+      expect(set.statusCode).toBe(200);
+      expect((await stored())[0]).toMatchObject({ legMinutes: 135, legMinutesTo: b, legMinutesMode: day.travelMode });
+      const [manual, other] = (await route()).segments;
+      expect(manual).toMatchObject({
+        durationSeconds: 135 * 60,
+        manual: true,
+        distanceMeters: automatic.distanceMeters,
+        estimated: automatic.estimated,
+      });
+      expect(other!.manual).toBe(false);
+
+      expect((await patch(a, { legMinutes: null })).statusCode).toBe(200);
+      expect((await stored())[0]).toMatchObject({ legMinutes: null, legMinutesTo: null, legMinutesMode: null });
+      expect((await route()).segments[0]).toEqual(automatic);
+    });
+
+    it('applies only while the same place follows and the leg keeps its mode', async () => {
+      const { a, b, c, day, trip, route, patch, order } = await setup();
+      await patch(a, { legMinutes: 50 });
+      const firstLeg = async () => (await route()).segments[0]!;
+
+      await order([a, c, b]);
+      expect((await firstLeg()).manual).toBe(false);
+      await order([a, b, c]);
+      expect(await firstLeg()).toMatchObject({ manual: true, durationSeconds: 3000 });
+
+      // Another mode for the leg, or for the whole day: the time was read for the old one.
+      await patch(a, { legMode: 'WALK', legTo: b });
+      expect(await firstLeg()).toMatchObject({ mode: 'WALK', manual: false });
+      await patch(a, { legMode: null });
+      expect((await firstLeg()).manual).toBe(true);
+      await client.patch(`/api/trips/${trip.id}/sections/${day.id}`, { travelMode: 'TRANSIT' });
+      expect(await firstLeg()).toMatchObject({ mode: 'TRANSIT', manual: false });
+
+      // A time set together with a mode belongs to that mode.
+      await patch(a, { legMode: 'BICYCLE', legTo: b, legMinutes: 20 });
+      expect(await firstLeg()).toMatchObject({ mode: 'BICYCLE', manual: true, durationSeconds: 1200 });
+
+      // Deleting the next place breaks the pair; undo restores it.
+      await client.delete(`/api/trips/${trip.id}/items/${b}`);
+      expect((await firstLeg()).manual).toBe(false);
+      await client.post(`/api/trips/${trip.id}/items/${b}/restore`);
+      expect((await firstLeg()).manual).toBe(true);
+    });
+
+    it('needs a place with a next place and whole minutes from 1 to 5999', async () => {
+      const { a, c, trip, day, patch } = await setup();
+      const { id: note } = (
+        await client.post(`/api/trips/${trip.id}/sections/${day.id}/items`, { type: 'note', text: 'x' })
+      ).json();
+      expect((await patch(c, { legMinutes: 30 })).json().message).toMatch(/kein weiterer Ort/);
+      expect((await patch(note, { legMinutes: 30 })).statusCode).toBe(400);
+      for (const legMinutes of [0, 6000, 2.5, '30']) expect((await patch(a, { legMinutes })).statusCode).toBe(400);
+      expect((await patch(a, { legMinutes: 5999 })).statusCode).toBe(200);
+      // Clearing is always fine.
+      expect((await patch(c, { legMinutes: null })).statusCode).toBe(200);
+    });
+
+    it('routes with the times the client shows', async () => {
+      const { a, b, c, trip, day, route } = await setup();
+      const segments = (await route(`?items=${a},${b},${c}&modes=,,&minutes=90,,`)).segments;
+      expect(segments.map((s) => [s.manual, s.durationSeconds === 5400])).toEqual([
+        [true, true],
+        [false, false],
+      ]);
+      const base = `/api/trips/${trip.id}/sections/${day.id}/route?items=${a},${b}`;
+      expect((await client.get(`${base}&minutes=90`)).statusCode).toBe(400);
+      expect((await client.get(`${base}&minutes=0,`)).statusCode).toBe(400);
+    });
   });
 
   it('rejects duplicate ids in a route request and accepts upper-case ids', async () => {
@@ -275,5 +369,36 @@ describe('configuration of keys and proxies', () => {
     expect(loadConfig({ NODE_ENV: 'production', GOOGLE_MAPS_API_KEY: 's', GOOGLE_MAPS_BROWSER_KEY: 'b' }).googleBrowserKey).toBe(
       'b',
     );
+  });
+});
+
+describe('migration 12 (travel time per leg)', () => {
+  it('adds empty columns to existing items and keeps out-of-range values out', () => {
+    const db = openDatabase(':memory:');
+    migrate(
+      db,
+      migrations.filter((m) => m.id < 12),
+    );
+    db.exec(`INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u', 'a@b.c', 'A', 'x', 'now')`);
+    db.exec(`INSERT INTO trips (id, owner_id, title, destination_name, destination_lat, destination_lng, start_date, end_date, created_at, updated_at)
+             VALUES ('t', 'u', 'T', 'X', 0, 0, '2026-01-01', '2026-01-01', 'now', 'now')`);
+    db.exec(`INSERT INTO sections (id, trip_id, type, position) VALUES ('s', 't', 'day', 0)`);
+    db.exec(`INSERT INTO items (id, trip_id, section_id, type, position, created_at) VALUES ('i', 't', 's', 'place', 0, 'now')`);
+    expect(
+      migrate(
+        db,
+        migrations.filter((m) => m.id <= 12),
+      ),
+    ).toEqual([12]);
+    expect(db.prepare('SELECT leg_minutes, leg_minutes_to, leg_minutes_mode FROM items').get()).toEqual({
+      leg_minutes: null,
+      leg_minutes_to: null,
+      leg_minutes_mode: null,
+    });
+    db.exec(`UPDATE items SET leg_minutes = 135, leg_minutes_to = 'j', leg_minutes_mode = 'TRANSIT'`);
+    expect(() => db.exec('UPDATE items SET leg_minutes = 0')).toThrow(/CHECK/);
+    expect(() => db.exec('UPDATE items SET leg_minutes = 6000')).toThrow(/CHECK/);
+    expect(() => db.exec(`UPDATE items SET leg_minutes_mode = 'FLY'`)).toThrow(/CHECK/);
+    db.close();
   });
 });

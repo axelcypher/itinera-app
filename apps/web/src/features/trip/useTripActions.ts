@@ -1,9 +1,23 @@
 import { useMemo } from 'react';
-import type { CreateItemInput, TripDetail, UpdateItemInput, UpdateSectionInput, UpdateTripInput } from '@itinera/shared';
+import type {
+  CreateItemInput,
+  Item,
+  TravelMode,
+  TripDetail,
+  UpdateItemInput,
+  UpdateSectionInput,
+  UpdateTripInput,
+} from '@itinera/shared';
 import { useToast } from '../../components/ui/Toast';
 import { api } from '../../lib/api';
 import { useOptimisticTrip, useTripMutation } from '../../lib/queries';
 import { applyContainers, changedSections, moveToSection, sortByTime, toContainers, type Containers } from './order';
+
+const clearedMinutes: Pick<Item, 'legMinutes' | 'legMinutesTo' | 'legMinutesMode'> = {
+  legMinutes: null,
+  legMinutesTo: null,
+  legMinutesMode: null,
+};
 
 /** The trip edits used across the planner, each applied optimistically where that is safe. */
 export function useTripActions(tripId: string) {
@@ -31,6 +45,18 @@ export function useTripActions(tripId: string) {
           sections: t.sections.map((s) => ({ ...s, items: s.items.map((i) => (i.id === itemId ? { ...i, ...patch } : i)) })),
         }));
         return mutate(() => api.updateItem(tripId, itemId, patch));
+      },
+      /**
+       * Sets (null: clears) the travel time of the leg from this place to `to` in `mode`, as the planner
+       * shows it; the server binds it to the leg the same way.
+       */
+      setLegMinutes: (itemId: string, minutes: number | null, to: string, mode: TravelMode) => {
+        const bound = minutes ? { legMinutes: minutes, legMinutesTo: to, legMinutesMode: mode } : clearedMinutes;
+        optimistic((t) => ({
+          ...t,
+          sections: t.sections.map((s) => ({ ...s, items: s.items.map((i) => (i.id === itemId ? { ...i, ...bound } : i)) })),
+        }));
+        return mutate(() => api.updateItem(tripId, itemId, { legMinutes: minutes }));
       },
       /** Removes at once; the server keeps the item for a day, so the toast can bring it back. */
       deleteItem: async (itemId: string, label: string) => {

@@ -173,9 +173,19 @@ export const api = {
   optimizeSection: (tripId: string, sectionId: string, options: { fixStart: boolean; fixEnd: boolean }) =>
     request<TripMutationResult>(`/trips/${tripId}/sections/${sectionId}/optimize`, { method: 'POST', body: options }),
   /** Legs for the places in exactly this order (the client's current view, which may be ahead of the server). */
-  sectionRoute: (tripId: string, sectionId: string, placeItemIds: string[], legModes: (TravelMode | null)[]) =>
+  sectionRoute: (
+    tripId: string,
+    sectionId: string,
+    placeItemIds: string[],
+    legModes: (TravelMode | null)[],
+    legMinutes: (number | null)[],
+  ) =>
     request<SectionRoute>(
-      `/trips/${tripId}/sections/${sectionId}/route?${query({ items: placeItemIds.join(','), modes: legModes.map((m) => m ?? '').join(',') })}`,
+      `/trips/${tripId}/sections/${sectionId}/route?${query({
+        items: placeItemIds.join(','),
+        modes: legModes.map((m) => m ?? '').join(','),
+        minutes: legMinutes.map((m) => m ?? '').join(','),
+      })}`,
     ),
 
   createItem: (tripId: string, sectionId: string, input: CreateItemInput) =>

@@ -95,11 +95,11 @@ function DayBlock({ trip, section, number }: { trip: TripDetail; section: Sectio
                 </div>
                 {leg && (
                   <p className="mt-1 pl-[6.75rem] text-xs text-ink-muted">
-                    ↓{' '}
-                    {leg.fallbackMode
+                    ↓ {/* A time entered by hand is the leg's own mode's, whichever route stands in for its distance. */}
+                    {leg.fallbackMode && !leg.manual
                       ? `${TRAVEL_MODE_INFO[leg.fallbackMode].label}-Route (${fallbackReason(leg.mode)})`
                       : TRAVEL_MODE_INFO[leg.mode].label}
-                    , {leg.estimated && 'ca. '}
+                    , {leg.estimated && !leg.manual && 'ca. '}
                     {formatDuration(leg.durationSeconds)} · {formatDistance(leg.distanceMeters)}
                   </p>
                 )}

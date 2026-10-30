@@ -257,4 +257,16 @@ export const migrations: Migration[] = [
       CREATE INDEX api_tokens_user ON api_tokens(user_id);
     `,
   },
+  {
+    id: 12,
+    name: 'travel time per leg',
+    sql: `
+      -- Travel time in minutes entered by hand for the leg that starts at this item (Google's Routes API
+      -- has no transit in Japan, for one). Like leg_mode, it applies only while leg_minutes_to follows
+      -- the item, and only while the leg still has the mode it was entered for (leg_minutes_mode).
+      ALTER TABLE items ADD COLUMN leg_minutes INTEGER CHECK (leg_minutes BETWEEN 1 AND 5999);
+      ALTER TABLE items ADD COLUMN leg_minutes_to TEXT;
+      ALTER TABLE items ADD COLUMN leg_minutes_mode TEXT CHECK (leg_minutes_mode IN ('DRIVE', 'WALK', 'BICYCLE', 'TRANSIT'));
+    `,
+  },
 ];
