@@ -263,9 +263,12 @@ export const migrations: Migration[] = [
     sql: `
       -- 'google': cover_photo_name (refreshed like every Google photo name); 'immich': cover_ref is an asset
       -- of the trip's album; 'upload': cover_ref is the storage key of the file, cover_type its image type.
+      -- cover_photo_name stays with the other kinds, as the Google photo to fall back to.
       ALTER TABLE trips ADD COLUMN cover_kind TEXT NOT NULL DEFAULT 'google' CHECK (cover_kind IN ('google', 'immich', 'upload'));
       ALTER TABLE trips ADD COLUMN cover_ref TEXT;
       ALTER TABLE trips ADD COLUMN cover_type TEXT;
+      -- Authors of the Google photo (JSON, as Google names them), credited next to the cover.
+      ALTER TABLE trips ADD COLUMN cover_credit TEXT;
       -- Vertical focal point of the banner crop, 0 (top) to 100 (bottom).
       ALTER TABLE trips ADD COLUMN cover_position INTEGER NOT NULL DEFAULT 50;
     `,

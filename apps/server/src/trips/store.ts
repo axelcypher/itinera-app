@@ -5,6 +5,7 @@ import {
   type Destination,
   type Item,
   type ItemType,
+  type PlacePhoto,
   type PlaceSnapshot,
   type ReorderItemsInput,
   type Section,
@@ -124,6 +125,8 @@ export class TripStore {
     startDate: string;
     endDate: string;
     coverPhotoName: string | null;
+    /** The authors of the cover photo. */
+    coverCredit: PlacePhoto['attributions'];
     timeZone: string | null;
   }): string {
     const id = randomUUID();
@@ -132,8 +135,8 @@ export class TripStore {
       this.db
         .prepare(
           `INSERT INTO trips (id, owner_id, title, destination_name, destination_place_id, destination_lat, destination_lng,
-             start_date, end_date, time_zone, cover_photo_name, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             start_date, end_date, time_zone, cover_photo_name, cover_credit, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -147,6 +150,7 @@ export class TripStore {
           input.endDate,
           input.timeZone,
           input.coverPhotoName,
+          JSON.stringify(input.coverCredit),
           timestamp,
           timestamp,
         );

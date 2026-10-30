@@ -3,7 +3,7 @@ import { CalendarDays, ExternalLink, Images, MapPin, Play, Star, StickyNote } fr
 import clsx from 'clsx';
 import { Link } from 'react-router-dom';
 import { shownPhotos, type Item, type PresentedPhoto, type PresentedTrip, type Section } from '@itinera/shared';
-import { CoverImage } from '../../components/ui/CoverImage';
+import { CoverCredit, CoverImage } from '../../components/ui/CoverImage';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { formatCount, formatDateRange, formatDayHeader, formatDayShort, formatRating } from '../../lib/format';
 import { dayIndex, sectionColor } from '../../lib/sections';
@@ -297,12 +297,15 @@ export function SharedPlan({
       <main className="mx-auto max-w-3xl pb-12">
         <div className="relative">
           {showPhotos && trip.cover ? (
-            <CoverImage
-              src={media.cover(trip.cover, COVER_WIDTH)}
-              position={trip.cover.position}
-              alt=""
-              className="h-44 w-full sm:h-56 sm:rounded-b-2xl"
-            />
+            <>
+              <CoverImage
+                src={media.cover(trip.cover, COVER_WIDTH)}
+                position={trip.cover.position}
+                alt=""
+                className="h-44 w-full sm:h-56 sm:rounded-b-2xl"
+              />
+              <CoverCredit cover={trip.cover} className="absolute left-3 top-3" />
+            </>
           ) : (
             <div className="h-16 sm:h-20" />
           )}

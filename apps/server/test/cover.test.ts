@@ -1,37 +1,45 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { PhotoAlbum, PublicTrip, ShareLinkResult, TripDetail, TripMutationResult } from '@itinera/shared';
+import type { PhotoAlbum, PlaceDetails, PublicTrip, ShareLinkResult, TripDetail, TripMutationResult } from '@itinera/shared';
 import { migrate, openDatabase } from '../src/db/database';
 import { migrations } from '../src/db/migrations';
 import type { PhotoLibrary } from '../src/photos/immich';
 import { MockPlacesProvider } from '../src/places/mock';
-import type { PlacesProvider } from '../src/places/provider';
+import { ProviderError, type PlacesProvider } from '../src/places/provider';
+import { PlacesService } from '../src/places/service';
 import { imageType } from '../src/routes/cover';
 import { TripExtrasStore } from '../src/trips/extras-store';
 import { Client, createTestApp, multipart, type TestApp } from './helpers';
 
 const ALBUM = '0b8a8a3e-1111-4c2e-9a51-5d1f2c3a4b5c';
+/** Holds ASSET only. */
+const OTHER_ALBUM = '0b8a8a3e-2222-4c2e-9a51-5d1f2c3a4b5c';
+/** Holds ASSET_2 only. */
+const THIRD_ALBUM = '0b8a8a3e-3333-4c2e-9a51-5d1f2c3a4b5c';
 const ASSET = 'a55e7000-0000-4000-8000-000000000001';
+const ASSET_2 = 'a55e7000-0000-4000-8000-000000000002';
 const NOT_IN_ALBUM = 'a55e7000-0000-4000-8000-000000000009';
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 2)]);
 const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x40, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.alloc(64, 3)]);
 
-/** The offline fixtures with Google photos: a first photo per place and three more in its details. */
+/** The offline fixtures with Google photos: a first photo per place and three more, each by its author. */
 function photoProvider(): PlacesProvider {
   const mock = new MockPlacesProvider();
   const details = mock.details.bind(mock);
   return Object.assign(mock, {
     details: async (placeId: string) => {
+      if (placeId === 'mock_down_place') throw new ProviderError('Google ist gerade nicht erreichbar');
       const place = await details(placeId);
       if (!place) return null;
       const photo = (n: string) => `places/${place.placeId}/photos/${n}`;
       return {
         ...place,
         photoName: photo('first'),
-        photos: ['p1', 'p2', 'p3'].map((n) => ({ name: photo(n), attributions: [] })),
+        photos: ['first', 'p1', 'p2', 'p3'].map((n) => ({ name: photo(n), attributions: [{ name: `Autor ${n}`, uri: null }] })),
       };
     },
     photoUrl: async (photoName: string, maxWidth: number) => `https://lh3.googleusercontent.com/${photoName}=w${maxWidth}`,
@@ -44,7 +52,9 @@ class FakeLibrary implements PhotoLibrary {
     return [];
   }
   async albumPhotos(albumId: string) {
-    return albumId === ALBUM ? [{ id: ASSET, fileName: 'a.jpg', takenAt: '2026-05-01T10:00', lat: null, lng: null }] : null;
+    const asset = (id: string) => ({ id, fileName: `${id}.jpg`, takenAt: '2026-05-01T10:00', lat: null, lng: null });
+    const albums: Record<string, string[]> = { [ALBUM]: [ASSET, ASSET_2], [OTHER_ALBUM]: [ASSET], [THIRD_ALBUM]: [ASSET_2] };
+    return albums[albumId]?.map(asset) ?? null;
   }
   async thumbnail(id: string) {
     this.thumbnails.push(id);
@@ -97,7 +107,12 @@ describe('trip cover', () => {
   afterEach(() => t.close());
 
   it("starts with the destination's Google photo", () => {
-    expect(trip.cover).toEqual({ kind: 'google', photoName: 'places/mock_lisbon_city/photos/first', position: 50 });
+    expect(trip.cover).toEqual({
+      kind: 'google',
+      photoName: 'places/mock_lisbon_city/photos/first',
+      credit: [{ name: 'Autor first', uri: null }],
+      position: 50,
+    });
   });
 
   it("takes a Google photo of the trip's places, but no other", async () => {
@@ -108,7 +123,12 @@ describe('trip cover', () => {
         position: 30,
       }),
     );
-    expect(chosen).toEqual({ kind: 'google', photoName: 'places/mock_belem_tower/photos/p2', position: 30 });
+    expect(chosen).toEqual({
+      kind: 'google',
+      photoName: 'places/mock_belem_tower/photos/p2',
+      credit: [{ name: 'Autor p2', uri: null }],
+      position: 30,
+    });
     for (const photoName of [
       'places/mock_porto_city/photos/first', // not a place of the trip
       'places/mock_belem_tower/photos/made-up', // a place of the trip, but a name the server never handed out
@@ -250,6 +270,124 @@ describe('trip cover', () => {
     await owner.patch(`/api/trips/${trip.id}/cover`, { position: 70 });
     const exported = (await owner.get(`/api/trips/${trip.id}/export/json`)).json() as { trip: TripDetail };
     expect(exported.trip.cover).toMatchObject({ kind: 'immich', assetId: ASSET, position: 70 });
+  });
+
+  it('serves without a version only with no-cache, and never sniffed', async () => {
+    const chosen = await cover(await upload(JPEG));
+    if (chosen?.kind !== 'upload') throw new Error('no upload');
+    const plain = await owner.get(`/api/trips/${trip.id}/cover`);
+    expect(plain.statusCode).toBe(200);
+    expect(plain.headers['cache-control']).toBe('private, no-cache');
+    expect(plain.headers['x-content-type-options']).toBe('nosniff');
+    const token = await share();
+    const shared = await t.app.inject({ url: `/api/public/${token}/cover` });
+    expect(shared.headers['cache-control']).toBe('private, no-cache');
+    expect(shared.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  it('keeps exactly one file when uploads race', async () => {
+    const results = await Promise.all([upload(JPEG), upload(PNG, 'image/png'), upload(WEBP, 'image/webp')]);
+    expect(results.map((r) => r.statusCode)).toEqual([200, 200, 200]);
+    expect(uploads()).toHaveLength(1);
+    const current = ((await owner.get(`/api/trips/${trip.id}`)).json() as TripDetail).cover;
+    if (current?.kind !== 'upload') throw new Error('no upload');
+    expect((await owner.get(`/api/trips/${trip.id}/cover?v=${current.version}`)).statusCode).toBe(200);
+  });
+
+  it('leaves no file behind when the trip is deleted during the upload', async () => {
+    const { payload, headers } = multipart('file', 'titel.jpg', 'image/jpeg', JPEG);
+    let deleted = false;
+    // The trip disappears while the body streams in (another tab deleted it).
+    const body = new Readable({
+      read() {
+        if (!deleted) {
+          deleted = true;
+          t.db.prepare('DELETE FROM trips WHERE id = ?').run(trip.id);
+        }
+        this.push(payload);
+        this.push(null);
+      },
+    });
+    const response = await owner.request({ method: 'POST', url: `/api/trips/${trip.id}/cover/upload`, payload: body, headers });
+    expect(response.statusCode).toBe(404);
+    expect(uploads()).toHaveLength(0);
+  });
+
+  describe('from the album', () => {
+    const pick = async (assetId: string) => cover(await owner.put(`/api/trips/${trip.id}/cover`, { kind: 'immich', assetId }));
+    const link = (albumId: string | null, assignments: object[] = []) =>
+      owner.put(`/api/trips/${trip.id}/photos`, { albumId, assignments });
+    const destination = {
+      kind: 'google',
+      photoName: 'places/mock_lisbon_city/photos/first',
+      credit: [{ name: 'Autor first', uri: null }],
+      position: 50,
+    };
+
+    beforeEach(async () => {
+      await link(ALBUM);
+      // A Google cover of a place first: the album's cover replaces it, unlinking goes to the destination.
+      await owner.put(`/api/trips/${trip.id}/cover`, { kind: 'google', photoName: 'places/mock_belem_tower/photos/p1' });
+      await pick(ASSET);
+    });
+
+    it("goes back to the destination's photo when the album is unlinked", async () => {
+      const token = await share();
+      expect(((await link(null)).json() as TripMutationResult).trip.cover).toEqual(destination);
+      expect((await t.app.inject({ url: `/api/public/${token}/cover` })).statusCode).toBe(404);
+      expect((await owner.get(`/api/trips/${trip.id}/cover`)).statusCode).toBe(404);
+    });
+
+    it('stays when another album holds the photo too, and goes when it does not', async () => {
+      expect(((await link(OTHER_ALBUM)).json() as TripMutationResult).trip.cover).toMatchObject({
+        kind: 'immich',
+        assetId: ASSET,
+      });
+      expect(((await link(THIRD_ALBUM)).json() as TripMutationResult).trip.cover).toEqual(destination);
+    });
+
+    it('keeps the stored Google photo when Google cannot be asked', async () => {
+      // A destination whose lookup fails (Google down): the Google photo the trip had stays.
+      t.db.prepare("UPDATE trips SET destination_place_id = 'mock_down_place' WHERE id = ?").run(trip.id);
+      expect(((await link(null)).json() as TripMutationResult).trip.cover).toMatchObject({
+        kind: 'google',
+        photoName: 'places/mock_belem_tower/photos/p1',
+      });
+    });
+
+    it('is left out of the link while its photo is hidden', async () => {
+      await link(ALBUM, [{ assetId: ASSET, itemId: tower }]);
+      const token = await share();
+      const photoId = ((await owner.get(`/api/trips/${trip.id}`)).json() as TripDetail).photos[0]!.id;
+      const publicCover = async () => ((await t.app.inject({ url: `/api/public/${token}` })).json() as PublicTrip).cover;
+      expect(await publicCover()).toMatchObject({ kind: 'immich', assetId: '' });
+
+      await owner.patch(`/api/trips/${trip.id}/photos`, { photoIds: [photoId], hidden: true });
+      expect(await publicCover()).toBeNull();
+      expect((await t.app.inject({ url: `/api/public/${token}/cover` })).statusCode).toBe(404);
+      // The owner still has it.
+      expect((await owner.get(`/api/trips/${trip.id}/cover`)).statusCode).toBe(200);
+
+      await owner.patch(`/api/trips/${trip.id}/photos`, { photoIds: [photoId], hidden: false });
+      expect(await publicCover()).toMatchObject({ kind: 'immich' });
+    });
+  });
+
+  it('starts in the middle again, with the new author, when an expired Google name is replaced', async () => {
+    const old = 'places/mock_belem_tower/photos/p2';
+    await owner.put(`/api/trips/${trip.id}/cover`, { kind: 'google', photoName: old, position: 15 });
+    const fresh = 'places/mock_belem_tower/photos/new';
+    const provider = {
+      name: 'google',
+      details: async () =>
+        ({ photoName: fresh, photos: [{ name: fresh, attributions: [{ name: 'Neu', uri: null }] }] }) as unknown as PlaceDetails,
+      photoUrl: async (name: string) => (name === fresh ? 'https://lh3.googleusercontent.com/new' : null),
+    } as unknown as PlacesProvider;
+    // A details cache without the old name, as after its expiry.
+    t.db.prepare('DELETE FROM api_cache').run();
+    await new PlacesService(t.db, provider, 'de', t.app.log).photoUrl(old, 400);
+    const updated = ((await owner.get(`/api/trips/${trip.id}`)).json() as TripDetail).cover;
+    expect(updated).toEqual({ kind: 'google', photoName: fresh, credit: [{ name: 'Neu', uri: null }], position: 50 });
   });
 
   describe('behind the public link', () => {

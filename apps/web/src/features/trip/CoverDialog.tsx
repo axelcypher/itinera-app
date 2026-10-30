@@ -1,8 +1,8 @@
-import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Check, ImageOff, Upload } from 'lucide-react';
 import clsx from 'clsx';
 import { useQuery } from '@tanstack/react-query';
-import { DEFAULT_COVER_POSITION, type TripDetail, type TripMutationResult } from '@itinera/shared';
+import { DEFAULT_COVER_POSITION, type PlacePhoto, type TripDetail, type TripMutationResult } from '@itinera/shared';
 import { Button } from '../../components/ui/Button';
 import { CoverImage } from '../../components/ui/CoverImage';
 import { Modal } from '../../components/ui/Modal';
@@ -14,7 +14,7 @@ import type { TripActions } from './useTripActions';
 
 type Source = 'google' | 'immich' | 'upload';
 const SOURCES: { id: Source; label: string }[] = [
-  { id: 'google', label: 'Google-Fotos' },
+  { id: 'google', label: 'Fotos der Orte' },
   { id: 'immich', label: 'Immich-Album' },
   { id: 'upload', label: 'Hochladen' },
 ];
@@ -23,9 +23,14 @@ interface Choice {
   key: string;
   src: string;
   label: string;
+  /** The photo's authors (Google photos), named under it. */
+  credit?: string;
   selected: boolean;
   pick: () => void;
 }
+
+const credit = (attributions: PlacePhoto['attributions']) =>
+  attributions.length > 0 ? attributions.map((a) => a.name).join(', ') : undefined;
 
 function Tile({ choice, disabled }: { choice: Choice; disabled: boolean }) {
   const [failed, setFailed] = useState(false);
@@ -34,7 +39,7 @@ function Tile({ choice, disabled }: { choice: Choice; disabled: boolean }) {
       type="button"
       aria-pressed={choice.selected}
       aria-label={choice.label}
-      title={choice.label}
+      title={choice.credit ? `${choice.label} – Foto: ${choice.credit}` : choice.label}
       disabled={disabled}
       onClick={choice.pick}
       className={clsx(
@@ -46,6 +51,11 @@ function Tile({ choice, disabled }: { choice: Choice; disabled: boolean }) {
         <ImageOff className="m-auto h-6 w-6 text-gray-400" aria-hidden />
       ) : (
         <img src={choice.src} alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+      )}
+      {choice.credit && (
+        <span className="absolute inset-x-0 bottom-0 truncate bg-black/45 px-1 text-left text-[10px] text-white">
+          {choice.credit}
+        </span>
       )}
       {choice.selected && (
         <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-brand-500 text-white shadow-card">
@@ -80,10 +90,13 @@ function GoogleChoices({ trip, disabled, onPick }: { trip: TripDetail; disabled:
   const destination = usePlaceDetails(trip.destination.placeId, true);
   const current = trip.cover?.kind === 'google' ? trip.cover.photoName : null;
   const seen = new Set<string>();
+  const authors = new Map(destination.data?.photos.map((p) => [p.name, credit(p.attributions)]));
   const choice = (name: string, label: string): Choice[] => {
     if (seen.has(name)) return [];
     seen.add(name);
-    return [{ key: name, src: photoUrl(name), label, selected: name === current, pick: () => onPick(name) }];
+    return [
+      { key: name, src: photoUrl(name), label, credit: authors.get(name), selected: name === current, pick: () => onPick(name) },
+    ];
   };
   const destinationNames = [
     ...new Set([
@@ -104,6 +117,7 @@ function GoogleChoices({ trip, disabled, onPick }: { trip: TripDetail; disabled:
     <div className="space-y-4">
       <Choices title={trip.destination.name} choices={ofDestination} disabled={disabled} />
       <Choices title="Orte der Reise" choices={ofPlaces} disabled={disabled} />
+      <Hint>Google-Fotos können sich mit der Zeit ändern.</Hint>
     </div>
   );
 }
@@ -131,8 +145,9 @@ function ImmichChoices({ trip, disabled, onPick }: { trip: TripDetail; disabled:
   });
   const placeName = new Map(trip.sections.flatMap((s) => s.items.map((i) => [i.id, i.place?.name ?? 'Foto'] as const)));
   const assigned = trip.photos.filter((p) => !p.hidden);
-  const shown = new Set(assigned.map((p) => p.assetId));
-  const rest = (album.data ?? []).filter((p) => !shown.has(p.id));
+  // Hidden photos are kept from the link, and so from the cover too.
+  const offered = new Set(trip.photos.map((p) => p.assetId));
+  const rest = (album.data ?? []).filter((p) => !offered.has(p.id));
   return (
     <div className="space-y-4">
       {assigned.length > 0 ? (
@@ -175,6 +190,15 @@ export function CoverDialog({ trip, actions, onClose }: { trip: TripDetail; acti
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
+  const announcing = useRef<number>();
+  useEffect(() => () => window.clearTimeout(announcing.current), []);
+
+  /** Empties the live region first, so the same message (a second pick) is announced again. */
+  const announce = (message: string) => {
+    setStatus('');
+    window.clearTimeout(announcing.current);
+    announcing.current = window.setTimeout(() => setStatus(message), 100);
+  };
 
   const change = async (call: () => Promise<TripMutationResult>, done: string) => {
     setBusy(true);
@@ -182,7 +206,7 @@ export function CoverDialog({ trip, actions, onClose }: { trip: TripDetail; acti
     setBusy(false);
     if (result) {
       setPosition(result.trip.cover?.position ?? DEFAULT_COVER_POSITION);
-      setStatus(done);
+      announce(done);
     }
   };
 
@@ -262,14 +286,12 @@ export function CoverDialog({ trip, actions, onClose }: { trip: TripDetail; acti
           />
         </label>
 
-        <div role="tablist" aria-label="Quelle" className="flex rounded-full bg-gray-100 p-0.5">
+        <div role="group" aria-label="Quelle" className="flex rounded-full bg-gray-100 p-0.5">
           {SOURCES.map(({ id, label }) => (
             <button
               key={id}
-              role="tab"
-              aria-selected={source === id}
-              aria-controls={`cover-${id}`}
-              id={`cover-tab-${id}`}
+              type="button"
+              aria-pressed={source === id}
               onClick={() => setSource(id)}
               className={clsx(
                 'flex-1 rounded-full px-3 py-1.5 text-sm font-semibold',
@@ -281,13 +303,13 @@ export function CoverDialog({ trip, actions, onClose }: { trip: TripDetail; acti
           ))}
         </div>
 
-        <div role="tabpanel" id={`cover-${source}`} aria-labelledby={`cover-tab-${source}`}>
+        <div>
           {source === 'google' && (
             <GoogleChoices
               trip={trip}
               disabled={busy}
               onPick={(photoName) =>
-                void change(() => api.setCover(trip.id, { kind: 'google', photoName }), 'Google-Foto als Titelbild gespeichert.')
+                void change(() => api.setCover(trip.id, { kind: 'google', photoName }), 'Foto als Titelbild gespeichert.')
               }
             />
           )}

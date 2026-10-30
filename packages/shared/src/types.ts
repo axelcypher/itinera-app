@@ -192,7 +192,8 @@ export const DEFAULT_COVER_POSITION = 50;
  * trip's Immich album, or an uploaded image. `version` changes with the picture, so its URL can be cached.
  */
 export type TripCover =
-  | { kind: 'google'; photoName: string; position: number }
+  /** `credit`: the photo's authors, to be named next to it (empty when unknown: then "Google"). */
+  | { kind: 'google'; photoName: string; credit: PlacePhoto['attributions']; position: number }
   /** `assetId` is blank behind a public link, like its photos' ids. */
   | { kind: 'immich'; assetId: string; version: string; position: number }
   | { kind: 'upload'; version: string; position: number };

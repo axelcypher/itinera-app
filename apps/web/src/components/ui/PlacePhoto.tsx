@@ -12,18 +12,21 @@ interface PlacePhotoProps {
   url?: (photoName: string, width: number) => string;
 }
 
+/** What stands in for a missing or broken picture: calm, the size of the picture. */
+export function PhotoFallback({ className }: { className?: string }) {
+  return (
+    <div
+      className={clsx('flex items-center justify-center bg-gradient-to-br from-gray-100 to-gray-200 text-gray-400', className)}
+    >
+      <MapPin className="h-1/3 max-h-8 w-1/3 max-w-8" aria-hidden />
+    </div>
+  );
+}
+
 /** Google place photo through the server proxy (the API key never reaches the browser), with a calm fallback. */
 export function PlacePhoto({ photoName, alt, width = 400, className, url = photoUrl }: PlacePhotoProps) {
   const [failed, setFailed] = useState(false);
-  if (!photoName || failed) {
-    return (
-      <div
-        className={clsx('flex items-center justify-center bg-gradient-to-br from-gray-100 to-gray-200 text-gray-400', className)}
-      >
-        <MapPin className="h-1/3 max-h-8 w-1/3 max-w-8" aria-hidden />
-      </div>
-    );
-  }
+  if (!photoName || failed) return <PhotoFallback className={className} />;
   return (
     <img
       src={url(photoName, width)}

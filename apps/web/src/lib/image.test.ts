@@ -28,7 +28,9 @@ describe('cover downscale', () => {
 
   it('fits the longest edge into 2400 px and keeps JPEG as JPEG', async () => {
     const { drawImage, toBlob, close } = stubCanvas(4800, 3200);
-    const result = await downscaleImage(new File(['x'], 'a.jpg', { type: 'image/jpeg' }));
+    const file = new File(['x'], 'a.jpg', { type: 'image/jpeg' });
+    const result = await downscaleImage(file);
+    expect(createImageBitmap).toHaveBeenCalledWith(file, { imageOrientation: 'from-image' });
     expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 2400, 1600);
     expect(toBlob).toHaveBeenCalledWith(expect.any(Function), 'image/jpeg', 0.85);
     expect(result.type).toBe('image/jpeg');

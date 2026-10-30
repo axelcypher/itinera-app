@@ -7,6 +7,7 @@ import type {
   Item,
   ItemPhoto,
   ItemType,
+  PlacePhoto,
   PlaceSnapshot,
   Reservation,
   ReservationType,
@@ -39,6 +40,7 @@ export interface TripRow {
   cover_kind: CoverKind;
   cover_ref: string | null;
   cover_type: string | null;
+  cover_credit: string | null;
   cover_position: number;
   budget: number | null;
   currency: string;
@@ -132,7 +134,9 @@ export function toCover(row: TripRow): TripCover | null {
     return { kind: 'immich', assetId: row.cover_ref, version: coverVersion(row.cover_ref), position };
   }
   if (row.cover_kind === 'upload' && row.cover_ref) return { kind: 'upload', version: coverVersion(row.cover_ref), position };
-  return row.cover_photo_name ? { kind: 'google', photoName: row.cover_photo_name, position } : null;
+  if (!row.cover_photo_name) return null;
+  const credit = row.cover_credit ? (JSON.parse(row.cover_credit) as PlacePhoto['attributions']) : [];
+  return { kind: 'google', photoName: row.cover_photo_name, credit, position };
 }
 
 const parsePlace = (json: string | null): PlaceSnapshot | null => (json ? (JSON.parse(json) as PlaceSnapshot) : null);

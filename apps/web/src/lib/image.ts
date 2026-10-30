@@ -10,8 +10,8 @@ const QUALITY = 0.85;
  * which keeps transparency (browsers that cannot write WebP produce PNG, which the server accepts too).
  */
 export async function downscaleImage(file: Blob, maxEdge = COVER_MAX_EDGE): Promise<Blob> {
-  // Applies the EXIF orientation, so portrait photos stay upright.
-  const bitmap = await createImageBitmap(file);
+  // With the EXIF orientation applied, so portrait photos stay upright.
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   try {
     const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement('canvas');

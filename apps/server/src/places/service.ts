@@ -4,6 +4,7 @@ import {
   type AutocompleteSuggestion,
   type LatLng,
   type PlaceDetails,
+  type PlacePhoto,
   type PlaceSnapshot,
   type TravelMode,
 } from '@itinera/shared';
@@ -180,8 +181,9 @@ export class PlacesService {
         }
         if (url && fresh?.photoName) {
           // Rows may hold the requested name or an alias that has expired in turn.
-          this.renamePhoto(photoName, fresh.photoName);
-          if (name !== photoName) this.renamePhoto(name, fresh.photoName);
+          const credit = fresh.photos?.find((p) => p.name === fresh!.photoName)?.attributions ?? [];
+          this.renamePhoto(photoName, fresh.photoName, credit);
+          if (name !== photoName) this.renamePhoto(name, fresh.photoName, credit);
         }
       }
     }
@@ -204,11 +206,23 @@ export class PlacesService {
    */
   /** The photo names this server has handed out for a place (from its cached details); no lookup. */
   cachedPhotoNames(placeId: string): string[] {
-    const details = [
+    return this.cachedDetails(placeId).flatMap((d) => [...(d.photoName ? [d.photoName] : []), ...d.photos.map((p) => p.name)]);
+  }
+
+  /** A photo of the place's cached details, with its authors; no lookup. */
+  cachedPhoto(placeId: string, photoName: string): PlacePhoto | undefined {
+    for (const details of this.cachedDetails(placeId)) {
+      const photo = details.photos.find((p) => p.name === photoName);
+      if (photo) return photo;
+    }
+    return undefined;
+  }
+
+  private cachedDetails(placeId: string): PlaceDetails[] {
+    return [
       this.cacheGet<PlaceDetails>(this.detailsKey('full', placeId), DETAILS_TTL_MS),
       this.cacheGet<PlaceDetails>(this.detailsKey('snapshot', placeId), DETAILS_TTL_MS),
-    ];
-    return details.flatMap((d) => [...(d?.photoName ? [d.photoName] : []), ...(d?.photos.map((p) => p.name) ?? [])]);
+    ].filter((d): d is PlaceDetails => d !== undefined);
   }
 
   private isKnownPhoto(photoName: string): boolean {
@@ -238,7 +252,8 @@ export class PlacesService {
     return lookup;
   }
 
-  private renamePhoto(oldName: string, newName: string): void {
+  /** `credit`: the new photo's authors, for a trip cover. */
+  private renamePhoto(oldName: string, newName: string, credit: PlacePhoto['attributions']): void {
     this.cacheSet(`photo-alias:${oldName}`, newName);
     this.db.transaction(() => {
       for (const table of ['items', 'reservations', 'saved_places'] as const) {
@@ -248,7 +263,14 @@ export class PlacesService {
           )
           .run(newName, oldName);
       }
-      this.db.prepare('UPDATE trips SET cover_photo_name = ? WHERE cover_photo_name = ?').run(newName, oldName);
+      // Another picture now, possibly another crop: a chosen cover starts in the middle again.
+      this.db
+        .prepare(
+          `UPDATE trips SET cover_photo_name = ?, cover_credit = ?,
+             cover_position = CASE cover_kind WHEN 'google' THEN 50 ELSE cover_position END
+           WHERE cover_photo_name = ?`,
+        )
+        .run(newName, JSON.stringify(credit), oldName);
     })();
   }
 

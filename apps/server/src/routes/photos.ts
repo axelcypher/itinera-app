@@ -4,6 +4,7 @@ import { hidePhotosSchema, savePhotosSchema, type PhotoAlbum, type PhotoAsset, t
 import { idParam, requireTrip, requireUser, tripResult, type AppContext } from '../context';
 import { badRequest, HttpError, notFound, parse } from '../http/errors';
 import { PhotoLibraryError, type PhotoLibrary } from '../photos/immich';
+import { TripCovers } from '../trips/covers';
 
 /** Browsing an album loads one thumbnail per photo; scrolling through a big one quickly needs a few hundred. */
 const THUMBNAIL_RATE_LIMIT = { config: { rateLimit: { max: 3000, timeWindow: '1 minute' } } };
@@ -18,6 +19,17 @@ export function mayUsePhotos(ctx: AppContext, user: User): boolean {
   return photos.users ? photos.users.includes(user.email.toLowerCase()) : ctx.auth.firstUserId() === user.id;
 }
 
+/** A call to the library; Immich's own error text can name hosts and users, so it is only logged. */
+export async function libraryCall<T>(request: FastifyRequest, what: string, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    if (!(error instanceof PhotoLibraryError)) throw error;
+    request.log.warn({ upstreamStatus: error.upstreamStatus, upstream: error.upstreamDetail, what }, 'photo library failed');
+    throw new HttpError(502, 'photos_unavailable', error.message);
+  }
+}
+
 export async function photoRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const requireLibrary = (request: FastifyRequest): PhotoLibrary => {
     const user = requireUser(request);
@@ -27,26 +39,23 @@ export async function photoRoutes(app: FastifyInstance, ctx: AppContext): Promis
     return ctx.photos;
   };
 
-  /** Immich's own error text can name hosts and users, so it is only logged. */
-  const call = async <T>(request: FastifyRequest, what: string, fn: () => Promise<T>): Promise<T> => {
-    try {
-      return await fn();
-    } catch (error) {
-      if (!(error instanceof PhotoLibraryError)) throw error;
-      request.log.warn({ upstreamStatus: error.upstreamStatus, upstream: error.upstreamDetail, what }, 'photo library failed');
-      throw new HttpError(502, 'photos_unavailable', error.message);
-    }
+  const covers = new TripCovers(ctx.db);
+
+  /** An Immich cover must come from the trip's album: one no longer in it goes back to the destination's photo. */
+  const dropAlbumCover = async (tripId: string, album: Set<string>) => {
+    const stored = covers.find(tripId);
+    if (stored?.kind === 'immich' && !album.has(stored.ref ?? '')) await covers.resetToDestination(tripId, ctx.places);
   };
 
   const albumPhotos = async (request: FastifyRequest, library: PhotoLibrary, albumId: string): Promise<PhotoAsset[]> => {
-    const photos = await call(request, 'album', () => library.albumPhotos(albumId));
+    const photos = await libraryCall(request, 'album', () => library.albumPhotos(albumId));
     if (!photos) throw notFound('Album');
     return photos;
   };
 
   app.get('/api/photos/albums', LIBRARY_RATE_LIMIT, async (request): Promise<PhotoAlbum[]> => {
     const library = requireLibrary(request);
-    const albums = await call(request, 'albums', () => library.albums());
+    const albums = await libraryCall(request, 'albums', () => library.albums());
     // Newest trips first; albums without photos last.
     return albums.sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? '') || a.name.localeCompare(b.name, 'de'));
   });
@@ -60,7 +69,7 @@ export async function photoRoutes(app: FastifyInstance, ctx: AppContext): Promis
     const library = requireLibrary(request);
     const assetId = idParam(request, 'assetId');
     const { size } = parse(thumbnailQuerySchema, request.query);
-    const image = await call(request, 'thumbnail', () => library.thumbnail(assetId, size));
+    const image = await libraryCall(request, 'thumbnail', () => library.thumbnail(assetId, size));
     if (!image) throw notFound('Foto');
     // A rendition of a photo never changes; private, because it is the user's own picture.
     return reply.header('Cache-Control', 'private, max-age=604800, immutable').type(image.contentType).send(image.data);
@@ -74,6 +83,7 @@ export async function photoRoutes(app: FastifyInstance, ctx: AppContext): Promis
     if (input.albumId === null) {
       // Unlinking works without the library, e.g. after Immich was switched off.
       ctx.trips.replacePhotos(trip.id, null, []);
+      await dropAlbumCover(trip.id, new Set());
       return tripResult(ctx, trip.id);
     }
     const library = requireLibrary(request);
@@ -85,6 +95,7 @@ export async function photoRoutes(app: FastifyInstance, ctx: AppContext): Promis
       input.albumId,
       input.assignments.map((a) => ({ ...a, takenAt: photos.get(a.assetId)!.takenAt })),
     );
+    await dropAlbumCover(trip.id, new Set(photos.keys()));
     return tripResult(ctx, trip.id);
   });
 

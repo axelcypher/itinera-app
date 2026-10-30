@@ -37,7 +37,7 @@ const publicPlacePhotoSchema = z.object({
  * or to-dos, bookings, costs, files or trip notes; the places' notes only when the link was made
  * with them; the photos only while the owner may use the photo library, never the hidden ones, and
  * without their Immich ids (the link addresses them by their own id). An Immich cover follows the
- * photos (without its id); an uploaded one is always shown.
+ * photos (without its id, and not when it is a hidden one); an uploaded one is always shown.
  */
 export function toPublicTrip(trip: TripDetail, { notes, photos }: { notes: boolean; photos: boolean }): PublicTrip {
   // A list place whose photos are all hidden is left out like one without photos.
@@ -56,7 +56,12 @@ export function toPublicTrip(trip: TripDetail, { notes, photos }: { notes: boole
     });
   const places = new Set(sections.flatMap((s) => s.items.map((i) => i.id)));
   let cover: TripCover | null = trip.cover;
-  if (cover?.kind === 'immich') cover = photos ? { ...cover, assetId: '' } : null;
+  if (cover?.kind === 'immich') {
+    // A photo hidden from the link is hidden as the cover too.
+    const assetId = cover.assetId;
+    const hidden = trip.photos.some((p) => p.hidden && p.assetId === assetId);
+    cover = photos && !hidden ? { ...cover, assetId: '' } : null;
+  }
   return {
     title: trip.title,
     destination: trip.destination,
@@ -167,11 +172,9 @@ export async function shareRoutes(app: FastifyInstance, ctx: AppContext): Promis
   // Only the trip's own cover: its uploaded file, or the one Immich photo chosen for it.
   app.get('/api/public/:token/cover', PUBLIC_THUMBNAIL_LIMIT, async (request, reply) => {
     const { trip, detail, photos } = shared(request, reply);
-    const stored = covers.find(detail.id)!;
     return sendCover(ctx, request, reply, {
       cover: trip.cover,
-      ref: stored.ref,
-      type: stored.type,
+      stored: covers.find(detail.id)!,
       library: photos,
       // Not "immutable": after the link is revoked, a viewer's browser should not keep it for a week.
       cacheControl: 'private, max-age=3600',

@@ -30,7 +30,13 @@ const CASTLE_PHOTO = 'places/mock_castelo/photos/one';
 
 const upload: TripCover = { kind: 'upload', version: 'v1', position: 20 };
 const immich = (assetId = 'a2'): TripCover => ({ kind: 'immich', assetId, version: 'v2', position: 50 });
-const google = (photoName = DESTINATION_PHOTO): TripCover => ({ kind: 'google', photoName, position: 50 });
+const ANA = [{ name: 'Ana', uri: 'https://maps.google.com/contrib/ana' }];
+const google = (photoName = DESTINATION_PHOTO): Extract<TripCover, { kind: 'google' }> => ({
+  kind: 'google',
+  photoName,
+  credit: ANA,
+  position: 50,
+});
 
 const destination: PlaceDetails = {
   ...place('Lissabon'),
@@ -41,8 +47,8 @@ const destination: PlaceDetails = {
   openingHours: [],
   summary: null,
   photos: [
-    { name: DESTINATION_PHOTO, attributions: [] },
-    { name: 'places/mock_lisbon_city/photos/second', attributions: [] },
+    { name: DESTINATION_PHOTO, attributions: ANA },
+    { name: 'places/mock_lisbon_city/photos/second', attributions: [{ name: 'Bruno', uri: null }] },
   ],
   priceLevel: null,
   types: [],
@@ -85,6 +91,7 @@ function renderPlanner(trip: TripDetail, photos: AppConfig['photos'] = LIBRARY) 
     if (url === '/api/places/mock_lisbon_city') return json(destination);
     if (url === `/api/photos/albums/${ALBUM}`) {
       return json([
+        { id: 'a1', fileName: 'versteckt.jpg', takenAt: null, lat: null, lng: null },
         { id: 'a2', fileName: 'castelo.jpg', takenAt: null, lat: null, lng: null },
         { id: 'a3', fileName: 'tram.jpg', takenAt: null, lat: null, lng: null },
       ]);
@@ -155,10 +162,14 @@ describe('cover dialog', () => {
     const trip = buildTrip();
     const { fetchMock } = renderPlanner(trip);
     const dialog = await openDialog(user);
-    expect(within(dialog).getByRole('tab', { name: 'Google-Fotos' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(dialog).getByRole('button', { name: 'Fotos der Orte' })).toHaveAttribute('aria-pressed', 'true');
     const ofDestination = await within(dialog).findByRole('region', { name: 'Lissabon' });
     const tiles = within(ofDestination).getAllByRole('button');
     expect(tiles.map((t) => t.getAttribute('aria-label'))).toEqual(['Lissabon, Foto 1', 'Lissabon, Foto 2']);
+    // Google's photos with their authors.
+    expect(tiles.map((t) => t.getAttribute('title'))).toEqual(['Lissabon, Foto 1 – Foto: Ana', 'Lissabon, Foto 2 – Foto: Bruno']);
+    expect(within(tiles[1]!).getByText('Bruno')).toBeInTheDocument();
+    expect(within(dialog).getByText('Google-Fotos können sich mit der Zeit ändern.')).toBeInTheDocument();
     // The current cover is marked.
     expect(tiles[0]).toHaveAttribute('aria-pressed', 'true');
     // Places without a photo of their own are left out.
@@ -176,9 +187,13 @@ describe('cover dialog', () => {
     await waitFor(() =>
       expect(within(ofPlaces).getByRole('button', { name: 'Castelo' })).toHaveAttribute('aria-pressed', 'true'),
     );
-    expect(within(dialog).getByText('Google-Foto als Titelbild gespeichert.')).toHaveAttribute('role', 'status');
+    expect(await within(dialog).findByText('Foto als Titelbild gespeichert.')).toHaveAttribute('role', 'status');
     // The header follows.
     expect(coverImage(`/api/places/photo?name=${encodeURIComponent(CASTLE_PHOTO)}&w=1200`)).not.toBeNull();
+    // A second pick says so again: the live region is emptied first.
+    await user.click(within(ofDestination).getByRole('button', { name: 'Lissabon, Foto 2' }));
+    await waitFor(() => expect(within(dialog).queryByText('Foto als Titelbild gespeichert.')).not.toBeInTheDocument());
+    expect(await within(dialog).findByText('Foto als Titelbild gespeichert.')).toHaveAttribute('role', 'status');
   });
 
   it("offers the album's shown photos first, the rest of the album on request", async () => {
@@ -186,7 +201,7 @@ describe('cover dialog', () => {
     const trip = buildTrip();
     const { fetchMock } = renderPlanner(trip);
     const dialog = await openDialog(user);
-    await user.click(within(dialog).getByRole('tab', { name: 'Immich-Album' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Immich-Album' }));
     const assigned = within(dialog).getByRole('region', { name: 'Den Orten zugeordnet' });
     // The hidden photo is not offered.
     expect(
@@ -214,7 +229,7 @@ describe('cover dialog', () => {
     const user = userEvent.setup();
     renderPlanner(buildTrip({ photoAlbumId: null, photos: [] }));
     const dialog = await openDialog(user);
-    await user.click(within(dialog).getByRole('tab', { name: 'Immich-Album' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Immich-Album' }));
     expect(within(dialog).getByText(/mit keinem Immich-Album verknüpft/)).toBeInTheDocument();
   });
 
@@ -223,7 +238,7 @@ describe('cover dialog', () => {
     const trip = buildTrip();
     const { fetchMock } = renderPlanner(trip);
     const dialog = await openDialog(user);
-    await user.click(within(dialog).getByRole('tab', { name: 'Hochladen' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Hochladen' }));
     const photo = new File(['big original'], 'urlaub.png', { type: 'image/png' });
     await user.upload(within(dialog).getByLabelText('Bild hochladen'), photo);
 
@@ -243,7 +258,7 @@ describe('cover dialog', () => {
     const trip = buildTrip();
     const { fetchMock } = renderPlanner(trip);
     const dialog = await openDialog(user);
-    await user.click(within(dialog).getByRole('tab', { name: 'Hochladen' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Hochladen' }));
     await user.upload(within(dialog).getByLabelText('Bild hochladen'), new File(['GIF89a'], 'a.gif', { type: 'image/gif' }));
     expect(await screen.findByText('Bitte ein JPEG-, PNG- oder WebP-Bild wählen.')).toBeInTheDocument();
     expect(downscaleImage).not.toHaveBeenCalled();
@@ -255,7 +270,7 @@ describe('cover dialog', () => {
     const trip = buildTrip({ cover: upload });
     const { fetchMock } = renderPlanner(trip);
     const dialog = await openDialog(user);
-    expect(within(dialog).getByRole('tab', { name: 'Hochladen' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(dialog).getByRole('button', { name: 'Hochladen' })).toHaveAttribute('aria-pressed', 'true');
     const crop = within(dialog).getByRole('slider', { name: 'Bildausschnitt' });
     expect(crop).toHaveValue('20');
 
@@ -293,6 +308,20 @@ describe('cover in the planner header and on the trip cards', () => {
     const image = coverImage(url);
     expect(image).toHaveAttribute('alt', 'Lissabon');
     expect(image!.style.objectPosition).toBe(`50% ${cover.position}%`);
+    // Only Google's photos name their author.
+    const credit = screen.queryByText('Foto:', { exact: false });
+    if (cover.kind === 'google') {
+      expect(within(credit!).getByRole('link', { name: 'Ana' })).toHaveAttribute('href', ANA[0]!.uri);
+    } else {
+      expect(credit).toBeNull();
+    }
+  });
+
+  it('credits Google when the author of a Google cover is unknown', async () => {
+    renderPlanner(buildTrip({ cover: { ...google(), credit: [] } }));
+    expect(
+      await screen.findByText((_, element) => element?.tagName === 'P' && element.textContent === 'Foto: Google'),
+    ).toBeInTheDocument();
   });
 
   it('shows each kind of cover on the home page', async () => {
@@ -363,8 +392,10 @@ describe('cover behind the public link', () => {
     renderShare(publicTrip(cover));
     await screen.findByRole('heading', { level: 1, name: 'Reise nach Lissabon' });
     expect(coverImage(url)!.style.objectPosition).toBe(`50% ${cover.position}%`);
+    expect(screen.queryByRole('link', { name: 'Ana' }) !== null).toBe(cover.kind === 'google');
     await user.click(screen.getByRole('switch', { name: 'Fotos anzeigen' }));
     expect(coverImage(url)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Ana' })).toBeNull();
   });
 
   it("opens the link's presentation on the uploaded cover", async () => {

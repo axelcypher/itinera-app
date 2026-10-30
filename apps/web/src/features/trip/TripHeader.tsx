@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { CalendarDays, ImagePlus, MapPin } from 'lucide-react';
 import { MAX_TRIP_DAYS, tripLength, type TripDetail } from '@itinera/shared';
 import { Button } from '../../components/ui/Button';
-import { CoverImage } from '../../components/ui/CoverImage';
+import { CoverCredit, CoverImage } from '../../components/ui/CoverImage';
 import { isValidTimeZone, TimeZoneInput } from '../../components/TimeZoneInput';
 import { InlineText } from '../../components/ui/InlineText';
 import { Modal } from '../../components/ui/Modal';
@@ -22,6 +22,7 @@ export function TripHeader({ trip, actions, onEditDates }: { trip: TripDetail; a
         alt={trip.destination.name}
         className="h-48 w-full sm:h-56"
       />
+      <CoverCredit cover={trip.cover} className="absolute left-3 top-3" />
       <button
         onClick={() => setCoverOpen(true)}
         className="absolute right-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1.5 text-sm font-semibold text-ink shadow-card hover:bg-white"
