@@ -6,3 +6,4 @@ export * from './rules';
 export * from './legs';
 export * from './zones';
 export * from './photos';
+export * from './stats';

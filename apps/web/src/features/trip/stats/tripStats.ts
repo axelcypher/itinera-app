@@ -1,0 +1,234 @@
+import {
+  placeHeat,
+  type HeatCell,
+  type Item,
+  type PlaceSnapshot,
+  type RouteSegment,
+  type Section,
+  type TravelMode,
+  type TripDetail,
+  type TripStats,
+} from '@itinera/shared';
+import { formatDateRange, formatDateShort, formatDistance, formatDuration, formatMoney } from '../../../lib/format';
+import { budgetLines, sum } from '../budget';
+import { legsByItem, TRAVEL_MODE_INFO } from '../travel';
+
+/** One card of the map's statistics: a big value, a short label and an optional line or breakdown below. */
+export interface StatCard {
+  id: 'days' | 'places' | 'photos' | 'busiest-day' | 'top-place' | 'distance' | 'travel-time' | 'budget';
+  value: string;
+  label: string;
+  detail?: string;
+  breakdown?: { label: string; value: string }[];
+}
+
+export interface StatInput {
+  trip: TripDetail;
+  /** The server's photo numbers; undefined while loading or when they failed. */
+  stats: TripStats | undefined;
+  /** Each day's legs by section id, as the map has them; undefined (or missing) while still loading. */
+  routes: Map<string, RouteSegment[] | undefined>;
+}
+
+const count = (n: number) => n.toLocaleString('de-DE');
+const placesOf = (section: Section) => section.items.filter((i): i is Item & { place: PlaceSnapshot } => i.place !== null);
+/** The same place planned twice (a hotel on several days) is one place. */
+const placeKey = (item: Item & { place: PlaceSnapshot }) => item.place.placeId ?? item.id;
+
+function plannedPlaces(days: Section[], trip: TripDetail): StatCard | null {
+  const planned = new Set(days.flatMap((d) => placesOf(d).map(placeKey)));
+  if (planned.size === 0) return null;
+  const card: StatCard = {
+    id: 'places',
+    value: count(planned.size),
+    label: planned.size === 1 ? 'geplanter Ort' : 'geplante Orte',
+  };
+  if (trip.photos.length === 0) return card;
+  const items = new Map(days.flatMap((d) => placesOf(d).map((i) => [i.id, i] as const)));
+  const visited = new Set(trip.photos.flatMap((p) => (items.has(p.itemId) ? [placeKey(items.get(p.itemId)!)] : [])));
+  return { ...card, detail: `${count(visited.size)} mit Fotos · ${count(planned.size - visited.size)} ohne` };
+}
+
+/** The place with the most photos assigned (hidden ones too: they were taken there all the same). */
+function topPlace(trip: TripDetail): StatCard | null {
+  const items = new Map(trip.sections.flatMap((s) => placesOf(s).map((i) => [i.id, i] as const)));
+  const byPlace = new Map<string, { name: string; photos: number }>();
+  for (const photo of trip.photos) {
+    const item = items.get(photo.itemId);
+    if (!item) continue;
+    const entry = byPlace.get(placeKey(item)) ?? { name: item.place.name, photos: 0 };
+    entry.photos++;
+    byPlace.set(placeKey(item), entry);
+  }
+  // Ties go to the place that got its first photo earliest (photos are oldest first).
+  const top = [...byPlace.values()].reduce<{ name: string; photos: number } | null>(
+    (best, entry) => (!best || entry.photos > best.photos ? entry : best),
+    null,
+  );
+  return top ? { id: 'top-place', value: count(top.photos), label: 'Fotos am meistfotografierten Ort', detail: top.name } : null;
+}
+
+/** Photos taken during the trip: an album often holds the flight out and a few days around it. */
+function photoCards(stats: TripStats | undefined, trip: TripDetail, days: Section[]): StatCard[] {
+  const photos = stats?.photos;
+  if (!photos || photos.total === 0) return [];
+  const during = photos.byDate.filter((d) => d.date >= trip.startDate && d.date <= trip.endDate);
+  const taken = during.reduce((total, day) => total + day.count, 0);
+  const cards: StatCard[] = [
+    {
+      id: 'photos',
+      value: count(photos.total),
+      label: 'Fotos im Album',
+      detail: days.length > 0 && taken > 0 ? `Ø ${count(Math.round(taken / days.length))} pro Reisetag` : undefined,
+    },
+  ];
+  const busiest = during.reduce<(typeof during)[number] | null>(
+    (best, day) => (!best || day.count > best.count ? day : best),
+    null,
+  );
+  if (busiest) {
+    const index = days.findIndex((d) => d.date === busiest.date);
+    const date = formatDateShort(busiest.date);
+    cards.push({
+      id: 'busiest-day',
+      value: count(busiest.count),
+      label: 'Fotos am fotoreichsten Tag',
+      detail: index >= 0 ? `Tag ${index + 1} · ${date}` : date,
+    });
+  }
+  const top = topPlace(trip);
+  if (top) cards.push(top);
+  return cards;
+}
+
+/** A duration the user entered for a leg (a later route field); it is meant as given, not estimated. */
+const isManual = (leg: RouteSegment) => (leg as RouteSegment & { manual?: boolean }).manual === true;
+const unrouted = (n: number) => `${count(n)} ${n === 1 ? 'Etappe' : 'Etappen'} ohne Route nicht mitgezählt`;
+/** A card whose legs all lack a route: it says so instead of disappearing. */
+const NONE = '–';
+
+/**
+ * Distance and time between the places of each day, from the legs the planner already loaded. Legs to
+ * or from places hidden on the map (a stopover on another continent) are left out, as the map leaves
+ * them out. Nothing is shown until every day's legs are there: a partial sum would look like a total.
+ *
+ * Straight-line estimates are not added up (walking to the next island would count for days); the
+ * cards say how many were left out. A duration entered by hand counts as given, though its distance
+ * stays an estimate. Another mode's route standing in (the car for transit) counts, marked "ca.".
+ */
+function travelCards(days: Section[], routes: StatInput['routes']): StatCard[] {
+  const legs: RouteSegment[] = [];
+  for (const day of days) {
+    if (placesOf(day).length < 2) continue;
+    const segments = routes.get(day.id);
+    if (!segments) return [];
+    const hidden = new Set(day.items.filter((i) => i.hiddenOnMap).map((i) => i.id));
+    for (const leg of legsByItem(day.items, segments).values()) {
+      if (!hidden.has(leg.fromItemId) && !hidden.has(leg.toItemId)) legs.push(leg);
+    }
+  }
+  const cards: StatCard[] = [];
+  const routed = legs.filter((leg) => !leg.estimated);
+  if (legs.length > 0) {
+    const meters = routed.reduce((total, leg) => total + leg.distanceMeters, 0);
+    const approximate = routed.some((leg) => leg.fallbackMode !== null);
+    const left = legs.length - routed.length;
+    cards.push({
+      id: 'distance',
+      value: routed.length > 0 ? `${approximate ? 'ca. ' : ''}${formatDistance(meters)}` : NONE,
+      label: 'Strecke zwischen den Orten',
+      detail: left > 0 ? unrouted(left) : undefined,
+    });
+  }
+  const timed = legs.filter((leg) => !leg.estimated || isManual(leg));
+  if (legs.length > 0) {
+    const approximate = (leg: RouteSegment) => !isManual(leg) && leg.fallbackMode !== null;
+    const byMode = new Map<TravelMode, { seconds: number; approximate: boolean }>();
+    for (const leg of timed) {
+      const entry = byMode.get(leg.mode) ?? { seconds: 0, approximate: false };
+      byMode.set(leg.mode, { seconds: entry.seconds + leg.durationSeconds, approximate: entry.approximate || approximate(leg) });
+    }
+    const seconds = timed.reduce((total, leg) => total + leg.durationSeconds, 0);
+    const left = legs.length - timed.length;
+    cards.push({
+      id: 'travel-time',
+      value: timed.length > 0 ? `${timed.some(approximate) ? 'ca. ' : ''}${formatDuration(seconds)}` : NONE,
+      label: 'unterwegs',
+      detail: left > 0 ? unrouted(left) : undefined,
+      breakdown: [...byMode.entries()]
+        .sort(([, a], [, b]) => b.seconds - a.seconds)
+        .map(([mode, entry]) => ({
+          label: TRAVEL_MODE_INFO[mode].label,
+          value: `${entry.approximate ? 'ca. ' : ''}${formatDuration(entry.seconds)}`,
+        })),
+    });
+  }
+  return cards;
+}
+
+function budgetCard(trip: TripDetail): StatCard | null {
+  const spent = sum(budgetLines(trip));
+  if (trip.budget === null && spent === 0) return null;
+  const card: StatCard = { id: 'budget', value: formatMoney(spent, trip.currency), label: 'Ausgaben' };
+  if (trip.budget === null || trip.budget <= 0) return card;
+  const detail =
+    spent > trip.budget
+      ? `${formatMoney(spent - trip.budget, trip.currency)} über dem Budget`
+      : `${Math.round((spent / trip.budget) * 100)} % von ${formatMoney(trip.budget, trip.currency)} Budget`;
+  return { ...card, detail };
+}
+
+/** The cards the data supports, in a fixed order; a card the data cannot back is left out. */
+export function statCards({ trip, stats, routes }: StatInput): StatCard[] {
+  const days = trip.sections.filter((s) => s.type === 'day');
+  const cards: (StatCard | null)[] = [
+    days.length > 0
+      ? {
+          id: 'days',
+          value: count(days.length),
+          label: days.length === 1 ? 'Reisetag' : 'Reisetage',
+          detail: formatDateRange(trip.startDate, trip.endDate),
+        }
+      : null,
+    plannedPlaces(days, trip),
+    ...photoCards(stats, trip, days),
+    ...travelCards(days, routes),
+    budgetCard(trip),
+  ];
+  return cards.filter((card): card is StatCard => card !== null);
+}
+
+export type HeatSource = 'photos' | 'places';
+
+/** The heat to show: where the album's photos were taken, or (without located photos) the days' places. */
+export function tripHeat(sections: Section[], stats: TripStats | undefined): { source: HeatSource; cells: HeatCell[] } {
+  const heat = stats?.photos?.heat;
+  return heat && heat.length > 0 ? { source: 'photos', cells: heat } : { source: 'places', cells: placeHeat(sections) };
+}
+
+export interface CaptionInput {
+  source: HeatSource;
+  /** The points drawn: all days, or the day the map shows. */
+  points: { weight: number }[];
+  dayFiltered: boolean;
+  photosError: string | null;
+  /** The heatmap code could not be loaded. */
+  failed: boolean;
+}
+
+/** The line above the cards that says what the heatmap shows (or why it does not). */
+export function heatCaption({ source, points, dayFiltered, photosError, failed }: CaptionInput): string {
+  if (failed) return 'Die Heatmap konnte nicht geladen werden';
+  const day = dayFiltered ? ' an diesem Tag' : '';
+  let text: string;
+  if (source === 'photos') {
+    // A photo weighs 1, so the weights add up to the photos drawn.
+    const photos = Math.round(points.reduce((total, p) => total + p.weight, 0));
+    text = photos > 0 ? `Heatmap aus ${count(photos)} Fotos mit Standort${day}` : `Keine Fotos mit Standort${day}`;
+  } else if (points.length > 0) {
+    text = `Heatmap aus geplanten Orten${day}`;
+  } else {
+    text = dayFiltered ? 'Keine geplanten Orte an diesem Tag' : 'Noch keine Orte für die Heatmap';
+  }
+  return photosError ? `${text} – ${photosError}` : text;
+}

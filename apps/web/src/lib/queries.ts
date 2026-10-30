@@ -23,6 +23,7 @@ export const keys = {
   savedPlaces: ['saved-places'] as const,
   apiTokens: ['api-tokens'] as const,
   albumPhotos: (albumId: string) => ['album-photos', albumId] as const,
+  tripStats: (tripId: string, albumId: string | null) => ['trip-stats', tripId, albumId] as const,
 };
 
 export const useConfig = () => useQuery({ queryKey: keys.config, queryFn: api.config, staleTime: Infinity });
