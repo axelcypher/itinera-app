@@ -60,13 +60,12 @@ export function createHeatmap(map: google.maps.Map): Heatmap {
               ],
       }),
     destroy: () => {
-      // finalize() stops deck and removes its canvas, but neither the WebGL device it created nor the
-      // positioning div; both would pile up with every new overlay.
-      // (Both are internals: deck keeps its device protected.)
+      // finalize() stops deck and removes its canvas, but keeps the WebGL context it created and the
+      // positioning div; losing the context frees it (destroy() does nothing for reused devices).
+      // Both are internals: deck keeps its device protected.
       const device = (overlay as unknown as { _deck?: { device?: Device | null } | null })._deck?.device;
       overlay.finalize();
       device?.loseDevice();
-      device?.destroy();
       map.getDiv().querySelector(POSITIONING_CONTAINER)?.remove();
     },
   };

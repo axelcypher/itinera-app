@@ -494,7 +494,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
             </div>
           </AdvancedMarker>
         ))}
-        <TripHeatmap points={stats.points} onFailed={stats.onHeatFailed} />
+        <TripHeatmap points={stats.points} onStatus={stats.onHeatStatus} />
       </GoogleMap>
 
       {/* Below the day chips, clear of the place card, the phone's list/map toggle and Google's logo. */}

@@ -151,11 +151,22 @@ describe('stat cards', () => {
     });
   });
 
-  it('leaves both cards out when no leg has a route', () => {
-    const { trip, day1, castle, alfama } = buildTrip();
+  it('says that legs were left out when none of them has a route', () => {
+    const { trip, day1, day2, castle, alfama } = buildTrip();
     day1.items = day1.items.slice(0, 2);
+    day2.items = [];
     const routes = new Map([[day1.id, [leg(castle.id, alfama.id, { estimated: true, polyline: null })]]]);
-    expect(statCards({ trip, stats: undefined, routes }).map((c) => c.id)).toEqual(['days', 'places']);
+    const cards = byId(statCards({ trip, stats: undefined, routes }));
+    const note = '1 Etappe ohne Route nicht mitgezählt';
+    expect(cards.distance).toMatchObject({ value: '–', detail: note });
+    expect(cards['travel-time']).toMatchObject({ value: '–', detail: note, breakdown: [] });
+  });
+
+  it('shows no travel cards for days without two places', () => {
+    const { trip, day1, day2 } = buildTrip();
+    day1.items = day1.items.slice(0, 1);
+    day2.items = [];
+    expect(statCards({ trip, stats: undefined, routes: new Map() }).map((c) => c.id)).toEqual(['days', 'places']);
   });
 
   it('waits for every day’s legs before it sums them', () => {

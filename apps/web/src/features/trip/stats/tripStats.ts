@@ -104,6 +104,8 @@ function photoCards(stats: TripStats | undefined, trip: TripDetail, days: Sectio
 /** A duration the user entered for a leg (a later route field); it is meant as given, not estimated. */
 const isManual = (leg: RouteSegment) => (leg as RouteSegment & { manual?: boolean }).manual === true;
 const unrouted = (n: number) => `${count(n)} ${n === 1 ? 'Etappe' : 'Etappen'} ohne Route nicht mitgezählt`;
+/** A card whose legs all lack a route: it says so instead of disappearing. */
+const NONE = '–';
 
 /**
  * Distance and time between the places of each day, from the legs the planner already loaded. Legs to
@@ -127,19 +129,19 @@ function travelCards(days: Section[], routes: StatInput['routes']): StatCard[] {
   }
   const cards: StatCard[] = [];
   const routed = legs.filter((leg) => !leg.estimated);
-  if (routed.length > 0) {
+  if (legs.length > 0) {
     const meters = routed.reduce((total, leg) => total + leg.distanceMeters, 0);
     const approximate = routed.some((leg) => leg.fallbackMode !== null);
     const left = legs.length - routed.length;
     cards.push({
       id: 'distance',
-      value: `${approximate ? 'ca. ' : ''}${formatDistance(meters)}`,
+      value: routed.length > 0 ? `${approximate ? 'ca. ' : ''}${formatDistance(meters)}` : NONE,
       label: 'Strecke zwischen den Orten',
       detail: left > 0 ? unrouted(left) : undefined,
     });
   }
   const timed = legs.filter((leg) => !leg.estimated || isManual(leg));
-  if (timed.length > 0) {
+  if (legs.length > 0) {
     const approximate = (leg: RouteSegment) => !isManual(leg) && leg.fallbackMode !== null;
     const byMode = new Map<TravelMode, { seconds: number; approximate: boolean }>();
     for (const leg of timed) {
@@ -150,7 +152,7 @@ function travelCards(days: Section[], routes: StatInput['routes']): StatCard[] {
     const left = legs.length - timed.length;
     cards.push({
       id: 'travel-time',
-      value: `${timed.some(approximate) ? 'ca. ' : ''}${formatDuration(seconds)}`,
+      value: timed.length > 0 ? `${timed.some(approximate) ? 'ca. ' : ''}${formatDuration(seconds)}` : NONE,
       label: 'unterwegs',
       detail: left > 0 ? unrouted(left) : undefined,
       breakdown: [...byMode.entries()]

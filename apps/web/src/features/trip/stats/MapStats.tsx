@@ -4,7 +4,6 @@ import { useMap } from '@vis.gl/react-google-maps';
 import { ChartColumn, Loader2 } from 'lucide-react';
 import clsx from 'clsx';
 import { heatForDay, type TripDetail, type TripStats } from '@itinera/shared';
-import { useToast } from '../../../components/ui/Toast';
 import { api, errorMessage } from '../../../lib/api';
 import { readSetting, writeSetting } from '../../../lib/browser';
 import { keys, routeQueryOptions, useConfig } from '../../../lib/queries';
@@ -23,8 +22,9 @@ export interface MapStats {
   dayFiltered: boolean;
   /** The album's numbers; only asked for while open, for a trip with an album the user may read. */
   stats: UseQueryResult<TripStats>;
+  /** The heatmap code could not be loaded (the last attempt failed). */
   heatFailed: boolean;
-  onHeatFailed: () => void;
+  onHeatStatus: (failed: boolean) => void;
 }
 
 /**
@@ -39,7 +39,7 @@ export function useMapStats(trip: TripDetail): MapStats {
     setOpen(!open);
   }, [open]);
   const [heatFailed, setHeatFailed] = useState(false);
-  const onHeatFailed = useCallback(() => setHeatFailed(true), []);
+  const onHeatStatus = useCallback((failed: boolean) => setHeatFailed(failed), []);
 
   const albumId = useConfig().data?.photos ? trip.photoAlbumId : null;
   const stats = useQuery({
@@ -63,7 +63,7 @@ export function useMapStats(trip: TripDetail): MapStats {
     dayFiltered: date !== null,
     stats,
     heatFailed,
-    onHeatFailed,
+    onHeatStatus,
   };
 }
 
@@ -92,9 +92,8 @@ export function StatsToggle({ open, onToggle, className }: { open: boolean; onTo
  * toggling never stacks up WebGL contexts. The map's view is left alone: the heat never refits it, so
  * a photo taken on a stopover does not zoom out to the world.
  */
-export function TripHeatmap({ points, onFailed }: { points: HeatPoint[] | null; onFailed: () => void }) {
+export function TripHeatmap({ points, onStatus }: { points: HeatPoint[] | null; onStatus: (failed: boolean) => void }) {
   const map = useMap();
-  const toast = useToast();
   const [overlay, setOverlay] = useState<{ map: google.maps.Map; heatmap: Heatmap } | null>(null);
   const heatmap = overlay && overlay.map === map ? overlay.heatmap : null;
   const wanted = points !== null;
@@ -102,19 +101,20 @@ export function TripHeatmap({ points, onFailed }: { points: HeatPoint[] | null; 
   useEffect(() => {
     if (!map || !wanted || heatmap) return;
     let cancelled = false;
+    // Each attempt (opening the statistics again) starts without the last failure.
+    onStatus(false);
     import('./deckHeatmap')
       .then(({ createHeatmap }) => {
         if (!cancelled) setOverlay({ map, heatmap: createHeatmap(map) });
       })
       .catch(() => {
-        if (cancelled) return;
-        toast.error('Die Heatmap konnte nicht geladen werden');
-        onFailed();
+        // The caption says so and offers a reload (a toast action would also fire on Ctrl+Z).
+        if (!cancelled) onStatus(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [map, wanted, heatmap, toast, onFailed]);
+  }, [map, wanted, heatmap, onStatus]);
 
   // Released when the map changes (a new overlay replaces it) or goes away.
   useEffect(() => () => overlay?.heatmap.destroy(), [overlay]);
@@ -161,7 +161,7 @@ export function StatsPanel({ trip, stats }: { trip: TripDetail; stats: MapStats 
     <div className="pointer-events-none absolute inset-0 z-10" style={{ containerType: 'inline-size' }}>
       <section
         aria-label="Statistiken"
-        className="absolute inset-x-0 top-[6.75rem] px-3 map-wide:left-auto map-wide:right-3 map-wide:flex map-wide:max-h-[calc(100%-6.75rem-8.5rem)] map-wide:w-60 map-wide:flex-col map-wide:px-0"
+        className="absolute inset-x-0 top-[6.75rem] px-3 map-wide:left-auto map-wide:right-3 map-wide:flex map-wide:max-h-[max(4rem,calc(100%-6.75rem-8.5rem))] map-wide:w-60 map-wide:flex-col map-wide:px-0"
       >
         <p className="pointer-events-auto mb-1.5 inline-flex max-w-full items-center gap-1.5 rounded-lg bg-white/90 px-2 py-1 text-[11px] text-ink-muted shadow-card">
           {stats.points === null && !stats.heatFailed ? (

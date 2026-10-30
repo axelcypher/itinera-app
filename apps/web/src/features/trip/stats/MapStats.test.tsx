@@ -213,7 +213,7 @@ describe('map statistics', () => {
     expect(within(panel()).getByText('Reisetage')).toBeInTheDocument();
   });
 
-  it('says so, and offers a reload, when the heatmap code cannot be loaded', async () => {
+  it('says so in the caption, and offers a reload, when the heatmap code cannot be loaded; a retry clears it', async () => {
     createHeatmap.mockImplementationOnce(() => {
       throw new Error('Failed to fetch dynamically imported module');
     });
@@ -222,6 +222,13 @@ describe('map statistics', () => {
     await user.click(toggle());
     expect(await within(panel()).findByText(/Die Heatmap konnte nicht geladen werden/)).toBeInTheDocument();
     expect(within(panel()).getByRole('button', { name: 'Seite neu laden' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Die Heatmap konnte nicht geladen werden');
+    // Only the caption: no toast on top of it.
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+
+    await user.click(toggle());
+    await user.click(toggle());
+    expect(await within(panel()).findByText('Heatmap aus 6 Fotos mit Standort')).toBeInTheDocument();
+    expect(within(panel()).queryByRole('button', { name: 'Seite neu laden' })).not.toBeInTheDocument();
+    expect(createHeatmap).toHaveBeenCalledTimes(2);
   });
 });
