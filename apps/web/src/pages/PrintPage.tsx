@@ -6,7 +6,7 @@ import {
   reservationDetailLines,
   type Item,
   type PlaceSnapshot,
-  type RouteSegment,
+  type LegRoute,
   type Section,
   type TripDetail,
 } from '@itinera/shared';
@@ -16,9 +16,10 @@ import { ApiError } from '../lib/api';
 import { formatDateRange, formatDateTime, formatDayHeader, formatDistance, formatDuration, formatMoney } from '../lib/format';
 import { useSectionRoute, useTrip } from '../lib/queries';
 import { budgetLines, CATEGORY_INFO, sum, totalsByCategory } from '../features/trip/budget';
+import { dayLegs } from '../features/trip/dayLegs';
 import { dayReservations, dayTimeline, type DayReservation } from '../features/trip/dayReservations';
 import { RESERVATION_INFO } from '../features/trip/reservationTypes';
-import { fallbackReason, FLIGHT_ESTIMATE_LABEL, legsByItem, routeTotals, TRAVEL_MODE_INFO } from '../features/trip/travel';
+import { fallbackReason, FLIGHT_ESTIMATE_LABEL, routeTotals, TRAVEL_MODE_INFO } from '../features/trip/travel';
 import { NotFoundPage } from './NotFoundPage';
 
 /**
@@ -58,7 +59,7 @@ function ReservationLine({ entry }: { entry: DayReservation }) {
  * A leg in one line: "Zu Fuß, 10 Min. · 800 m". A time entered by hand is the leg's own mode's and
  * says so; its distance still comes from the stand-in route or the estimate, which it names.
  */
-function legLine(leg: RouteSegment, from: PlaceSnapshot, to: PlaceSnapshot): string {
+function legLine(leg: LegRoute, from: PlaceSnapshot, to: PlaceSnapshot): string {
   const mode = TRAVEL_MODE_INFO[leg.mode].label;
   const distance = formatDistance(leg.distanceMeters);
   const flight = isFlightEstimate(leg.estimated, from, to);
@@ -82,10 +83,13 @@ function legLine(leg: RouteSegment, from: PlaceSnapshot, to: PlaceSnapshot): str
 }
 
 function DayBlock({ trip, section, number }: { trip: TripDetail; section: Section; number: number }) {
-  const route = useSectionRoute(trip.id, section);
-  const legs = legsByItem(section.items, route.data?.segments ?? []);
-  const totals = routeTotals([...legs.values()]);
-  const rows = dayTimeline(section.items, section.date ? dayReservations(trip, section.date) : []);
+  const route = useSectionRoute(trip, section);
+  const legs = dayLegs(trip, section, section.items, route.data);
+  const totals = routeTotals(legs.all);
+  const rows = dayTimeline(section.items, section.date ? dayReservations(trip, section.date) : [], {
+    start: !!legs.start?.segment,
+    end: !!legs.end?.segment,
+  });
   let placeNumber = 0;
   return (
     <section className="border-t border-gray-300 pt-4">
@@ -93,7 +97,7 @@ function DayBlock({ trip, section, number }: { trip: TripDetail; section: Sectio
         Tag {number} · {section.date && formatDayHeader(section.date)}
       </h2>
       {section.subtitle && <p className="text-sm font-semibold text-ink-muted">{section.subtitle}</p>}
-      {legs.size > 0 && (
+      {legs.all.length > 0 && (
         <p className="mt-0.5 text-xs text-ink-muted">
           Unterwegs {formatDuration(totals.seconds)} · {formatDistance(totals.meters)}
         </p>
@@ -104,8 +108,16 @@ function DayBlock({ trip, section, number }: { trip: TripDetail; section: Sectio
         <ol className="mt-2 space-y-1">
           {rows.map((row) => {
             if (row.kind === 'reservation') return <ReservationLine key={row.entry.key} entry={row.entry} />;
+            if (row.kind === 'lodgingLeg') {
+              const leg = (row.side === 'start' ? legs.start : legs.end)!;
+              return (
+                <li key={`lodging-${row.side}`} className="print-avoid-break py-1 pl-[6.75rem] text-xs text-ink-muted">
+                  ↓ {leg.label}: {legLine(leg.segment!, leg.ends.from.place, leg.ends.to.place)}
+                </li>
+              );
+            }
             const item = row.item;
-            const leg = legs.get(item.id);
+            const leg = legs.byItem.get(item.id);
             if (!item.place) {
               return (
                 <li key={item.id} className="print-avoid-break border-l-2 border-amber-300 py-1 pl-3 text-sm whitespace-pre-line">

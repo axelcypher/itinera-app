@@ -3,7 +3,14 @@ import {
   createItemSchema,
   createSectionSchema,
   createTripSchema,
-  optimizeOrder,
+  sectionLodgings,
+  effectiveLegMinutes,
+  effectiveLegMode,
+  effectiveLodgingLegMinutes,
+  effectiveLodgingLegMode,
+  lodgingLegs,
+  NO_DAY_LODGINGS,
+  optimizeDayOrder,
   optimizeSectionSchema,
   recommendationQuerySchema,
   reorderItemsSchema,
@@ -12,12 +19,19 @@ import {
   updateItemSchema,
   updateSectionSchema,
   updateTripSchema,
-  effectiveLegMinutes,
-  effectiveLegMode,
-  type Item,
+  type DayLodgings,
+  type LatLng,
+  type LegRoute,
+  type LodgingLegChoice,
+  type LodgingLegEnds,
+  type LodgingLegPatch,
+  type LodgingSegment,
+  type PlaceSnapshot,
   type RecommendationCategory,
   type RouteSegment,
+  type Section,
   type SectionRoute,
+  type TravelMode,
 } from '@itinera/shared';
 import { GOOGLE_RATE_LIMIT, idParam, requireTrip, requireUser, ROUTE_RATE_LIMIT, tripResult, type AppContext } from '../context';
 import { badRequest, notFound, parse } from '../http/errors';
@@ -48,11 +62,32 @@ async function mapLimited<T, R>(values: T[], limit: number, fn: (value: T) => Pr
   return results;
 }
 
+const hasPlace = <T extends { place: PlaceSnapshot | null }>(value: T): value is T & { place: PlaceSnapshot } => !!value.place;
+
 export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const requireSection = (tripId: string, sectionId: string) => {
     const section = ctx.trips.findSection(tripId, sectionId);
     if (!section) throw notFound('Abschnitt');
     return section;
+  };
+
+  /** The lodgings a day starts and ends at (none for lists). */
+  const lodgingsOf = (tripId: string, section: Section): DayLodgings =>
+    section.type === 'day' ? sectionLodgings(ctx.extras.listReservations(tripId), section) : NO_DAY_LODGINGS;
+
+  /**
+   * A lodging leg's choice names a leg that can exist: from a lodging with a place to a place of the
+   * trip (start), or from a place or a lodging to a lodging (end). Like a leg between places, it is
+   * stored for the leg the client shows; while the day does not have that leg, it has no effect.
+   */
+  const checkLodgingLeg = (tripId: string, side: 'start' | 'end', { from, to }: LodgingLegPatch) => {
+    const lodging = (id: string) => {
+      const reservation = ctx.extras.findReservation(tripId, id);
+      return reservation?.type === 'lodging' && !!reservation.place;
+    };
+    const place = (id: string) => !!ctx.trips.findItem(tripId, id)?.place;
+    const valid = side === 'start' ? lodging(from!) && place(to!) : (place(from!) || lodging(from!)) && lodging(to!);
+    if (!valid) throw badRequest('Diese Etappe gibt es nur zwischen einer Unterkunft mit Ort und einem Ort dieser Reise');
   };
 
   // ---------------------------------------------------------------- trips
@@ -110,7 +145,16 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
   app.patch('/api/trips/:tripId/sections/:sectionId', async (request) => {
     const trip = requireTrip(ctx, request);
     const section = requireSection(trip.id, idParam(request, 'sectionId'));
-    ctx.trips.updateSection(section.id, parse(updateSectionSchema, request.body));
+    const patch = parse(updateSectionSchema, request.body);
+    for (const [side, leg] of [
+      ['start', patch.startLeg],
+      ['end', patch.endLeg],
+    ] as const) {
+      if (!leg) continue;
+      if (section.type !== 'day') throw badRequest('Etappen zu Unterkünften gibt es nur an Tagen');
+      if (leg.legMode || leg.legMinutes) checkLodgingLeg(trip.id, side, leg);
+    }
+    ctx.trips.updateSection(section.id, patch);
     return tripResult(ctx, trip.id);
   });
 
@@ -126,12 +170,15 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const trip = requireTrip(ctx, request);
     const section = requireSection(trip.id, idParam(request, 'sectionId'));
     const options = parse(optimizeSectionSchema, request.body ?? {});
-    const places = section.items.filter((i): i is Item & { place: NonNullable<Item['place']> } => !!i.place);
-    if (places.length > 2) {
-      const order = optimizeOrder(
-        places.map((i) => i.place),
-        options,
-      );
+    const places = section.items.filter(hasPlace);
+    // The day runs from the lodging of the night before to the one of the night after: fixed ends.
+    const lodgings = lodgingsOf(trip.id, section);
+    const order = optimizeDayOrder(
+      places.map((i) => i.place),
+      { start: lodgings.start?.place ?? null, end: lodgings.end?.place ?? null },
+      options,
+    );
+    if (order.some((index, i) => index !== i)) {
       // Notes stay at their slots; the places fill the remaining slots in the optimised order.
       const sorted = order.map((index) => places[index]!);
       const itemIds = section.items.map((item) => (item.place ? sorted.shift()!.id : item.id));
@@ -141,28 +188,43 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
   });
 
   /**
-   * Travel legs between consecutive places. With ?items= the client names the places in the order
-   * it shows them, and with ?modes= and ?minutes= the leg modes and hand-entered travel times it
-   * shows; that keeps legs right while a reorder, a move or a mode or time change is still on its way
-   * to the server (so places of the whole trip are accepted, each at most once). Without them, the
-   * stored order, modes and times are used (a time only while it fits its leg).
+   * Travel legs between consecutive places, and from and to the lodgings the day starts and ends at
+   * (see lodgingLegs). With ?items= the client names the places in the order it shows them, with
+   * ?modes= and ?minutes= the leg modes and hand-entered travel times it shows, and with
+   * ?startLodging=, ?endLodging=, ?startMode= … the lodging legs as it shows them; that keeps legs
+   * right while a reorder, a move or a mode or time change is still on its way to the server (so
+   * places of the whole trip are accepted, each at most once). Without them, the stored order,
+   * lodgings, modes and times are used (a time only while it fits its leg).
    */
   app.get('/api/trips/:tripId/sections/:sectionId/route', ROUTE_RATE_LIMIT, async (request) => {
     const trip = requireTrip(ctx, request);
     const section = requireSection(trip.id, idParam(request, 'sectionId'));
-    const { items, modes, minutes } = parse(routeQuerySchema, request.query);
+    const query = parse(routeQuerySchema, request.query);
+    const { items, modes, minutes } = query;
     // Without ?items= the section's own places; capped like the query, so one request stays bounded.
-    const places = (items ? ctx.trips.placesInOrder(trip.id, items) : section.items.filter((i) => i.place)).slice(0, 100);
-    const legs = places.slice(1).map((to, i) => ({ from: places[i]!, to, index: i }));
-    const segments = await mapLimited(legs, ROUTE_CONCURRENCY, async ({ from, to, index }): Promise<RouteSegment> => {
-      const chosen = modes ? modes[index] || null : effectiveLegMode(from, to.id);
-      const mode = chosen ?? section.travelMode;
-      // A time entered by hand replaces the route's; distance and line stay the route's.
-      const manual = minutes ? (minutes[index] ?? null) : effectiveLegMinutes(from, to.id, mode);
-      const leg = await ctx.places.route(from.place!, to.place!, mode);
+    const places = (items ? ctx.trips.placesInOrder(trip.id, items) : section.items.filter(hasPlace)).slice(0, 100);
+
+    const own = lodgingsOf(trip.id, section);
+    const shownLodging = (id: string | undefined, stored: DayLodgings['start']) => {
+      if (id === undefined) return stored;
+      if (id === '') return null;
+      const lodging = ctx.extras.findReservation(trip.id, id);
+      if (lodging?.type !== 'lodging') throw notFound('Unterkunft');
+      return lodging;
+    };
+    // Only days start and end at a lodging.
+    const ends =
+      section.type === 'day'
+        ? lodgingLegs(places, {
+            start: shownLodging(query.startLodging, own.start),
+            end: shownLodging(query.endLodging, own.end),
+          })
+        : lodgingLegs(places, NO_DAY_LODGINGS);
+
+    // A time entered by hand replaces the route's; distance and line stay the route's.
+    const timing = async (from: LatLng, to: LatLng, mode: TravelMode, manual: number | null): Promise<LegRoute> => {
+      const leg = await ctx.places.route(from, to, mode);
       return {
-        fromItemId: from.id,
-        toItemId: to.id,
         mode,
         durationSeconds: manual ? manual * 60 : leg.durationSeconds,
         distanceMeters: leg.distanceMeters,
@@ -171,8 +233,36 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
         fallbackMode: leg.fallbackMode,
         manual: !!manual,
       };
-    });
-    return { sectionId: section.id, mode: section.travelMode, segments } satisfies SectionRoute;
+    };
+    const lodgingLeg = async (
+      leg: LodgingLegEnds | null,
+      choice: LodgingLegChoice,
+      shownMode: TravelMode | '' | undefined,
+      shownMinutes: number | null | undefined,
+    ): Promise<LodgingSegment | null> => {
+      if (!leg) return null;
+      const mode = (shownMode !== undefined ? shownMode || null : effectiveLodgingLegMode(choice, leg)) ?? section.travelMode;
+      const manual = shownMinutes !== undefined ? shownMinutes : effectiveLodgingLegMinutes(choice, leg, mode);
+      return {
+        from: { type: leg.from.type, id: leg.from.id },
+        to: { type: leg.to.type, id: leg.to.id },
+        ...(await timing(leg.from.place, leg.to.place, mode, manual)),
+      };
+    };
+
+    const legs = places.slice(1).map((to, i) => ({ from: places[i]!, to, index: i }));
+    // The (at most two) lodging legs run beside the bounded place legs.
+    const [segments, start, end] = await Promise.all([
+      mapLimited(legs, ROUTE_CONCURRENCY, async ({ from, to, index }): Promise<RouteSegment> => {
+        const chosen = modes ? modes[index] || null : effectiveLegMode(from, to.id);
+        const mode = chosen ?? section.travelMode;
+        const manual = minutes ? (minutes[index] ?? null) : effectiveLegMinutes(from, to.id, mode);
+        return { fromItemId: from.id, toItemId: to.id, ...(await timing(from.place, to.place, mode, manual)) };
+      }),
+      lodgingLeg(ends.start, section.startLeg, query.startMode, query.startMinutes),
+      lodgingLeg(ends.end, section.endLeg, query.endMode, query.endMinutes),
+    ]);
+    return { sectionId: section.id, mode: section.travelMode, segments, start, end } satisfies SectionRoute;
   });
 
   // ---------------------------------------------------------------- items

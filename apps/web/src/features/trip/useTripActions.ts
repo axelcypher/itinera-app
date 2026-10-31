@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import type {
   CreateItemInput,
   Item,
+  LodgingLegChoice,
+  LodgingLegPatch,
   TravelMode,
   TripDetail,
   UpdateItemInput,
@@ -18,6 +20,25 @@ const clearedMinutes: Pick<Item, 'legMinutes' | 'legMinutesTo' | 'legMinutesMode
   legMinutesTo: null,
   legMinutesMode: null,
 };
+
+/** A lodging leg's choices after a change, as the server stores them: a value set with its leg, cleared with it. */
+export function patchedLegChoice(choice: LodgingLegChoice, patch: LodgingLegPatch): LodgingLegChoice {
+  const next = { ...choice };
+  if (patch.legMode !== undefined) {
+    const set = !!patch.legMode;
+    Object.assign(next, { legMode: patch.legMode, legFrom: set ? patch.from : null, legTo: set ? patch.to : null });
+  }
+  if (patch.legMinutes !== undefined) {
+    const set = !!patch.legMinutes;
+    Object.assign(next, {
+      legMinutes: patch.legMinutes,
+      legMinutesFrom: set ? patch.from : null,
+      legMinutesTo: set ? patch.to : null,
+      legMinutesMode: set ? patch.legMinutesMode : null,
+    });
+  }
+  return next;
+}
 
 /** The trip edits used across the planner, each applied optimistically where that is safe. */
 export function useTripActions(tripId: string) {
@@ -60,6 +81,18 @@ export function useTripActions(tripId: string) {
           })),
         }));
         return mutate(() => api.updateItem(tripId, itemId, leg ?? { legMinutes: null }));
+      },
+      /**
+       * Sets (null: clears) the mode or the travel time of a day's leg from (`start`) or to (`end`) its
+       * lodging, for the leg as the planner shows it (`patch.from`, `patch.to`).
+       */
+      setLodgingLeg: (sectionId: string, side: 'start' | 'end', patch: LodgingLegPatch) => {
+        const key = side === 'start' ? 'startLeg' : 'endLeg';
+        optimistic((t) => ({
+          ...t,
+          sections: t.sections.map((s) => (s.id === sectionId ? { ...s, [key]: patchedLegChoice(s[key], patch) } : s)),
+        }));
+        return mutate(() => api.updateSection(tripId, sectionId, { [key]: patch }));
       },
       /** Removes at once; the server keeps the item for a day, so the toast can bring it back. */
       deleteItem: async (itemId: string, label: string) => {

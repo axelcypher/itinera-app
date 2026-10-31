@@ -151,8 +151,8 @@ function Card({ card }: { card: StatCard }) {
 export function StatsPanel({ trip, stats }: { trip: TripDetail; stats: MapStats }) {
   const days = trip.sections.filter((s) => s.type === 'day');
   // The same queries the map draws its lines from: answered from the cache, no extra route requests.
-  const routes = useQueries({ queries: days.map((section) => routeQueryOptions(trip.id, section)) });
-  const legs = new Map(days.map((d, i) => [d.id, routes[i]?.isPlaceholderData ? undefined : routes[i]?.data?.segments]));
+  const routes = useQueries({ queries: days.map((section) => routeQueryOptions(trip, section)) });
+  const legs = new Map(days.map((d, i) => [d.id, routes[i]?.isPlaceholderData ? undefined : routes[i]?.data]));
   const cards = statCards({ trip, stats: stats.stats.data, routes: legs });
   const photosError = stats.stats.isError ? errorMessage(stats.stats.error) : (stats.stats.data?.photosError ?? null);
 

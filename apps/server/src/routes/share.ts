@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   createShareSchema,
+  NO_LODGING_LEG_CHOICE,
   photoNameSchema,
   placeIdSchema,
   shownPhotos,
@@ -52,7 +53,9 @@ export function toPublicTrip(trip: TripDetail, { notes, photos }: { notes: boole
       // An emptied list stays, as its order decides the colours of the remaining lists, but without
       // its name: "Geschenkideen für Anna" is nothing the link shows.
       const blank = section.type === 'list' && items.length === 0;
-      return { ...section, items, ...(blank && { title: '', subtitle: '' }) };
+      // The lodging legs' choices name bookings, which the link leaves out.
+      const legs = { startLeg: NO_LODGING_LEG_CHOICE, endLeg: NO_LODGING_LEG_CHOICE };
+      return { ...section, items, ...legs, ...(blank && { title: '', subtitle: '' }) };
     });
   const places = new Set(sections.flatMap((s) => s.items.map((i) => i.id)));
   let cover: TripCover | null = trip.cover;

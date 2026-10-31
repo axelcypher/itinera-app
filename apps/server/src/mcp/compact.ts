@@ -2,13 +2,19 @@
 // left out, and counts instead of bulk data (a trip easily has thousands of assigned photos).
 
 import {
+  sectionLodgings,
   effectiveLegMinutes,
   effectiveLegMode,
+  effectiveLodgingLegMinutes,
+  effectiveLodgingLegMode,
   haversineMeters,
+  lodgingLegs,
   RESERVATION_EXPENSE_CATEGORIES,
   type Expense,
   type Item,
   type LatLng,
+  type LodgingLegChoice,
+  type LodgingLegEnds,
   type PlaceDetails,
   type PlaceSnapshot,
   type Reservation,
@@ -117,7 +123,43 @@ function photoCounts(trip: TripDetail): Map<string, number> {
   return counts;
 }
 
-export function compactSection(section: Section, photos: Map<string, number> = new Map()) {
+const hasPlace = (item: Item): item is Item & { place: PlaceSnapshot } => !!item.place;
+
+/** A lodging as days name it; `withoutPlace`: it has no place, so no leg leads there. */
+export const lodgingRef = (lodging: Reservation) =>
+  prune({ reservationId: lodging.id, name: lodging.title || lodging.place?.name || 'Unterkunft', withoutPlace: !lodging.place });
+
+/** The day's lodgings and the legs there as they are now (see lodgingLegs). */
+export function dayLodgingLegs(section: Section, reservations: Reservation[]) {
+  const lodgings = sectionLodgings(reservations, section);
+  return { lodgings, legs: lodgingLegs(section.items.filter(hasPlace), lodgings) };
+}
+
+/**
+ * Where a day starts and ends, and the mode and time chosen for the legs there, only while they apply
+ * to the legs as they are now (like legModeToNext and legMinutes).
+ */
+function lodgingFields(section: Section, reservations: Reservation[]) {
+  if (section.type !== 'day') return {};
+  const { lodgings, legs } = dayLodgingLegs(section, reservations);
+  const choices = (leg: LodgingLegEnds | null, choice: LodgingLegChoice) => {
+    const mode = leg && effectiveLodgingLegMode(choice, leg);
+    return { mode, minutes: leg && effectiveLodgingLegMinutes(choice, leg, mode ?? section.travelMode) };
+  };
+  const start = choices(legs.start, section.startLeg);
+  const end = choices(legs.end, section.endLeg);
+  return prune({
+    startLodging: lodgings.start && lodgingRef(lodgings.start),
+    endLodging: lodgings.end && lodgingRef(lodgings.end),
+    startLegMode: start.mode,
+    startLegMinutes: start.minutes,
+    endLegMode: end.mode,
+    endLegMinutes: end.minutes,
+  });
+}
+
+/** `reservations`: the trip's, for the lodgings a day starts and ends at. */
+export function compactSection(section: Section, reservations: Reservation[] = [], photos: Map<string, number> = new Map()) {
   const next = nextPlaceIds(section);
   return {
     id: section.id,
@@ -125,6 +167,7 @@ export function compactSection(section: Section, photos: Map<string, number> = n
     // Days are untitled by default: their date names them.
     ...prune({ title: section.title, subtitle: section.subtitle, date: section.date }),
     ...(section.type === 'checklist' ? {} : { travelMode: section.travelMode }),
+    ...lodgingFields(section, reservations),
     items: section.items.map((item) => compactItem(item, next.get(item.id), section.travelMode, photos.get(item.id))),
   };
 }
@@ -212,7 +255,7 @@ export function compactTrip(trip: TripDetail) {
     if (a.reservationId) attachments.set(a.reservationId, (attachments.get(a.reservationId) ?? 0) + 1);
   return {
     trip: compactTripMeta(trip),
-    sections: trip.sections.map((section) => compactSection(section, photos)),
+    sections: trip.sections.map((section) => compactSection(section, trip.reservations, photos)),
     reservations: trip.reservations.map((r) => compactReservation(r, attachments.get(r.id))),
     expenses: expenseSummary(trip),
     assignedPhotoCount: trip.photos.length,

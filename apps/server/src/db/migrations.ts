@@ -285,4 +285,30 @@ export const migrations: Migration[] = [
       ALTER TABLE trips ADD COLUMN cover_position INTEGER NOT NULL DEFAULT 50;
     `,
   },
+  // 14 belongs to another branch (sign-in); the ids only need to be unique, gaps are fine.
+  {
+    id: 15,
+    name: 'legs to and from the lodgings',
+    sql: `
+      -- A day starts at the lodging of the night before and ends at the one of the night after. The legs
+      -- there (start_leg_*: from the lodging to the first place; end_leg_*: from the last place, or the
+      -- lodging of the night before, to the lodging) take a mode and a travel time by hand like the legs
+      -- between places (items.leg_mode, items.leg_minutes). Each applies only to the leg it was chosen
+      -- for, named by its two ends (*_from, *_to: a reservation or item id), a time also only to its mode.
+      ALTER TABLE sections ADD COLUMN start_leg_mode TEXT CHECK (start_leg_mode IN ('DRIVE', 'WALK', 'BICYCLE', 'TRANSIT'));
+      ALTER TABLE sections ADD COLUMN start_leg_from TEXT;
+      ALTER TABLE sections ADD COLUMN start_leg_to TEXT;
+      ALTER TABLE sections ADD COLUMN start_leg_minutes INTEGER CHECK (start_leg_minutes BETWEEN 1 AND 5999);
+      ALTER TABLE sections ADD COLUMN start_leg_minutes_from TEXT;
+      ALTER TABLE sections ADD COLUMN start_leg_minutes_to TEXT;
+      ALTER TABLE sections ADD COLUMN start_leg_minutes_mode TEXT CHECK (start_leg_minutes_mode IN ('DRIVE', 'WALK', 'BICYCLE', 'TRANSIT'));
+      ALTER TABLE sections ADD COLUMN end_leg_mode TEXT CHECK (end_leg_mode IN ('DRIVE', 'WALK', 'BICYCLE', 'TRANSIT'));
+      ALTER TABLE sections ADD COLUMN end_leg_from TEXT;
+      ALTER TABLE sections ADD COLUMN end_leg_to TEXT;
+      ALTER TABLE sections ADD COLUMN end_leg_minutes INTEGER CHECK (end_leg_minutes BETWEEN 1 AND 5999);
+      ALTER TABLE sections ADD COLUMN end_leg_minutes_from TEXT;
+      ALTER TABLE sections ADD COLUMN end_leg_minutes_to TEXT;
+      ALTER TABLE sections ADD COLUMN end_leg_minutes_mode TEXT CHECK (end_leg_minutes_mode IN ('DRIVE', 'WALK', 'BICYCLE', 'TRANSIT'));
+    `,
+  },
 ];

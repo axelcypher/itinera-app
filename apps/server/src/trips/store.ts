@@ -5,6 +5,7 @@ import {
   type Destination,
   type Item,
   type ItemType,
+  type LodgingLegPatch,
   type PlacePhoto,
   type PlaceSnapshot,
   type ReorderItemsInput,
@@ -46,6 +47,26 @@ export const DELETED_ITEM_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 const now = () => new Date().toISOString();
 const hashSecret = (secret: string) => createHash('sha256').update(secret).digest('hex');
+
+/**
+ * The columns a lodging leg's choice changes, like an item's leg columns: a mode or a time is set
+ * together with the leg it is for (schema) and cleared together with it.
+ */
+function legColumns(leg: 'start_leg' | 'end_leg', patch: LodgingLegPatch | undefined): Record<string, unknown> {
+  if (!patch) return {};
+  // What a value is bound to follows it: unchanged (undefined), cleared (null), or set with it.
+  const bound = (value: unknown, binding: string | undefined) =>
+    value === undefined ? undefined : value === null ? null : binding;
+  return {
+    [`${leg}_mode`]: patch.legMode,
+    [`${leg}_from`]: bound(patch.legMode, patch.from),
+    [`${leg}_to`]: bound(patch.legMode, patch.to),
+    [`${leg}_minutes`]: patch.legMinutes,
+    [`${leg}_minutes_from`]: bound(patch.legMinutes, patch.from),
+    [`${leg}_minutes_to`]: bound(patch.legMinutes, patch.to),
+    [`${leg}_minutes_mode`]: bound(patch.legMinutes, patch.legMinutesMode),
+  };
+}
 
 export class TripStore {
   constructor(private readonly db: Db) {}
@@ -400,6 +421,8 @@ export class TripStore {
       title: patch.title,
       subtitle: patch.subtitle,
       travel_mode: patch.travelMode,
+      ...legColumns('start_leg', patch.startLeg),
+      ...legColumns('end_leg', patch.endLeg),
     });
   }
 

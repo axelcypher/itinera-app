@@ -334,6 +334,58 @@ describe('PrintPage', () => {
     expect(await screen.findByText('↓ ÖPNV, 10 Std. (manuell) · Luftlinie: 11.100 km')).toBeInTheDocument();
   });
 
+  it('prints the ways from and back to the lodging around the day’s places', async () => {
+    const trip = buildTrip();
+    const [a, b] = trip.sections[2]!.items;
+    trip.reservations.push({
+      ...trip.reservations[0]!,
+      id: 'hotel',
+      type: 'lodging',
+      title: 'Hotel Baixa',
+      startAt: '2026-04-30T15:00',
+      endAt: '2026-05-02T11:00',
+      place: place('Hotel Baixa', 38.7105, -9.1376),
+      details: {},
+      cost: null,
+    });
+    const timing = { polyline: null, estimated: false, fallbackMode: null, manual: false };
+    renderAt(`/trips/${trip.id}/print`, trip, [], (url) =>
+      url.includes('/route')
+        ? json({
+            sectionId: '',
+            mode: 'WALK',
+            segments: [
+              { fromItemId: a!.id, toItemId: b!.id, mode: 'WALK', durationSeconds: 600, distanceMeters: 800, ...timing },
+            ],
+            start: {
+              from: { type: 'lodging', id: 'hotel' },
+              to: { type: 'place', id: a!.id },
+              mode: 'TRANSIT',
+              durationSeconds: 1500,
+              distanceMeters: 4000,
+              ...timing,
+              manual: true,
+            },
+            end: {
+              from: { type: 'place', id: b!.id },
+              to: { type: 'lodging', id: 'hotel' },
+              mode: 'WALK',
+              durationSeconds: 300,
+              distanceMeters: 400,
+              ...timing,
+            },
+          })
+        : undefined,
+    );
+    const dayBlock = screen.getByRole('heading', { name: /Tag 1 · Freitag, 1\. Mai/ }).closest('section')!;
+    const start = await within(dayBlock).findByText('↓ von Hotel Baixa: ÖPNV, 25 Min. (manuell) · 4 km');
+    const back = within(dayBlock).getByText('↓ zurück zu Hotel Baixa: Zu Fuß, 5 Min. · 400 m');
+    const text = dayBlock.textContent!;
+    expect(text.indexOf(start.textContent!)).toBeLessThan(text.indexOf('1. Castelo'));
+    expect(text.indexOf(back.textContent!)).toBeGreaterThan(text.indexOf('2. Alfama'));
+    expect(within(dayBlock).getByText(/Unterwegs 40 Min\. · 5,2 km/)).toBeInTheDocument();
+  });
+
   it('prints from its button and links back to the plan', async () => {
     const trip = buildTrip();
     renderAt(`/trips/${trip.id}/print`, trip);

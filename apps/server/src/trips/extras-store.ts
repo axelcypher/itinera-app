@@ -34,6 +34,15 @@ export class TripExtrasStore {
 
   // --------------------------------------------------------- reservations
 
+  /** In the trip's order (by start), as getTripDetail lists them. */
+  listReservations(tripId: string): Reservation[] {
+    return (
+      this.db
+        .prepare('SELECT * FROM reservations WHERE trip_id = ? ORDER BY start_at IS NULL, start_at, created_at')
+        .all(tripId) as ReservationRow[]
+    ).map(toReservation);
+  }
+
   findReservation(tripId: string, id: string): Reservation | undefined {
     const row = this.db.prepare('SELECT * FROM reservations WHERE id = ? AND trip_id = ?').get(id, tripId) as
       ReservationRow | undefined;

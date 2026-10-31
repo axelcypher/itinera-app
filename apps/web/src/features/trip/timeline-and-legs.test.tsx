@@ -7,7 +7,7 @@ import type { Reservation, RouteSegment, TripDetail } from '@itinera/shared';
 import { ToastProvider } from '../../components/ui/Toast';
 import { keys } from '../../lib/queries';
 import { item, place, section, trip as makeTrip } from '../../test/fixtures';
-import { dayReservations, dayTimeline } from './dayReservations';
+import { dayReservations, dayTimeline, type TimelineRow } from './dayReservations';
 import { ReservationDialog } from './ReservationDialog';
 import { TravelLeg } from './travel';
 import { useDragOrder } from './useDragOrder';
@@ -47,19 +47,59 @@ describe('day timeline', () => {
     ],
   });
 
+  const label = (row: TimelineRow) =>
+    row.kind === 'item' ? row.item.id : row.kind === 'reservation' ? row.entry.reservation.id : `leg:${row.side}`;
+
   it('puts reservations between the plan items by time, the night’s lodging on top', () => {
-    const rows = dayTimeline([breakfast, museum, note], dayReservations(trip, '2026-05-01')).map((r) =>
-      r.kind === 'item' ? r.item.id : r.entry.reservation.id,
-    );
+    const rows = dayTimeline([breakfast, museum, note], dayReservations(trip, '2026-05-01')).map(label);
     expect(rows).toEqual(['hotel', breakfast.id, 'flight', museum.id, note.id, 'dinner']);
   });
 
   it('places morning reservations before untimed items and later ones after them', () => {
     const a = item(day.id);
-    const rows = dayTimeline([a], dayReservations(trip, '2026-05-01')).map((r) =>
-      r.kind === 'item' ? 'item' : r.entry.reservation.id,
-    );
+    const rows = dayTimeline([a], dayReservations(trip, '2026-05-01')).map((r) => (r.kind === 'item' ? 'item' : label(r)));
     expect(rows).toEqual(['hotel', 'flight', 'item', 'dinner']);
+  });
+
+  it('puts the legs from and to the lodgings right before the first place and right after the last', () => {
+    // A note before the first place stays before the way there.
+    const early = { ...note, startTime: '07:00' };
+    const rows = dayTimeline([early, breakfast, museum], dayReservations(trip, '2026-05-01'), { start: true, end: true });
+    expect(rows.map(label)).toEqual(['hotel', note.id, 'leg:start', breakfast.id, 'flight', museum.id, 'leg:end', 'dinner']);
+  });
+
+  it('puts the way from one lodging to the next of a day without places between check-out and check-in', () => {
+    const moving = makeTrip({
+      sections: [day],
+      reservations: [
+        reservation({ id: 'tokyo', type: 'lodging', startAt: '2026-04-28T17:30', endAt: '2026-05-01T10:00' }),
+        reservation({ id: 'kyoto', type: 'lodging', startAt: '2026-05-01T17:00', endAt: '2026-05-04T11:00' }),
+      ],
+    });
+    const rows = dayTimeline([note], dayReservations(moving, '2026-05-01'), { start: false, end: true });
+    expect(rows.map(label)).toEqual(['tokyo', note.id, 'leg:end', 'kyoto']);
+    expect(dayTimeline([], dayReservations(moving, '2026-05-01'), { start: false, end: true }).map(label)).toEqual([
+      'tokyo',
+      'leg:end',
+      'kyoto',
+    ]);
+  });
+
+  it('shows the night’s lodging where the day ends, also inside a longer stay', () => {
+    const nested = makeTrip({
+      sections: [day],
+      reservations: [
+        reservation({ id: 'tokyo', type: 'lodging', startAt: '2026-04-28T17:30', endAt: '2026-05-08T10:00' }),
+        reservation({ id: 'hakone', type: 'lodging', startAt: '2026-05-01T15:00', endAt: '2026-05-03T10:00' }),
+      ],
+    });
+    const stays = (date: string) =>
+      dayReservations(nested, date).map((e) => `${e.moment}:${e.reservation.id}${e.time ? ` ${e.time}` : ''}`);
+    expect(stays('2026-04-30')).toEqual(['stay:tokyo']);
+    // Check-in at Hakone: no "Übernachtung" in Tokyo that night.
+    expect(stays('2026-05-01')).toEqual(['start:hakone 15:00']);
+    expect(stays('2026-05-02')).toEqual(['stay:hakone']);
+    expect(stays('2026-05-03')).toEqual(['stay:tokyo', 'end:hakone 10:00']);
   });
 });
 

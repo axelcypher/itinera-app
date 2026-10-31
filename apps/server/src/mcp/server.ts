@@ -6,6 +6,7 @@ import { z } from 'zod';
 import {
   currencySchema,
   effectiveLegMode,
+  effectiveLodgingLegMode,
   EXPENSE_CATEGORIES,
   haversineMeters,
   isoDateSchema,
@@ -20,6 +21,12 @@ import {
   type ApiErrorBody,
   type Expense,
   type LatLng,
+  type LegRoute,
+  type LegStopRef,
+  type LodgingLegChoice,
+  type LodgingLegEnds,
+  type LodgingLegPatch,
+  type LodgingSegment,
   type PlaceDetails,
   type PlaceSnapshot,
   type Reservation,
@@ -28,8 +35,10 @@ import {
   type SectionRoute,
   type TripDetail,
   type TripMutationResult,
+  type TravelMode,
   type TripSummary,
   type UpdateItemInput,
+  type UpdateSectionInput,
 } from '@itinera/shared';
 import type { AppContext } from '../context';
 import { HttpError } from '../http/errors';
@@ -44,7 +53,9 @@ import {
   compactTrip,
   compactTripMeta,
   compactTripSummary,
+  dayLodgingLegs,
   expenseSummary,
+  lodgingRef,
   sectionOutline,
   sectionsOverview,
 } from './compact';
@@ -63,6 +74,7 @@ Model:
 - Times (startTime/endTime HH:MM) are local times in the trip's time zone. Reservation times (YYYY-MM-DDTHH:MM) are local at the reservation's place.
 - Between consecutive places of a section (notes in between are skipped) there is a travel leg. Its mode is the section's travelMode unless the place has its own legModeToNext.
 - Google's Routes API has no public transit for some regions (Japan, for one): such legs show the car route instead (fallbackMode) or a straight-line estimate. A real travel time (e.g. what the user reads in Google Maps) can be set per leg with update_item's legMinutes; it replaces the leg's duration while the same next place follows and the leg keeps its mode.
+- A day starts at the lodging of the night before and ends at the lodging of the night after (lodging reservations, by their check-in and check-out dates; get_trip names them per day as startLodging and endLodging). A lodging with a place adds a leg to the day's first place and one from its last place (on a day without places that moves on: one from the old lodging to the new); none leads to a place that is the lodging itself. Their mode and real travel time are set with update_section (startLegMode/startLegMinutes, endLegMode/endLegMinutes), bound to the leg like update_item's.
 - Deleting an item hides it; restore_item brings it back within 24 hours.
 - Place ids are Google place ids: get them from search_places, get_recommendations or list_saved_places, never guess them.
 - The saved places list ("Merkliste") holds places to visit one day, independent of any trip.
@@ -254,7 +266,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'get_trip',
-    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating, startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, photoCount), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
+    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating, startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, photoCount), for days also the lodgings they start and end at (startLodging, endLodging; withoutPlace: no leg leads there) and the modes and times set for the legs there (startLegMode, startLegMinutes, endLegMode, endLegMinutes), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
     READ,
     { tripId },
     async (args) => compactTrip(await getTrip(args.tripId)),
@@ -342,9 +354,17 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
     },
   );
 
+  const legMinutesField = (leg: string) =>
+    legMinutesSchema
+      .nullable()
+      .optional()
+      .describe(
+        `Real travel time in minutes (1–5999) of the leg ${leg}, replacing the route duration (e.g. a train ride looked up in Google Maps). It belongs to the leg as it is after this call (its lodging, its place and its mode) and stops applying when one of them changes. null: the route’s duration again.`,
+      );
+
   tool(
     'update_section',
-    'Renames a section, sets its subtitle (e.g. a day\'s theme: "Altstadt & Fado") or its travel mode, which applies to every leg of the section without its own legModeToNext.',
+    'Renames a section, sets its subtitle (e.g. a day\'s theme: "Altstadt & Fado") or its travel mode, which applies to every leg of the section without its own mode. For a day it also sets the mode and the real travel time of the legs to and from its lodgings (see get_day_route): start* for the leg from the lodging of the night before to the first place, end* for the leg from the last place (on a day without places: from the old lodging) to the lodging of the night after.',
     EDIT,
     {
       tripId,
@@ -352,10 +372,62 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       title: z.string().max(120).optional(),
       subtitle: z.string().max(200).optional(),
       travelMode: travelMode.optional(),
+      startLegMode: travelMode
+        .nullable()
+        .optional()
+        .describe("Mode of the leg from the day's start lodging; null: the section's mode"),
+      startLegMinutes: legMinutesField("from the day's start lodging"),
+      endLegMode: travelMode.nullable().optional().describe("Mode of the leg to the day's end lodging; null: the section's mode"),
+      endLegMinutes: legMinutesField("to the day's end lodging"),
     },
-    async ({ tripId: id, sectionId: sid, ...patch }) => {
+    async ({ tripId: id, sectionId: sid, startLegMode, startLegMinutes, endLegMode, endLegMinutes, ...fields }) => {
+      const patch: UpdateSectionInput = { ...fields };
+      if ([startLegMode, startLegMinutes, endLegMode, endLegMinutes].some((v) => v !== undefined)) {
+        // Everything is checked before the write, so a refused leg never leaves a half-saved change.
+        const trip = await getTrip(id);
+        const section = findSection(trip, sid);
+        if (section.type !== 'day') throw new ToolError('Etappen zu Unterkünften gibt es nur an Tagen');
+        const { legs } = dayLodgingLegs(section, trip.reservations);
+        const dayMode = fields.travelMode ?? section.travelMode;
+        const legPatch = (
+          leg: LodgingLegEnds | null,
+          choice: LodgingLegChoice,
+          mode: TravelMode | null | undefined,
+          minutes: number | null | undefined,
+          missing: string,
+        ): LodgingLegPatch | undefined => {
+          if (mode === undefined && minutes === undefined) return undefined;
+          if (!leg) {
+            if (mode || minutes) throw new ToolError(missing);
+            return { legMode: mode, legMinutes: minutes };
+          }
+          // Like update_item: a time belongs to the leg's mode after this call (the one given here,
+          // its own one, or the section's).
+          const shown = (mode !== undefined ? mode : effectiveLodgingLegMode(choice, leg)) ?? dayMode;
+          return {
+            from: leg.from.id,
+            to: leg.to.id,
+            legMode: mode,
+            ...(minutes ? { legMinutes: minutes, legMinutesMode: shown } : { legMinutes: minutes }),
+          };
+        };
+        patch.startLeg = legPatch(
+          legs.start,
+          section.startLeg,
+          startLegMode,
+          startLegMinutes,
+          'Dieser Tag hat keine Etappe von einer Unterkunft (keine Unterkunft mit Ort für die Nacht davor, kein Ort, oder der erste Ort ist die Unterkunft)',
+        );
+        patch.endLeg = legPatch(
+          legs.end,
+          section.endLeg,
+          endLegMode,
+          endLegMinutes,
+          'Dieser Tag hat keine Etappe zu einer Unterkunft (keine Unterkunft mit Ort für die Nacht danach, oder der letzte Ort ist die Unterkunft)',
+        );
+      }
       const { trip } = await mutate('PATCH', `${tripPath(id)}/sections/${enc(sid)}`, patch);
-      const { items, ...section } = compactSection(findSection(trip, sid));
+      const { items, ...section } = compactSection(findSection(trip, sid), trip.reservations);
       return { ...section, itemCount: items.length };
     },
   );
@@ -538,7 +610,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'get_day_route',
-    'Travel legs between consecutive places of a section (usually a day) as currently planned: mode, duration and distance per leg, and totals. estimated: no route was found and the values are a straight-line estimate (beyond 1000 km: a flight). fallbackMode: Google had no route for the mode (typically TRANSIT) and the car route stands in. manual: the duration is the travel time set by hand (update_item legMinutes); distance, estimated and fallbackMode still describe the route.',
+    'Travel legs of a section (usually a day) as currently planned: mode, duration and distance per leg, and totals. A day starts at the lodging of the night before and ends at the lodging of the night after: its first leg (kind fromLodging) runs from that lodging to the first place, its last (kind toLodging) from the last place to the next lodging (on a day without places: from the old lodging to the new); their lodging ends name the reservation (reservationId). The legs in between connect consecutive places. estimated: no route was found and the values are a straight-line estimate (beyond 1000 km: a flight). fallbackMode: Google had no route for the mode (typically TRANSIT) and the car route stands in. manual: the duration is the travel time set by hand (update_item legMinutes, for lodging legs update_section startLegMinutes/endLegMinutes); distance, estimated and fallbackMode still describe the route.',
     READ_GOOGLE,
     { tripId, sectionId },
     async (args) => {
@@ -546,23 +618,39 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       const section = findSection(trip, args.sectionId);
       const route = await api<SectionRoute>('GET', `${tripPath(trip.id)}/sections/${section.id}/route`);
       const names = new Map(section.items.map((i) => [i.id, i.place?.name ?? '']));
-      const legs = route.segments.map((s) => ({
-        from: { id: s.fromItemId, name: names.get(s.fromItemId) },
-        to: { id: s.toItemId, name: names.get(s.toItemId) },
+      const lodgings = new Map(trip.reservations.map((r) => [r.id, lodgingRef(r).name]));
+      const stop = (ref: LegStopRef) =>
+        ref.type === 'lodging' ? { reservationId: ref.id, name: lodgings.get(ref.id) } : { id: ref.id, name: names.get(ref.id) };
+      const view = (s: LegRoute) => ({
         mode: s.mode,
         durationMinutes: Math.round(s.durationSeconds / 60),
         distanceKm: Math.round(s.distanceMeters / 100) / 10,
         ...(s.estimated ? { estimated: true } : {}),
         ...(s.fallbackMode ? { fallbackMode: s.fallbackMode } : {}),
         ...(s.manual ? { manual: true } : {}),
-      }));
-      const seconds = route.segments.reduce((sum, s) => sum + s.durationSeconds, 0);
-      const meters = route.segments.reduce((sum, s) => sum + s.distanceMeters, 0);
+      });
+      const lodgingLeg = (kind: 'fromLodging' | 'toLodging', s: LodgingSegment | null) =>
+        s ? [{ kind, from: stop(s.from), to: stop(s.to), ...view(s) }] : [];
+      const legs = [
+        ...lodgingLeg('fromLodging', route.start),
+        ...route.segments.map((s) => ({
+          from: { id: s.fromItemId, name: names.get(s.fromItemId) },
+          to: { id: s.toItemId, name: names.get(s.toItemId) },
+          ...view(s),
+        })),
+        ...lodgingLeg('toLodging', route.end),
+      ];
+      const all: LegRoute[] = [...(route.start ? [route.start] : []), ...route.segments, ...(route.end ? [route.end] : [])];
+      const seconds = all.reduce((sum, s) => sum + s.durationSeconds, 0);
+      const meters = all.reduce((sum, s) => sum + s.distanceMeters, 0);
+      const { lodgings: day } = dayLodgingLegs(section, trip.reservations);
       return {
         sectionId: section.id,
         ...(section.title ? { title: section.title } : {}),
         ...(section.date ? { date: section.date } : {}),
         sectionMode: route.mode,
+        ...(day.start ? { startLodging: lodgingRef(day.start) } : {}),
+        ...(day.end ? { endLodging: lodgingRef(day.end) } : {}),
         legs,
         total: { durationMinutes: Math.round(seconds / 60), distanceKm: Math.round(meters / 100) / 10 },
       };
@@ -571,7 +659,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'optimize_day',
-    'Reorders the places of a section to shorten the total straight-line distance (nearest neighbour + 2-opt) and SAVES the new order right away. Notes keep their slots; nothing changes with fewer than three places. fixStart (default true) keeps the first place first, fixEnd keeps the last place last. Times are not adjusted. Returns the previous and the new order; to undo, pass previousOrder to reorder_items.',
+    'Reorders the places of a section to shorten the total straight-line distance (nearest neighbour + 2-opt) and SAVES the new order right away. Notes keep their slots. A day with lodgings (see get_day_route) runs from the lodging of the night before to the one of the night after: those are the fixed ends, and every place may move. fixStart keeps the first place first instead (the default only for a day without a start lodging), fixEnd keeps the last place last. Times are not adjusted. Returns the previous and the new order; to undo, pass previousOrder to reorder_items.',
     { ...EDIT, idempotentHint: false },
     {
       tripId,

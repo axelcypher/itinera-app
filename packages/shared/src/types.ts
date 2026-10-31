@@ -171,6 +171,22 @@ export interface Item {
   createdAt: string;
 }
 
+/**
+ * What was chosen by hand for a leg to or from a lodging (see lodgingLegs), like an item's leg
+ * fields: each value belongs to the leg it was chosen for, named by its two ends (a lodging's
+ * reservation id, a place's item id), and a time also to the mode it was read for. It applies only
+ * while the day still has that leg (see effectiveLodgingLegMode and effectiveLodgingLegMinutes).
+ */
+export interface LodgingLegChoice {
+  legMode: TravelMode | null;
+  legFrom: string | null;
+  legTo: string | null;
+  legMinutes: number | null;
+  legMinutesFrom: string | null;
+  legMinutesTo: string | null;
+  legMinutesMode: TravelMode | null;
+}
+
 export interface Section {
   id: string;
   type: SectionType;
@@ -181,6 +197,10 @@ export interface Section {
   position: number;
   travelMode: TravelMode;
   items: Item[];
+  /** Day sections: the choices for the leg from the lodging the day starts at. */
+  startLeg: LodgingLegChoice;
+  /** Day sections: the choices for the leg to the lodging the day ends at. */
+  endLeg: LodgingLegChoice;
 }
 
 export interface Destination {
@@ -365,9 +385,8 @@ export interface CalendarFeedResult {
   path: string;
 }
 
-export interface RouteSegment {
-  fromItemId: string;
-  toItemId: string;
+/** How a leg is travelled: mode, time, distance and line, wherever it runs. */
+export interface LegRoute {
   mode: TravelMode;
   durationSeconds: number;
   distanceMeters: number;
@@ -387,10 +406,36 @@ export interface RouteSegment {
   manual: boolean;
 }
 
+/** A leg between two consecutive places of a section. */
+export interface RouteSegment extends LegRoute {
+  fromItemId: string;
+  toItemId: string;
+}
+
+/** One end of a leg to or from a lodging: a place of the day (its item id) or a lodging (its reservation id). */
+export interface LegStopRef {
+  type: 'place' | 'lodging';
+  id: string;
+}
+
+/** A leg between a day and one of its lodgings (see lodgingLegs). */
+export interface LodgingSegment extends LegRoute {
+  from: LegStopRef;
+  to: LegStopRef;
+}
+
 export interface SectionRoute {
   sectionId: string;
   mode: TravelMode;
+  /** The legs between the section's places, in order. */
   segments: RouteSegment[];
+  /** From the lodging of the night before to the day's first place; null without one. */
+  start: LodgingSegment | null;
+  /**
+   * From the day's last place to the lodging of the night after (on a day without places that moves
+   * on: from the lodging of the night before); null without one.
+   */
+  end: LodgingSegment | null;
 }
 
 export interface AppConfig {

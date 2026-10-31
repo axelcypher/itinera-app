@@ -112,6 +112,16 @@ export function errorMessage(error: unknown): string {
   return 'Unbekannter Fehler';
 }
 
+/** The lodgings a day starts and ends at (reservation ids), and the modes and times of the legs there, as shown. */
+export interface RouteLodgings {
+  start: string | null;
+  end: string | null;
+  startMode: TravelMode | null;
+  startMinutes: number | null;
+  endMode: TravelMode | null;
+  endMinutes: number | null;
+}
+
 const query = (params: Record<string, string | number | undefined>) => {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) if (value !== undefined) search.set(key, String(value));
@@ -180,21 +190,33 @@ export const api = {
     request<TripMutationResult>(`/trips/${tripId}/sections/${sectionId}`, { method: 'PATCH', body: patch }),
   deleteSection: (tripId: string, sectionId: string) =>
     request<TripMutationResult>(`/trips/${tripId}/sections/${sectionId}`, { method: 'DELETE' }),
-  optimizeSection: (tripId: string, sectionId: string, options: { fixStart: boolean; fixEnd: boolean }) =>
+  /** `fixStart` left out: the first place stays first unless the day starts at a lodging. */
+  optimizeSection: (tripId: string, sectionId: string, options: { fixStart?: boolean; fixEnd: boolean }) =>
     request<TripMutationResult>(`/trips/${tripId}/sections/${sectionId}/optimize`, { method: 'POST', body: options }),
-  /** Legs for the places in exactly this order (the client's current view, which may be ahead of the server). */
+  /**
+   * Legs for the places in exactly this order and the lodgings as given (the client's current view,
+   * which may be ahead of the server); null: no such lodging, or the day's mode, or the route's time.
+   */
   sectionRoute: (
     tripId: string,
     sectionId: string,
     placeItemIds: string[],
     legModes: (TravelMode | null)[],
     legMinutes: (number | null)[],
+    lodgings: RouteLodgings,
   ) =>
     request<SectionRoute>(
       `/trips/${tripId}/sections/${sectionId}/route?${query({
         items: placeItemIds.join(','),
-        modes: legModes.map((m) => m ?? '').join(','),
-        minutes: legMinutes.map((m) => m ?? '').join(','),
+        // Per place; a day without places has none (an empty list would read as one '').
+        modes: placeItemIds.length ? legModes.map((m) => m ?? '').join(',') : undefined,
+        minutes: placeItemIds.length ? legMinutes.map((m) => m ?? '').join(',') : undefined,
+        startLodging: lodgings.start ?? '',
+        endLodging: lodgings.end ?? '',
+        startMode: lodgings.startMode ?? '',
+        startMinutes: lodgings.startMinutes ?? '',
+        endMode: lodgings.endMode ?? '',
+        endMinutes: lodgings.endMinutes ?? '',
       })}`,
     ),
 

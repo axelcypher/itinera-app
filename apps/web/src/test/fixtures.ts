@@ -1,4 +1,4 @@
-import type { Item, PlaceSnapshot, Section, TripDetail } from '@itinera/shared';
+import { NO_LODGING_LEG_CHOICE, type Item, type PlaceSnapshot, type Section, type TripDetail } from '@itinera/shared';
 
 let counter = 0;
 const uuid = () => `00000000-0000-4000-8000-${String(++counter).padStart(12, '0')}`;
@@ -46,6 +46,8 @@ export const section = (overrides: Partial<Section> = {}): Section => ({
   position: 0,
   travelMode: 'DRIVE',
   items: [],
+  startLeg: NO_LODGING_LEG_CHOICE,
+  endLeg: NO_LODGING_LEG_CHOICE,
   ...overrides,
 });
 
