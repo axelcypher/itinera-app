@@ -101,8 +101,13 @@ Then in this stack, in one change:
    alone stops the app at start-up, like `IMMICH_API_KEY` without `IMMICH_URL`.
 3. Deploy. The log shows `OIDC provider discovered` (or why discovery failed; password sign-in keeps working).
 4. **Link the existing account** (recommended): sign in with the password, open the user menu (top right) and choose
-   **Mit Authentik verknüpfen**, sign in at Authentik. From then on **Mit Authentik anmelden** on the login page opens
-   this account. The e-mail addresses need not match, and nothing has to be trusted.
+   **Mit Authentik verknüpfen**. Authentik asks for a fresh sign-in (`prompt=login`, which Authentik honours even
+   though its discovery document does not list it), so the person sees which Authentik account they link, rather
+   than whoever happens to be signed in there in this browser. From then on **Mit Authentik anmelden** on the login
+   page opens this account, and the user menu shows the linked Authentik account (its e-mail, or its username). The
+   e-mail addresses need not match, and nothing has to be trusted. **Verknüpfung mit Authentik lösen** undoes it; it
+   is only offered (and the server only accepts it) while the account keeps its password as a way in, so nobody locks
+   themselves out.
 
 How accounts are matched: an Authentik user is recognised by issuer and subject, not by e-mail; an account is linked
 to at most one Authentik user. Without the explicit link, the first sign-in through Authentik is linked to the
@@ -113,24 +118,30 @@ without a password together with `PASSWORD_LOGIN=false`): set it only while nobo
 in Authentik (no self-service enrollment or e-mail change), and **remove it after the first sign-in**. Without an
 account to link, a new one is created like a registration (the first account always, more only with
 `ALLOW_REGISTRATION=true`); it has no password. While `SETUP_TOKEN` is set, the very first account cannot come from
-Authentik unless `OIDC_ALLOWED_GROUPS` is set: register it with the setup code, then link it.
+Authentik unless `OIDC_ALLOWED_GROUPS` is set: register it with the setup code, then link it (with
+`PASSWORD_LOGIN=false` as well, the app logs a warning at start-up that nobody could create it). Once there is an
+account, `SETUP_TOKEN` with `ALLOW_REGISTRATION=true` only guards registering with a password: every Authentik user
+the application admits gets an account without the code, so Authentik decides who gets in.
 Signing out ends the Itinera session only, not the one at Authentik, so the button signs straight back in.
 When everything works, `PASSWORD_LOGIN=false` turns password sign-in off.
 
 **Taking access away.** Removing someone from the application's group in Authentik (or from
 `OIDC_ALLOWED_GROUPS`, or disabling them there) only stops new sign-ins through Authentik. Their open Itinera
-sessions keep working and are renewed while used (up to `SESSION_DAYS`), their access tokens (`itn_…`) keep working,
-and a password of the account still signs in. To cut them off right away, end their sessions and tokens and remove
-the password (the account stays, reachable again only through Authentik):
+sessions keep working: a session in use is renewed and never expires (only one left unused for up to `SESSION_DAYS`
+does). Their access tokens (`itn_…`) keep working, and a password of the account still signs in. To cut them off
+right away, end their sessions and tokens and remove the password, all at once (the account stays, reachable again
+only through Authentik):
 
 ```bash
 docker exec itinera node -e '
 const db = require("better-sqlite3")("/data/itinera.db");
-const user = db.prepare("SELECT id FROM users WHERE email = ?").get(process.argv[1]);
-if (!user) throw new Error("no such account");
-console.log(db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id).changes, "sessions ended");
-console.log(db.prepare("DELETE FROM api_tokens WHERE user_id = ?").run(user.id).changes, "tokens revoked");
-db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run("!oidc", user.id);
+db.transaction(() => {
+  const user = db.prepare("SELECT id FROM users WHERE email = ?").get(process.argv[1]);
+  if (!user) throw new Error("no such account");
+  console.log(db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id).changes, "sessions ended");
+  console.log(db.prepare("DELETE FROM api_tokens WHERE user_id = ?").run(user.id).changes, "tokens revoked");
+  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run("!oidc", user.id);
+})();
 ' person@example.com
 ```
 
