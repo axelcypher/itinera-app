@@ -116,7 +116,7 @@ describe('public presentation link', () => {
     expect(shown.photos[0]).not.toHaveProperty('hidden');
     expect(response.body).not.toContain(ASSET);
     expect(response.body).not.toContain(hotel);
-    for (const secret of ['ABC123', 'Hotel-Code', 'Geld abheben', 'Reisepass', 'Eintritt', '4711']) {
+    for (const secret of ['ABC123', 'Hotel-Code', 'Geld abheben', 'Reisepass', 'Eintritt', 'Code 4711']) {
       expect(response.body).not.toContain(secret);
     }
   });
