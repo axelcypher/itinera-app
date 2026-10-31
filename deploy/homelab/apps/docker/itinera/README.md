@@ -65,7 +65,7 @@ vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys 
 | `IMMICH_PUBLIC_URL` | Immich URL for the browser's "In Immich öffnen", if different | `IMMICH_URL` | optional |
 | `IMMICH_USERS` | E-mails of existing accounts that may use the library (not verified: never list one nobody has registered yet) | first account | optional |
 | `PUBLIC_URL` | Address the browser opens (`https://itinera.pendzialek.net`); the OIDC redirect URL is built from it | none | required with OIDC |
-| `OIDC_ISSUER` | Issuer of the Authentik application, exactly as in its discovery document: `https://auth.pendzialek.net/application/o/itinrea/` | none (OIDC off) | optional |
+| `OIDC_ISSUER` | Issuer of the Authentik application, exactly as in its discovery document: `https://auth.pendzialek.net/application/o/itinera/` | none (OIDC off) | optional |
 | `OIDC_CLIENT_ID` | Client ID of the Authentik provider; set together with `OIDC_ISSUER` (here: from Vault) | none | optional |
 | `OIDC_NAME` | Label of the sign-in button ("Mit … anmelden") | `Authentik` | optional |
 | `OIDC_TRUST_EMAIL` | Fallback: link an existing, not yet linked account by e-mail although Authentik reports the address as unverified; remove after the first sign-in (see below) | `false` | optional |
@@ -88,14 +88,14 @@ In Authentik (`https://auth.pendzialek.net`, admin interface):
      ID tokens with the client secret (HS256), which the app refuses.
    - Advanced protocol settings: scopes `openid`, `email`, `profile` (the default mappings), subject mode
      `Based on the User's hashed ID` (the default; the app recognises people by it, so do not change it later)
-2. **Applications → Applications → Create**: name `Itinera`, slug **`itinrea`** (as created), provider `Itinera`,
+2. **Applications → Applications → Create**: name `Itinera`, slug **`itinera`**, provider `Itinera`,
    launch URL `https://itinera.pendzialek.net/`. The slug makes the issuer
-   `https://auth.pendzialek.net/application/o/itinrea/`; renaming it later changes the issuer, and linked accounts no
+   `https://auth.pendzialek.net/application/o/itinera/`; renaming it later changes the issuer, and linked accounts no
    longer match.
    **Bind a group or policy to the application** so only the intended Authentik users can use it at all
    (`OIDC_ALLOWED_GROUPS` repeats such a check in the app).
-3. Check: `curl -fsS https://auth.pendzialek.net/application/o/itinrea/.well-known/openid-configuration` shows
-   `"issuer": "https://auth.pendzialek.net/application/o/itinrea/"` and `id_token_signing_alg_values_supported`
+3. Check: `curl -fsS https://auth.pendzialek.net/application/o/itinera/.well-known/openid-configuration` shows
+   `"issuer": "https://auth.pendzialek.net/application/o/itinera/"` and `id_token_signing_alg_values_supported`
    `["RS256"]`.
 
 Then in this stack, in one change:
