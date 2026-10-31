@@ -266,6 +266,64 @@ describe('TripPage', () => {
       );
     });
 
+    it('optimizes from the lodging: every place may move, and the server picks the fixed start', async () => {
+      const menuItems = async (trip: TripDetail, handler: Parameters<typeof renderTrip>[1] = () => json(trip)) => {
+        const rendered = renderTrip(trip, handler, answer(trip));
+        const region = screen.getAllByRole('region', { name: /Tag 1/ }).at(-1)!;
+        await userEvent.setup().click(within(region).getByRole('button', { name: 'Abschnitt-Optionen' }));
+        return {
+          ...rendered,
+          optimize: screen.getByRole('menuitem', { name: 'Route optimieren' }),
+          keepLast: screen.getByRole('menuitem', { name: 'Optimieren, letzten Ort behalten' }),
+        };
+      };
+      // Without a lodging to start from, the first of two places stays first: nothing to reorder.
+      const plain = await menuItems(buildTrip());
+      expect(plain.optimize).toBeDisabled();
+      await userEvent.setup().keyboard('{Escape}');
+
+      const trip = withHotel(buildTrip());
+      const { optimize, keepLast, fetchMock } = await menuItems(trip, (url) =>
+        url.endsWith('/optimize') ? json({ trip }) : json(trip),
+      );
+      expect(optimize).toBeEnabled();
+      // Keeping the last place leaves one place to move.
+      expect(keepLast).toBeDisabled();
+      await userEvent.setup().click(optimize);
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/optimize'))).toBe(true));
+      const [url, init] = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/optimize'))!;
+      expect(url).toBe(`/api/trips/${trip.id}/sections/${trip.sections[1]!.id}/optimize`);
+      expect(JSON.parse(String(init!.body))).toEqual({ fixEnd: false });
+    });
+
+    it('resets a time entered for the way from the lodging to the route’s', async () => {
+      const base = withHotel(buildTrip());
+      const day = base.sections[1]!;
+      const castle = day.items[0]!;
+      const timed = {
+        ...day.startLeg,
+        legMinutes: 25,
+        legMinutesFrom: 'r1',
+        legMinutesTo: castle.id,
+        legMinutesMode: 'DRIVE' as const,
+      };
+      const trip = { ...base, sections: [base.sections[0]!, { ...day, startLeg: timed }] };
+      const { fetchMock } = renderTrip(
+        trip,
+        (_url, init) => (init?.method === 'PATCH' ? json({ trip: base }) : json(trip)),
+        answer(trip),
+      );
+      const region = screen.getByRole('region', { name: /Tag 1/ });
+      expect(await within(region).findByText('manuell')).toBeInTheDocument();
+      await userEvent.setup().click(within(region).getByRole('button', { name: 'Automatische Fahrzeit verwenden' }));
+      const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')!;
+      expect(patch[0]).toBe(`/api/trips/${trip.id}/sections/${day.id}`);
+      expect(JSON.parse(String(patch[1]!.body))).toEqual({ startLeg: { legMinutes: null } });
+      // Gone at once; the route's time comes with the next answer.
+      expect(within(region).queryByText('manuell')).not.toBeInTheDocument();
+      expect(await within(region).findByRole('button', { name: 'Fahrzeit 10 Min. ändern' })).toBeInTheDocument();
+    });
+
     it('shows the way from one lodging to the next on a day of moving on without places', async () => {
       const base = buildTrip();
       const day = { ...base.sections[1]!, items: [] };

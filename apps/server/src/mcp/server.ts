@@ -416,14 +416,14 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
           section.startLeg,
           startLegMode,
           startLegMinutes,
-          'Dieser Tag hat keine Etappe von einer Unterkunft (keine Unterkunft mit Ort für die Nacht davor, kein Ort, oder der erste Ort ist die Unterkunft)',
+          'Dieser Tag hat keine Etappe von einer Unterkunft: keine Unterkunft mit Ort für die Nacht davor, kein Ort an diesem Tag, oder sein erster Ort ist die Unterkunft selbst',
         );
         patch.endLeg = legPatch(
           legs.end,
           section.endLeg,
           endLegMode,
           endLegMinutes,
-          'Dieser Tag hat keine Etappe zu einer Unterkunft (keine Unterkunft mit Ort für die Nacht danach, oder der letzte Ort ist die Unterkunft)',
+          'Dieser Tag hat keine Etappe zu einer Unterkunft: keine Unterkunft mit Ort für die Nacht danach, sein letzter Ort ist die Unterkunft selbst, oder er hat keinen Ort und keine andere Unterkunft davor',
         );
       }
       const { trip } = await mutate('PATCH', `${tripPath(id)}/sections/${enc(sid)}`, patch);
@@ -618,9 +618,11 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       const section = findSection(trip, args.sectionId);
       const route = await api<SectionRoute>('GET', `${tripPath(trip.id)}/sections/${section.id}/route`);
       const names = new Map(section.items.map((i) => [i.id, i.place?.name ?? '']));
-      const lodgings = new Map(trip.reservations.map((r) => [r.id, lodgingRef(r).name]));
+      const lodgingNames = new Map(trip.reservations.map((r) => [r.id, lodgingRef(r).name]));
       const stop = (ref: LegStopRef) =>
-        ref.type === 'lodging' ? { reservationId: ref.id, name: lodgings.get(ref.id) } : { id: ref.id, name: names.get(ref.id) };
+        ref.type === 'lodging'
+          ? { reservationId: ref.id, name: lodgingNames.get(ref.id) }
+          : { id: ref.id, name: names.get(ref.id) };
       const view = (s: LegRoute) => ({
         mode: s.mode,
         durationMinutes: Math.round(s.durationSeconds / 60),
@@ -643,14 +645,14 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       const all: LegRoute[] = [...(route.start ? [route.start] : []), ...route.segments, ...(route.end ? [route.end] : [])];
       const seconds = all.reduce((sum, s) => sum + s.durationSeconds, 0);
       const meters = all.reduce((sum, s) => sum + s.distanceMeters, 0);
-      const { lodgings: day } = dayLodgingLegs(section, trip.reservations);
+      const { lodgings } = dayLodgingLegs(section, trip.reservations);
       return {
         sectionId: section.id,
         ...(section.title ? { title: section.title } : {}),
         ...(section.date ? { date: section.date } : {}),
         sectionMode: route.mode,
-        ...(day.start ? { startLodging: lodgingRef(day.start) } : {}),
-        ...(day.end ? { endLodging: lodgingRef(day.end) } : {}),
+        ...(lodgings.start ? { startLodging: lodgingRef(lodgings.start) } : {}),
+        ...(lodgings.end ? { endLodging: lodgingRef(lodgings.end) } : {}),
         legs,
         total: { durationMinutes: Math.round(seconds / 60), distanceKm: Math.round(meters / 100) / 10 },
       };

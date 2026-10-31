@@ -2,14 +2,15 @@
 // left out, and counts instead of bulk data (a trip easily has thousands of assigned photos).
 
 import {
-  sectionLodgings,
   effectiveLegMinutes,
   effectiveLegMode,
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
+  hasPlace,
   haversineMeters,
   lodgingLegs,
   RESERVATION_EXPENSE_CATEGORIES,
+  sectionLodgings,
   type Expense,
   type Item,
   type LatLng,
@@ -122,8 +123,6 @@ function photoCounts(trip: TripDetail): Map<string, number> {
   for (const photo of trip.photos) counts.set(photo.itemId, (counts.get(photo.itemId) ?? 0) + 1);
   return counts;
 }
-
-const hasPlace = (item: Item): item is Item & { place: PlaceSnapshot } => !!item.place;
 
 /** A lodging as days name it; `withoutPlace`: it has no place, so no leg leads there. */
 export const lodgingRef = (lodging: Reservation) =>

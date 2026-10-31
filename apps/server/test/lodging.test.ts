@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { LatLng, Section, SectionRoute, TravelMode, TripDetail, TripMutationResult } from '@itinera/shared';
+import {
+  NO_LODGING_LEG_CHOICE,
+  type LatLng,
+  type Section,
+  type SectionRoute,
+  type TravelMode,
+  type TripDetail,
+  type TripMutationResult,
+} from '@itinera/shared';
 import { migrate, openDatabase } from '../src/db/database';
 import { migrations } from '../src/db/migrations';
 import { MockPlacesProvider } from '../src/places/mock';
@@ -21,7 +29,7 @@ describe('legs to and from the lodgings', () => {
   let hotel: string;
 
   const setup = async (provider?: MockPlacesProvider) => {
-    t = await createTestApp({}, provider);
+    t = await createTestApp({ ALLOW_REGISTRATION: 'true' }, provider);
     client = await new Client(t.app).register();
     trip = await client.createTrip();
     hotel = await addLodging('mock_hotel_baixa', '2026-05-01T15:00', '2026-05-03T11:00');
@@ -112,6 +120,27 @@ describe('legs to and from the lodgings', () => {
       const planned = await route('2026-05-02');
       expect(ends(planned.start)).toEqual([`lodging:${hotel}`, `place:${castle}`]);
       expect(ends(planned.end)).toEqual([`place:${castle}`, `lodging:${rome}`]);
+    });
+
+    it('refuse another user’s lodging, in the route and in a leg’s choice', async () => {
+      const castle = await addPlace('2026-05-02', 'mock_castelo');
+      const other = await new Client(t.app).register('gast@example.com');
+      const theirs = await other.createTrip();
+      const foreign = (
+        (
+          await other.post(`/api/trips/${theirs.id}/reservations`, {
+            type: 'lodging',
+            placeId: 'mock_hotel_baixa',
+            startAt: '2026-05-01T15:00',
+            endAt: '2026-05-03T11:00',
+          })
+        ).json() as TripMutationResult
+      ).id!;
+      const url = `/api/trips/${trip.id}/sections/${day('2026-05-02').id}/route?items=${castle}&startLodging=${foreign}`;
+      const response = await client.get(url);
+      expect(response.statusCode).toBe(404);
+      expect(response.json().message).toBe('Unterkunft nicht gefunden');
+      expect((await patchDay('2026-05-02', { startLeg: { from: foreign, to: castle, legMode: 'WALK' } })).statusCode).toBe(400);
     });
 
     it('are left out for a trip without lodgings', async () => {
@@ -213,6 +242,31 @@ describe('legs to and from the lodgings', () => {
       expect(await start()).toMatchObject({ manual: false });
     });
 
+    it('are forgotten when the lodging moves to another place, not when the same hotel is looked up again', async () => {
+      const castle = await addPlace('2026-05-02', 'mock_castelo');
+      const alfama = await addPlace('2026-05-02', 'mock_alfama');
+      const legs = { legMode: 'WALK', legMinutes: 25, legMinutesMode: 'WALK' };
+      await patchDay('2026-05-02', {
+        startLeg: { from: hotel, to: castle, ...legs },
+        endLeg: { from: alfama, to: hotel, ...legs },
+      });
+      // Another lodging's choice (the day before moves on to a pension) stays as it is.
+      await client.patch(`/api/trips/${trip.id}/reservations/${hotel}`, { startAt: '2026-05-02T15:00' });
+      const pension = await addLodging('mock_ribeira', '2026-05-01T15:00', '2026-05-02T10:00');
+      await patchDay('2026-05-02', { startLeg: { from: pension, to: castle, legMinutes: 40, legMinutesMode: 'DRIVE' } });
+
+      const reservation = (body: object) => client.patch(`/api/trips/${trip.id}/reservations/${hotel}`, body);
+      expect((await reservation({ placeId: 'mock_hotel_baixa', title: 'Baixa' })).statusCode).toBe(200);
+      expect((await route('2026-05-02')).end).toMatchObject({ mode: 'WALK', manual: true, durationSeconds: 1500 });
+
+      // Booked elsewhere: the time and the mode were for the way to the old place.
+      expect((await reservation({ placeId: 'mock_time_out_market' })).statusCode).toBe(200);
+      const stored = day('2026-05-02', await fetchTrip());
+      expect(stored.endLeg).toEqual(NO_LODGING_LEG_CHOICE);
+      expect(stored.startLeg).toMatchObject({ legMode: null, legMinutes: 40, legMinutesFrom: pension });
+      expect((await route('2026-05-02')).end).toMatchObject({ mode: 'DRIVE', manual: false });
+    });
+
     it('keep the end leg’s choices apart from the start leg’s, also on a day without places', async () => {
       await client.patch(`/api/trips/${trip.id}/reservations/${hotel}`, { endAt: '2026-05-02T10:00' });
       const pension = await addLodging('mock_ribeira', '2026-05-02T16:00', '2026-05-03T10:00');
@@ -243,7 +297,9 @@ describe('legs to and from the lodgings', () => {
         expect(response.statusCode, JSON.stringify(body)).toBe(400);
         return response.json().message as string;
       };
-      const message = 'Diese Etappe gibt es nur zwischen einer Unterkunft mit Ort und einem Ort dieser Reise';
+      const fromLodging = 'Die Etappe von der Unterkunft führt von einer Unterkunft mit Ort zu einem Ort dieser Reise';
+      const toLodging =
+        'Die Etappe zur Unterkunft führt von einem Ort oder einer Unterkunft dieser Reise zu einer Unterkunft mit Ort';
       for (const startLeg of [
         { from: castle, to: alfama, legMode: 'WALK' },
         { from: hotel, to: noPlace, legMode: 'WALK' },
@@ -251,9 +307,9 @@ describe('legs to and from the lodgings', () => {
         { from: flight, to: castle, legMode: 'WALK' },
         { from: unknown, to: castle, legMinutes: 20, legMinutesMode: 'WALK' },
       ]) {
-        expect(await refused({ startLeg })).toBe(message);
+        expect(await refused({ startLeg })).toBe(fromLodging);
       }
-      expect(await refused({ endLeg: { from: hotel, to: castle, legMode: 'WALK' } })).toBe(message);
+      expect(await refused({ endLeg: { from: hotel, to: castle, legMode: 'WALK' } })).toBe(toLodging);
       // The leg, a time's mode, and times from 1 to 5999 minutes.
       expect(await refused({ startLeg: { legMode: 'WALK' } })).toMatch(/Etappe fehlt/);
       expect(await refused({ startLeg: { from: hotel, to: hotel, legMode: 'WALK' } })).toMatch(/Etappe fehlt/);

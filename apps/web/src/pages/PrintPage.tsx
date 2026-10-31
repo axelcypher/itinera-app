@@ -16,7 +16,7 @@ import { ApiError } from '../lib/api';
 import { formatDateRange, formatDateTime, formatDayHeader, formatDistance, formatDuration, formatMoney } from '../lib/format';
 import { useSectionRoute, useTrip } from '../lib/queries';
 import { budgetLines, CATEGORY_INFO, sum, totalsByCategory } from '../features/trip/budget';
-import { dayLegs } from '../features/trip/dayLegs';
+import { dayLegs, timelineLegs } from '../features/trip/dayLegs';
 import { dayReservations, dayTimeline, type DayReservation } from '../features/trip/dayReservations';
 import { RESERVATION_INFO } from '../features/trip/reservationTypes';
 import { fallbackReason, FLIGHT_ESTIMATE_LABEL, routeTotals, TRAVEL_MODE_INFO } from '../features/trip/travel';
@@ -86,10 +86,7 @@ function DayBlock({ trip, section, number }: { trip: TripDetail; section: Sectio
   const route = useSectionRoute(trip, section);
   const legs = dayLegs(trip, section, section.items, route.data);
   const totals = routeTotals(legs.all);
-  const rows = dayTimeline(section.items, section.date ? dayReservations(trip, section.date) : [], {
-    start: !!legs.start?.segment,
-    end: !!legs.end?.segment,
-  });
+  const rows = dayTimeline(section.items, section.date ? dayReservations(trip, section.date) : [], timelineLegs(legs));
   let placeNumber = 0;
   return (
     <section className="border-t border-gray-300 pt-4">

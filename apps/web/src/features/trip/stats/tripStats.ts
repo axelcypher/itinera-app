@@ -1,4 +1,5 @@
 import {
+  hasPlace,
   placeHeat,
   type HeatCell,
   type Item,
@@ -33,7 +34,7 @@ export interface StatInput {
 }
 
 const count = (n: number) => n.toLocaleString('de-DE');
-const placesOf = (section: Section) => section.items.filter((i): i is Item & { place: PlaceSnapshot } => i.place !== null);
+const placesOf = (section: Section) => section.items.filter(hasPlace);
 /** The same place planned twice (a hotel on several days) is one place. */
 const placeKey = (item: Item & { place: PlaceSnapshot }) => item.place.placeId ?? item.id;
 

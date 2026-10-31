@@ -24,7 +24,7 @@ import { formatDayHeader, formatDistance, formatDuration } from '../../lib/forma
 import { useSectionRoute } from '../../lib/queries';
 import { dayIndex, sectionColor } from '../../lib/sections';
 import { AddItemBar } from './AddItemBar';
-import { dayLegs, stopPlace } from './dayLegs';
+import { dayLegs, stopPlace, timelineLegs } from './dayLegs';
 import { dayReservations, dayTimeline, type DayReservation, type TimelineRow } from './dayReservations';
 import { NoteCard, PlaceCard, TodoRow, type HandleProps } from './ItemCards';
 import { sectionDropId } from './order';
@@ -95,7 +95,7 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
   const hasTimes = items.some((i) => i.startTime);
   // Reservations of the day sit in the timeline by time (also while dragging, so nothing jumps).
   const entries = isDay && section.date ? dayReservations(trip, section.date) : [];
-  const timeline: TimelineRow[] = dayTimeline(items, entries, { start: !!legs.start?.segment, end: !!legs.end?.segment });
+  const timeline: TimelineRow[] = dayTimeline(items, entries, timelineLegs(legs));
   // From a lodging every place may move; without one the first place stays first.
   const movable = placeCount - (legs.lodgings.start?.place ? 0 : 1);
 

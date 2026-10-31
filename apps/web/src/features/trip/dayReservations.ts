@@ -1,4 +1,4 @@
-import { dayLodgings, type Item, type Reservation, type TripDetail } from '@itinera/shared';
+import { dayLodgings, type Item, type LegStopRef, type Reservation, type TripDetail } from '@itinera/shared';
 import { RESERVATION_INFO } from './reservationTypes';
 
 /** A reservation as it shows up in one day of the itinerary. */
@@ -76,19 +76,23 @@ export type TimelineRow =
 /** Items without a time before the first timed one count as midday, so a morning flight comes first. */
 const UNTIMED_START = '12:00';
 
+/** A lodging leg the day shows, by its two ends (see lodgingLegs); null when it shows none. */
+export type TimelineLeg = { from: LegStopRef; to: LegStopRef } | null;
+
 /**
  * A day as one timeline, like Wanderlog: tonight's lodging on top, then items and timed reservations
  * interleaved by time. Items keep their own order (it is the user's plan); a reservation goes in front
  * of the first item that happens later. Items without a time inherit the time of the item before them.
  *
- * The legs to and from the lodgings (`legs`: which ones the day shows) sit right before its first
- * place and right after its last; on a day without places the way from one lodging to the next sits
- * where an untimed place would, so it falls between a morning check-out and an afternoon check-in.
+ * The legs to and from the lodgings (`legs`: the ones the day shows) sit right before its first place
+ * and right after its last. On a day without places the way from one lodging to the next is the move
+ * itself: it sits right before the check-in at the new lodging, or else right after the check-out at
+ * the old one, whatever the times of the day's notes.
  */
 export function dayTimeline(
   items: Item[],
   entries: DayReservation[],
-  legs: { start: boolean; end: boolean } = { start: false, end: false },
+  legs: { start: TimelineLeg; end: TimelineLeg } = { start: null, end: null },
 ): TimelineRow[] {
   const rows: TimelineRow[] = entries.filter((e) => e.moment === 'stay').map((entry) => ({ kind: 'reservation', entry }));
   const timed = entries.filter((e) => e.moment !== 'stay' && e.time).sort((a, b) => a.time!.localeCompare(b.time!));
@@ -97,20 +101,21 @@ export function dayTimeline(
   const first = places[0];
   const last = places[places.length - 1];
   let carry = UNTIMED_START;
-  const due = () => {
-    while (timed.length > 0 && timed[0]!.time! < carry) rows.push({ kind: 'reservation', entry: timed.shift()! });
-  };
   for (const item of items) {
     if (item.startTime) carry = item.startTime;
-    due();
+    while (timed.length > 0 && timed[0]!.time! < carry) rows.push({ kind: 'reservation', entry: timed.shift()! });
     if (item === first && legs.start) rows.push({ kind: 'lodgingLeg', side: 'start' });
     rows.push({ kind: 'item', item });
     if (item === last && legs.end) rows.push({ kind: 'lodgingLeg', side: 'end' });
   }
-  if (!last && legs.end) {
-    due();
-    rows.push({ kind: 'lodgingLeg', side: 'end' });
-  }
   for (const entry of [...timed, ...untimed]) rows.push({ kind: 'reservation', entry });
+  if (!last && legs.end) {
+    const { from, to } = legs.end;
+    const at = (moment: DayReservation['moment'], id: string) =>
+      rows.findIndex((r) => r.kind === 'reservation' && r.entry.moment === moment && r.entry.reservation.id === id);
+    const checkIn = at('start', to.id);
+    const checkOut = at('end', from.id);
+    rows.splice(checkIn >= 0 ? checkIn : checkOut >= 0 ? checkOut + 1 : rows.length, 0, { kind: 'lodgingLeg', side: 'end' });
+  }
   return rows;
 }

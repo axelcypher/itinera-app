@@ -1,5 +1,6 @@
 import { addDays } from './dates';
 import { haversineMeters, optimizeOrder, type LatLng, type OptimizeOptions } from './geo';
+import { hasPlace } from './rules';
 import type { Item, LegStopRef, LodgingLegChoice, PlaceSnapshot, Reservation, Section, TravelMode } from './types';
 
 // A day starts at the lodging where the night before was spent and ends at the one where the next
@@ -30,8 +31,9 @@ function compareStays(a: Reservation, b: Reservation): number {
 /**
  * The lodging booked for the night that begins on `night` (YYYY-MM-DD): one from its check-in date up
  * to the night before its check-out date. Dates are compared as written, each local at its lodging,
- * as the planner shows them; a lodging without both dates covers no night. Where stays overlap, the
- * later check-in wins (see compareStays).
+ * as the planner shows them: a check-in after midnight (01:30 on the 9th) belongs to the 9th, so that
+ * stay starts with the night from the 9th to the 10th. A lodging without both dates covers no night.
+ * Where stays overlap, the later check-in wins (see compareStays).
  */
 export function lodgingForNight(reservations: Reservation[], night: string): Reservation | null {
   let best: Reservation | null = null;
@@ -97,9 +99,7 @@ const placeStop = (item: Pick<Item, 'id'> & { place: PlaceSnapshot }): LegStop =
 });
 
 const lodgingStop = (lodging: Reservation | null): LegStop | null =>
-  lodging?.place
-    ? { type: 'lodging', id: lodging.id, place: lodging.place, name: lodgingName({ ...lodging, place: lodging.place }) }
-    : null;
+  lodging && hasPlace(lodging) ? { type: 'lodging', id: lodging.id, place: lodging.place, name: lodgingName(lodging) } : null;
 
 /**
  * The legs between a day and its lodgings, for its places in plan order (notes left out, places

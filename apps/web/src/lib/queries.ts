@@ -5,13 +5,12 @@ import {
   effectiveLegMode,
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
+  hasPlace,
   lodgingLegs,
   sectionLodgings,
-  type Item,
   type LegStop,
   type LodgingLegChoice,
   type LodgingLegEnds,
-  type PlaceSnapshot,
   type RecommendationCategory,
   type Section,
   type TripDetail,
@@ -47,7 +46,7 @@ export const usePlaceDetails = (placeId: string | null, enabled: boolean) =>
     staleTime: 60 * 60 * 1000,
   });
 
-const placesOf = (section: Section) => section.items.filter((i): i is Item & { place: PlaceSnapshot } => !!i.place);
+const placesOf = (section: Section) => section.items.filter(hasPlace);
 const placeIds = (section: Section) => placesOf(section).map((i) => i.id);
 /** The leg mode each place's leg has as the client shows it (null = day's mode). */
 const legModes = (section: Section) => placesOf(section).map((p, i, all) => effectiveLegMode(p, all[i + 1]?.id));

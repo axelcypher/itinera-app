@@ -1,4 +1,5 @@
 import {
+  hasPlace,
   isSameLeg,
   isSameSpot,
   lodgingLegs,
@@ -15,6 +16,7 @@ import {
   type SectionRoute,
   type TripDetail,
 } from '@itinera/shared';
+import type { TimelineLeg } from './dayReservations';
 import { legsByItem } from './travel';
 
 /** A leg to or from a lodging as the plan shows it. */
@@ -56,10 +58,7 @@ export function dayLegs(
   route: SectionRoute | undefined,
 ): DayLegs {
   const lodgings = sectionLodgings(trip.reservations, section);
-  const ends = lodgingLegs(
-    items.filter((i): i is Item & { place: PlaceSnapshot } => !!i.place),
-    lodgings,
-  );
+  const ends = lodgingLegs(items.filter(hasPlace), lodgings);
   const shown = (
     leg: LodgingLegEnds | null,
     segment: LodgingSegment | null | undefined,
@@ -74,3 +73,9 @@ export function dayLegs(
 
 /** A leg's end as the leg shows it: a lodging under its own name. */
 export const stopPlace = (stop: LegStop): PlaceSnapshot => ({ ...stop.place, name: stop.name });
+
+/** The lodging legs a day's timeline places (see dayTimeline): the ones the route has answered for. */
+export const timelineLegs = ({ start, end }: DayLegs): { start: TimelineLeg; end: TimelineLeg } => ({
+  start: start?.segment ? start.ends : null,
+  end: end?.segment ? end.ends : null,
+});

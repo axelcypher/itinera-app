@@ -3,11 +3,11 @@ import {
   createItemSchema,
   createSectionSchema,
   createTripSchema,
-  sectionLodgings,
   effectiveLegMinutes,
   effectiveLegMode,
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
+  hasPlace,
   lodgingLegs,
   NO_DAY_LODGINGS,
   optimizeDayOrder,
@@ -16,6 +16,7 @@ import {
   reorderItemsSchema,
   routeQuerySchema,
   sectionAccepts,
+  sectionLodgings,
   updateItemSchema,
   updateSectionSchema,
   updateTripSchema,
@@ -26,7 +27,6 @@ import {
   type LodgingLegEnds,
   type LodgingLegPatch,
   type LodgingSegment,
-  type PlaceSnapshot,
   type RecommendationCategory,
   type RouteSegment,
   type Section,
@@ -62,8 +62,6 @@ async function mapLimited<T, R>(values: T[], limit: number, fn: (value: T) => Pr
   return results;
 }
 
-const hasPlace = <T extends { place: PlaceSnapshot | null }>(value: T): value is T & { place: PlaceSnapshot } => !!value.place;
-
 export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const requireSection = (tripId: string, sectionId: string) => {
     const section = ctx.trips.findSection(tripId, sectionId);
@@ -86,8 +84,14 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
       return reservation?.type === 'lodging' && !!reservation.place;
     };
     const place = (id: string) => !!ctx.trips.findItem(tripId, id)?.place;
-    const valid = side === 'start' ? lodging(from!) && place(to!) : (place(from!) || lodging(from!)) && lodging(to!);
-    if (!valid) throw badRequest('Diese Etappe gibt es nur zwischen einer Unterkunft mit Ort und einem Ort dieser Reise');
+    if (side === 'start' && !(lodging(from!) && place(to!))) {
+      throw badRequest('Die Etappe von der Unterkunft führt von einer Unterkunft mit Ort zu einem Ort dieser Reise');
+    }
+    if (side === 'end' && !((place(from!) || lodging(from!)) && lodging(to!))) {
+      throw badRequest(
+        'Die Etappe zur Unterkunft führt von einem Ort oder einer Unterkunft dieser Reise zu einer Unterkunft mit Ort',
+      );
+    }
   };
 
   // ---------------------------------------------------------------- trips
