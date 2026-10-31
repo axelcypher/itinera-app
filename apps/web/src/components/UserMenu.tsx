@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bot, Check, Link2, LogOut } from 'lucide-react';
+import { Bot, Check, Link2, LogOut, Unlink } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AssistantDialog } from '../features/account/AssistantDialog';
 import { api, errorMessage } from '../lib/api';
 import { leavePage } from '../lib/browser';
-import { useConfig } from '../lib/queries';
+import { keys, useConfig } from '../lib/queries';
 import { useMe } from '../lib/session';
 import { Menu, type MenuItem } from './ui/Menu';
 import { useToast } from './ui/Toast';
@@ -36,12 +36,42 @@ export function UserMenu() {
       toast.error(errorMessage(error));
     }
   };
+  const unlink = async (name: string) => {
+    try {
+      await api.oidcUnlink();
+      await queryClient.invalidateQueries({ queryKey: keys.config });
+      toast.success(`Verknüpfung mit ${name} gelöst`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
   const oidc = config.data?.oidc;
-  const oidcItem: MenuItem[] = !oidc
-    ? []
-    : oidc.linked
-      ? [{ label: `Mit ${oidc.name} verknüpft`, icon: <Check className="h-4 w-4" />, onSelect: () => undefined, disabled: true }]
-      : [{ label: `Mit ${oidc.name} verknüpfen`, icon: <Link2 className="h-4 w-4" />, onSelect: () => void link() }];
+  const oidcItems: MenuItem[] = [];
+  if (oidc?.linked) {
+    const { account, canUnlink } = oidc.linked;
+    oidcItems.push({
+      // A state, not an action: reachable with the arrow keys and read out, but not clickable.
+      label: (
+        <>
+          Mit {oidc.name} verknüpft{account && ' '}
+          {account && <span className="block truncate text-xs">{account}</span>}
+        </>
+      ),
+      icon: <Check className="h-4 w-4" />,
+      onSelect: () => undefined,
+      disabled: 'focusable',
+    });
+    // Not offered when the account would have no way in left (no password, or password sign-in off).
+    if (canUnlink) {
+      oidcItems.push({
+        label: `Verknüpfung mit ${oidc.name} lösen`,
+        icon: <Unlink className="h-4 w-4" />,
+        onSelect: () => void unlink(oidc.name),
+      });
+    }
+  } else if (oidc) {
+    oidcItems.push({ label: `Mit ${oidc.name} verknüpfen`, icon: <Link2 className="h-4 w-4" />, onSelect: () => void link() });
+  }
 
   return (
     <>
@@ -49,7 +79,7 @@ export function UserMenu() {
         header={user.email}
         items={[
           { label: 'KI-Assistent (MCP)', icon: <Bot className="h-4 w-4" />, onSelect: () => setAssistant(true) },
-          ...oidcItem,
+          ...oidcItems,
           'divider',
           { label: 'Abmelden', icon: <LogOut className="h-4 w-4" />, onSelect: () => void logout() },
         ]}

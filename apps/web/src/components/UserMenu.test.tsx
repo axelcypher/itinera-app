@@ -24,15 +24,22 @@ const CONFIG: AppConfig = {
   registrationOpen: false,
   setupTokenRequired: false,
   photos: null,
-  oidc: { name: 'Authentik', linked: false },
+  oidc: { name: 'Authentik', linked: null },
   passwordLogin: true,
 };
+const LINKED: AppConfig = { ...CONFIG, oidc: { name: 'Authentik', linked: { account: 'b@example.com', canUnlink: true } } };
 
+/** The menu of a signed-in user; the server answers /api/config with `config` (which unlinking changes). */
 function renderMenu(config: AppConfig, link: () => Response = () => json({ url: 'https://auth.example.net/authorize?x=1' })) {
+  let current = config;
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/auth/me') return json({ user: { id: 'u1', email: 'reisende@example.com', name: 'Reisende' } });
-    if (url === '/api/config') return json(config);
+    if (url === '/api/config') return json(current);
     if (url === '/api/auth/oidc/link' && init?.method === 'POST') return link();
+    if (url === '/api/auth/oidc/link' && init?.method === 'DELETE') {
+      current = { ...current, oidc: { name: 'Authentik', linked: null } };
+      return new Response(null, { status: 204 });
+    }
     return json({ error: 'not_found', message: 'Nicht gefunden' }, 404);
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -76,12 +83,42 @@ describe('UserMenu', () => {
     expect(leavePage).not.toHaveBeenCalled();
   });
 
-  it('shows a linked account as such', async () => {
-    renderMenu({ ...CONFIG, oidc: { name: 'Authentik', linked: true } });
+  it('shows which provider account is linked, reachable by keyboard but not clickable', async () => {
+    renderMenu(LINKED);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Benutzermenü' }));
-    expect(await screen.findByRole('menuitem', { name: 'Mit Authentik verknüpft' })).toBeDisabled();
+    const status = await screen.findByRole('menuitem', { name: 'Mit Authentik verknüpft b@example.com' });
+    expect(status).toHaveAttribute('aria-disabled', 'true');
     expect(screen.queryByRole('menuitem', { name: 'Mit Authentik verknüpfen' })).not.toBeInTheDocument();
+
+    // First entry, then the state, then unlinking.
+    await user.keyboard('{ArrowDown}');
+    expect(status).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(status).toBeInTheDocument();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitem', { name: 'Verknüpfung mit Authentik lösen' })).toHaveFocus();
+  });
+
+  it('unlinks, and then offers linking again', async () => {
+    const fetchMock = renderMenu(LINKED);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Benutzermenü' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Verknüpfung mit Authentik lösen' }));
+    expect(await screen.findByText('Verknüpfung mit Authentik gelöst')).toBeInTheDocument();
+    const call = fetchMock.mock.calls.find(([url, init]) => url === '/api/auth/oidc/link' && init?.method === 'DELETE')!;
+    expect(new Headers(call[1]!.headers).get('X-Requested-With')).toBe('itinera');
+
+    await user.click(screen.getByRole('button', { name: 'Benutzermenü' }));
+    expect(await screen.findByRole('menuitem', { name: 'Mit Authentik verknüpfen' })).toBeInTheDocument();
+  });
+
+  it('offers no unlinking when the account would have no way in left', async () => {
+    renderMenu({ ...CONFIG, oidc: { name: 'Authentik', linked: { account: null, canUnlink: false } } });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Benutzermenü' }));
+    expect(await screen.findByRole('menuitem', { name: 'Mit Authentik verknüpft' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /lösen/ })).not.toBeInTheDocument();
   });
 
   it('offers no linking without a provider', async () => {

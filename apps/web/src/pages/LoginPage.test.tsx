@@ -18,7 +18,7 @@ const CONFIG: AppConfig = {
   oidc: null,
   passwordLogin: true,
 };
-const AUTHENTIK = { name: 'Authentik', linked: false };
+const AUTHENTIK = { name: 'Authentik', linked: null };
 const USER: User = { id: 'u1', email: 'reisende@example.com', name: 'Reisende' };
 
 /** The login page with this server configuration, for a visitor without a session unless `user` is given. */
@@ -60,7 +60,7 @@ describe('LoginPage', () => {
   });
 
   it('sends the provider sign-in back to the page that asked for it', async () => {
-    renderLogin({ oidc: { name: 'Homelab', linked: false } }, { pathname: '/login', state: { from: '/trips/abc' } });
+    renderLogin({ oidc: { name: 'Homelab', linked: null } }, { pathname: '/login', state: { from: '/trips/abc' } });
     expect(await screen.findByRole('link', { name: 'Mit Homelab anmelden' })).toHaveAttribute(
       'href',
       '/api/auth/oidc/start?returnTo=%2Ftrips%2Fabc',
@@ -68,7 +68,7 @@ describe('LoginPage', () => {
   });
 
   it('explains why the provider sign-in came back', async () => {
-    renderLogin({ oidc: { name: 'Mein Homelab', linked: false } }, '/login?error=oidc_registration_closed');
+    renderLogin({ oidc: { name: 'Mein Homelab', linked: null } }, '/login?error=oidc_registration_closed');
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Mit deinem Konto bei Mein Homelab ist hier noch kein Konto verknüpft, und neue Konten können nicht angelegt werden.',
     );

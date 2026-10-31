@@ -153,6 +153,8 @@ export const api = {
   /** Starts linking the signed-in account to the OIDC provider: the provider's page to open. */
   oidcLink: (returnTo: string) =>
     request<{ url: string }>('/auth/oidc/link', { method: 'POST', body: { returnTo } }).then((r) => r.url),
+  /** Refused (409) when the account would be left without a way in. */
+  oidcUnlink: () => request<void>('/auth/oidc/link', { method: 'DELETE' }),
 
   apiTokens: () => request<ApiToken[]>('/tokens'),
   createApiToken: (name: string) => request<CreatedApiToken>('/tokens', { method: 'POST', body: { name } }),
