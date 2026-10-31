@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, randomBytes, sign, type KeyObject } from 'node:crypto';
 import type { LightMyRequestResponse } from 'fastify';
 import type { CustomFetch } from 'openid-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,7 @@ import type { AppConfig } from '@itinera/shared';
 import { CSRF_HEADER, CSRF_VALUE } from '../src/app';
 import { OidcClient } from '../src/auth/oidc';
 import { loadConfig } from '../src/config';
-import { safeReturnTo } from '../src/routes/oidc';
+import { networkOf, safeReturnTo } from '../src/routes/oidc';
 import { createTestApp, type TestApp } from './helpers';
 
 const ISSUER = 'https://auth.example.net/application/o/itinera/';
@@ -37,6 +37,10 @@ class FakeProvider {
   /** What the userinfo endpoint answers; the person's claims by default. */
   userinfo: Claims | null = null;
   signingKey: KeyObject = KEY.privateKey;
+  /** HS256: what Authentik does without a signing key (an HMAC with the client secret). */
+  signWithSecret = false;
+  /** The client secret the token endpoint expects; null for a public client, which sends none. */
+  clientSecret: string | null = CLIENT_SECRET;
   discoveryDown = false;
   /** Everything secret the provider handed out: none of it may show up in the log. */
   readonly secrets: string[] = [];
@@ -80,12 +84,12 @@ class FakeProvider {
       pending &&
       body.get('grant_type') === 'authorization_code' &&
       body.get('client_id') === CLIENT_ID &&
-      body.get('client_secret') === CLIENT_SECRET &&
+      body.get('client_secret') === this.clientSecret &&
       body.get('redirect_uri') === `${PUBLIC_URL}/api/auth/oidc/callback` &&
       createHash('sha256').update(verifier).digest('base64url') === pending.challenge;
     if (!valid) return json({ error: 'invalid_grant' }, 400);
     const now = Math.floor(Date.now() / 1000);
-    const header = { alg: 'RS256', kid: 'test-key', typ: 'JWT' };
+    const header = this.signWithSecret ? { alg: 'HS256', typ: 'JWT' } : { alg: 'RS256', kid: 'test-key', typ: 'JWT' };
     const payload = {
       iss: ISSUER,
       aud: CLIENT_ID,
@@ -96,7 +100,10 @@ class FakeProvider {
       ...this.tamper,
     };
     const input = `${base64url(header)}.${base64url(payload)}`;
-    const idToken = `${input}.${sign('sha256', Buffer.from(input), this.signingKey).toString('base64url')}`;
+    const signature = this.signWithSecret
+      ? createHmac('sha256', CLIENT_SECRET).update(input).digest()
+      : sign('sha256', Buffer.from(input), this.signingKey);
+    const idToken = `${input}.${signature.toString('base64url')}`;
     const accessToken = randomBytes(24).toString('hex');
     this.secrets.push(idToken, accessToken, verifier);
     return json({ access_token: accessToken, token_type: 'Bearer', expires_in: 300, id_token: idToken });
@@ -157,6 +164,13 @@ class Browser {
   /** Button, provider, back to the app: the app's answer to the provider's redirect. */
   async signIn(provider: FakeProvider, returnTo?: string) {
     return this.get(provider.authorize((await this.start(returnTo)).headers.location as string));
+  }
+
+  /** "Mit … verknüpfen" in the signed-in app, the provider, and back. */
+  async link(provider: FakeProvider, returnTo = '/trips/abc') {
+    const response = await this.post('/api/auth/oidc/link', { returnTo });
+    expect(response.statusCode).toBe(200);
+    return this.get(provider.authorize((response.json() as { url: string }).url));
   }
 
   async me() {
@@ -220,13 +234,27 @@ describe('OIDC configuration', () => {
       trustEmail: false,
     });
   });
+
+  it('refuses a group list without groups instead of letting everybody in', () => {
+    expect(() => loadConfig({ ...OIDC_ENV, OIDC_ALLOWED_GROUPS: ' , ' })).toThrow(/OIDC_ALLOWED_GROUPS names no group/);
+  });
 });
 
 describe('return paths after signing in', () => {
-  it('keeps paths of the app and sends everything else home', () => {
+  it('keeps paths of the app, in the form the browser follows, and sends everything else home', () => {
     expect(safeReturnTo('/trips/abc?tab=map#day-2')).toBe('/trips/abc?tab=map#day-2');
     expect(safeReturnTo('/')).toBe('/');
+    // A Location header cannot carry "€": the normalised form is percent-encoded.
+    expect(safeReturnTo('/trips/€?q=ä#ü')).toBe('/trips/%E2%82%AC?q=%C3%A4#%C3%BC');
+    expect(safeReturnTo('/trips/./a/../b')).toBe('/trips/b');
     for (const bad of [
+      '/.//evil.example',
+      '/trips/..//evil.example',
+      '/%2F/evil.example',
+      '/%5Cevil.example',
+      '/%61pi/auth/oidc/start',
+      '/trips/../api/auth/me',
+      '/%E0%A4%A',
       undefined,
       ['/trips'],
       '',
@@ -243,6 +271,19 @@ describe('return paths after signing in', () => {
     ]) {
       expect(safeReturnTo(bad)).toBe('/');
     }
+  });
+});
+
+describe('rate-limit buckets', () => {
+  it('counts an IPv6 client by its /64 network and IPv4 by its address', () => {
+    expect(networkOf('192.0.2.7')).toBe('192.0.2.7');
+    expect(networkOf('::ffff:192.0.2.7')).toBe('192.0.2.7');
+    for (const ip of ['2001:db8:1:2:3:4:5:6', '2001:db8:1:2::9', '2001:0DB8:0001:0002::a:b', '2001:db8:1:2::1.2.3.4']) {
+      expect(networkOf(ip)).toBe('2001:db8:1:2::/64');
+    }
+    expect(networkOf('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(networkOf('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+    expect(networkOf('::1')).toBe('0:0:0:0::/64');
   });
 });
 
@@ -284,7 +325,7 @@ describe('sign-in through OIDC', () => {
   it('tells the web app about the provider', async () => {
     const browser = await setup({ OIDC_NAME: 'Homelab' });
     const config = (await browser.get('/api/config')).json() as AppConfig;
-    expect(config).toMatchObject({ oidc: { name: 'Homelab' }, passwordLogin: true });
+    expect(config).toMatchObject({ oidc: { name: 'Homelab', linked: false }, passwordLogin: true });
   });
 
   it('sends the browser to the provider with PKCE, state and nonce, remembered in a short-lived cookie', async () => {
@@ -378,6 +419,121 @@ describe('sign-in through OIDC', () => {
     expect((await browser.me())?.name).toBe('Konto');
   });
 
+  it('never links a second identity of the provider to an account by its e-mail address', async () => {
+    const owner = await setup({ OIDC_TRUST_EMAIL: 'true' });
+    await owner.post('/api/auth/register', { email: 'reisende@example.com', name: 'Konto', password: 'geheim-genug' });
+    expect(redirectOf(await owner.signIn(provider))).toBe('/');
+
+    // Somebody else at the provider, with the owner's (unverified) address.
+    provider.person = { sub: 'ak-attacker', email: 'reisende@example.com', email_verified: false };
+    const attacker = new Browser(t!);
+    expect(redirectOf(await attacker.signIn(provider))).toBe('/login?error=oidc_already_linked');
+    expect(await attacker.me()).toBeNull();
+    // Also when the provider calls the address verified.
+    provider.person = { ...provider.person, email_verified: true };
+    expect(redirectOf(await attacker.signIn(provider))).toBe('/login?error=oidc_already_linked');
+    expect(identities()).toEqual([{ issuer: ISSUER, subject: 'ak-1', user_id: (await owner.me())!.id }]);
+  });
+
+  it('links explicitly from the signed-in app, without trusting any e-mail address', async () => {
+    const browser = await setup();
+    await browser.post('/api/auth/register', { email: 'konto@example.com', name: 'Konto', password: 'geheim-genug' });
+    const account = (await browser.me())!;
+    // Another address at the provider, not even verified: the session vouches for the account instead.
+    provider.person = { sub: 'ak-1', email: 'anders@example.com', email_verified: false };
+    const linked = await browser.link(provider, '/trips/€');
+    expect(redirectOf(linked)).toBe('/trips/%E2%82%AC');
+    expect(linked.cookies.find((c) => c.name === 'itinera_session')).toBeUndefined();
+    expect(await browser.me()).toEqual(account);
+    expect(identities()).toEqual([{ issuer: ISSUER, subject: 'ak-1', user_id: account.id }]);
+    expect(((await browser.get('/api/config')).json() as AppConfig).oidc).toEqual({ name: 'Authentik', linked: true });
+
+    // From now on the provider signs in to that account.
+    const elsewhere = new Browser(t!);
+    expect(redirectOf(await elsewhere.signIn(provider))).toBe('/');
+    expect(await elsewhere.me()).toEqual(account);
+    // Linking again is fine; a different identity is not.
+    expect(redirectOf(await browser.link(provider))).toBe('/trips/abc');
+    provider.person = { sub: 'ak-2', email: 'konto@example.com', email_verified: true };
+    expect(redirectOf(await browser.link(provider))).toBe('/login?error=oidc_already_linked');
+  });
+
+  it('does not link an identity that belongs to another account', async () => {
+    const first = await setup({ ALLOW_REGISTRATION: 'true' });
+    expect(redirectOf(await first.signIn(provider))).toBe('/');
+    const second = new Browser(t!);
+    await second.post('/api/auth/register', { email: 'zweite@example.com', name: 'Zweite', password: 'geheim-genug' });
+    expect(redirectOf(await second.link(provider))).toBe('/login?error=oidc_identity_taken');
+    expect(identities()).toHaveLength(1);
+  });
+
+  it('links only for the session that asked, and only from the app', async () => {
+    const browser = await setup();
+    // Without a session, without the CSRF header, with an access token: no link.
+    expect((await new Browser(t!).post('/api/auth/oidc/link', {})).statusCode).toBe(401);
+    await browser.post('/api/auth/register', { email: 'konto@example.com', name: 'Konto', password: 'geheim-genug' });
+    const cookie = `itinera_session=${browser.cookies.get('itinera_session')}`;
+    const csrf = await t!.app.inject({ method: 'POST', url: '/api/auth/oidc/link', headers: { cookie }, payload: {} });
+    expect(csrf.json().error).toBe('csrf');
+    const bearer = await t!.app.inject({
+      method: 'POST',
+      url: '/api/auth/oidc/link',
+      headers: { authorization: 'Bearer itn_whatever', [CSRF_HEADER]: CSRF_VALUE },
+      payload: {},
+    });
+    expect(bearer.json().error).toBe('session_required');
+
+    // Signed out between the start and the provider's answer: nothing is linked.
+    const start = await browser.post('/api/auth/oidc/link', {});
+    const callback = provider.authorize((start.json() as { url: string }).url);
+    await browser.post('/api/auth/logout', {});
+    expect(redirectOf(await browser.get(callback))).toBe('/login?error=oidc_expired');
+    expect(identities()).toEqual([]);
+    expect(users()).toBe(1);
+  });
+
+  it('keeps SETUP_TOKEN for the first account unless OIDC_ALLOWED_GROUPS says who may claim it', async () => {
+    let browser = await setup({ SETUP_TOKEN: 'geheimer-code-42' });
+    expect(redirectOf(await browser.signIn(provider))).toBe('/login?error=oidc_setup_token');
+    expect(users()).toBe(0);
+    // Registered with the code, the account can be used through the provider.
+    await browser.post('/api/auth/register', {
+      email: 'reisende@example.com',
+      name: 'Konto',
+      password: 'geheim-genug',
+      setupToken: 'geheimer-code-42',
+    });
+    expect(redirectOf(await new Browser(t!).signIn(provider))).toBe('/');
+    expect(users()).toBe(1);
+    await t!.close();
+
+    browser = await setup({ SETUP_TOKEN: 'geheimer-code-42', OIDC_ALLOWED_GROUPS: 'itinera' });
+    expect(redirectOf(await browser.signIn(provider))).toBe('/');
+    expect(users()).toBe(1);
+  });
+
+  it('returns to a path with characters a Location header cannot carry', async () => {
+    const browser = await setup();
+    expect(redirectOf(await browser.signIn(provider, '/trips/€?tag=Süd'))).toBe('/trips/%E2%82%AC?tag=S%C3%BCd');
+    expect(await browser.me()).not.toBeNull();
+    expect((t!.db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n).toBe(1);
+  });
+
+  it('limits starts per IPv6 /64, so one client cannot push other people’s sign-ins out', async () => {
+    await setup();
+    const start = (remoteAddress: string) => t!.app.inject({ method: 'GET', url: '/api/auth/oidc/start', remoteAddress });
+    for (let i = 1; i <= 30; i++) expect((await start(`2001:db8:1:2::${i.toString(16)}`)).statusCode).toBe(302);
+    expect((await start('2001:db8:1:2:ffff::1')).statusCode).toBe(429);
+    expect((await start('2001:db8:1:3::1')).statusCode).toBe(302);
+  });
+
+  it('works as a public client, which sends no secret', async () => {
+    const browser = await setup({ OIDC_CLIENT_SECRET: '' });
+    provider.clientSecret = null;
+    expect(redirectOf(await browser.signIn(provider))).toBe('/');
+    expect(await browser.me()).toMatchObject({ email: 'reisende@example.com' });
+  });
+
   it('creates further accounts only where registration is open', async () => {
     let browser = await setup();
     await new Browser(t!).post('/api/auth/register', { email: 'erste@example.com', name: 'Erste', password: 'geheim-genug' });
@@ -457,6 +613,10 @@ describe('sign-in through OIDC', () => {
     provider.tamper = { exp: Math.floor(Date.now() / 1000) - 3600 };
     expect(redirectOf(await browser.signIn(provider))).toBe('/login?error=oidc_failed');
     provider.tamper = {};
+    // Authentik without a signing key: an HMAC with the client secret, which the app does not accept.
+    provider.signWithSecret = true;
+    expect(redirectOf(await browser.signIn(provider))).toBe('/login?error=oidc_failed');
+    provider.signWithSecret = false;
     provider.signingKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
     expect(redirectOf(await browser.signIn(provider))).toBe('/login?error=oidc_failed');
     expect(await browser.me()).toBeNull();
@@ -488,6 +648,7 @@ describe('sign-in through OIDC', () => {
 
   it('refuses access tokens on the OIDC routes', async () => {
     await setup();
+    // (The link start is a POST: see "links only for the session that asked".)
     for (const url of ['/api/auth/oidc/start', '/api/auth/oidc/callback?code=x&state=y']) {
       const response = await t!.app.inject({ method: 'GET', url, headers: { authorization: 'Bearer itn_whatever' } });
       expect(response.statusCode).toBe(403);

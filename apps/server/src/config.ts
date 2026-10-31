@@ -61,7 +61,11 @@ const envSchema = z.object({
     .regex(/^[a-z]{2}(-[A-Z]{2})?$/)
     .default('de'),
   ALLOW_REGISTRATION: bool.default(false),
-  /** When set, creating an account requires this token (protects the first sign-up on a reachable host). */
+  /**
+   * When set, registering with a password requires this token (protects the first sign-up on a reachable host).
+   * The OIDC provider cannot ask for it, so the first account cannot come from there unless OIDC_ALLOWED_GROUPS
+   * says who may claim it.
+   */
   SETUP_TOKEN: z.string().min(12).optional(),
   /** Set behind a TLS-terminating proxy (Traefik) so secure cookies and client IPs work. */
   TRUST_PROXY: trustProxy.default(false),
@@ -184,13 +188,15 @@ function oidcConfig(e: z.infer<typeof envSchema>, publicUrl: string | null): Oid
   const groups = e.OIDC_ALLOWED_GROUPS?.split(',')
     .map((group) => group.trim())
     .filter(Boolean);
+  // Set but empty (" , ") must not quietly mean "everybody".
+  if (groups?.length === 0) throw new Error('OIDC_ALLOWED_GROUPS names no group');
   return {
     issuer: e.OIDC_ISSUER,
     clientId: e.OIDC_CLIENT_ID,
     clientSecret: e.OIDC_CLIENT_SECRET ?? null,
     name: e.OIDC_NAME ?? 'Authentik',
     redirectUri: `${publicUrl}${OIDC_CALLBACK_PATH}`,
-    allowedGroups: groups?.length ? groups : null,
+    allowedGroups: groups ?? null,
     trustEmail: e.OIDC_TRUST_EMAIL ?? false,
   };
 }

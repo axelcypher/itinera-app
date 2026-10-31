@@ -57,6 +57,11 @@ export class AuthStore {
     return row ? toUser(row) : undefined;
   }
 
+  /** Whether the account is linked to an identity of this provider already (one per provider). */
+  hasIdentity(userId: string, issuer: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM oidc_identities WHERE user_id = ? AND issuer = ?').get(userId, issuer);
+  }
+
   linkIdentity(userId: string, issuer: string, subject: string): void {
     const now = new Date().toISOString();
     this.db

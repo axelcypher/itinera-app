@@ -24,7 +24,12 @@ export async function placesRoutes(app: FastifyInstance, ctx: AppContext): Promi
       registrationOpen: registrationOpen(ctx),
       setupTokenRequired: ctx.config.setupToken !== null,
       photos: request.user && ctx.config.photos && mayUsePhotos(ctx, request.user) ? { webUrl: ctx.config.photos.webUrl } : null,
-      oidc: ctx.config.oidc ? { name: ctx.config.oidc.name } : null,
+      oidc: ctx.config.oidc
+        ? {
+            name: ctx.config.oidc.name,
+            linked: !!request.user && ctx.auth.hasIdentity(request.user.id, ctx.config.oidc.issuer),
+          }
+        : null,
       passwordLogin: ctx.config.passwordLogin,
     };
   });

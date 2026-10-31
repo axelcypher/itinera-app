@@ -17,6 +17,8 @@ export interface PendingLogin {
   codeVerifier: string;
   /** A same-origin path, checked before it was stored. */
   returnTo: string;
+  /** Set when a signed-in user links their provider account: the identity goes to this account, nobody signs in. */
+  linkUserId: string | null;
   expiresAt: number;
 }
 
@@ -101,8 +103,8 @@ export class OidcClient {
     return this.configuration;
   }
 
-  /** The provider's sign-in page for a new pending login of this browser. */
-  async start(browser: string, returnTo: string): Promise<URL> {
+  /** The provider's sign-in page for a new pending login of this browser (or a link to `linkUserId`'s account). */
+  async start(browser: string, returnTo: string, linkUserId: string | null = null): Promise<URL> {
     const configuration = await this.discover();
     const login: PendingLogin = {
       state: client.randomState(),
@@ -110,6 +112,7 @@ export class OidcClient {
       nonce: client.randomNonce(),
       codeVerifier: client.randomPKCECodeVerifier(),
       returnTo,
+      linkUserId,
       expiresAt: Date.now() + OIDC_LOGIN_TTL_MS,
     };
     this.remember(login);
@@ -165,7 +168,8 @@ export class OidcClient {
         Object.assign(claims, await client.fetchUserInfo(configuration, tokens.access_token, subject), { sub: subject });
       }
       return {
-        issuer: configuration.serverMetadata().issuer,
+        // Discovery made sure the provider's metadata names exactly this issuer, and the library the ID token.
+        issuer: this.config.issuer,
         subject,
         email: text(claims.email),
         emailVerified: claims.email_verified === true || claims.email_verified === 'true',

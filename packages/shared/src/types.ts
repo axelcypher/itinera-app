@@ -403,8 +403,11 @@ export interface AppConfig {
   setupTokenRequired: boolean;
   /** Photo library (Immich) for the signed-in user; null when it is not set up or not theirs. */
   photos: { webUrl: string } | null;
-  /** Sign-in through an OpenID Connect provider (Authentik), with its name for the button; null when not set up. */
-  oidc: { name: string } | null;
+  /**
+   * Sign-in through an OpenID Connect provider (Authentik), with its name for the button and whether the signed-in
+   * user's account is linked to it (false without a session); null when not set up.
+   */
+  oidc: { name: string; linked: boolean } | null;
   /** Sign-in and registration with e-mail and password; false only when OIDC is set up. */
   passwordLogin: boolean;
 }
@@ -419,6 +422,9 @@ export const OIDC_ERROR_CODES = [
   'oidc_no_email',
   'oidc_email_unverified',
   'oidc_registration_closed',
+  'oidc_setup_token',
+  'oidc_already_linked',
+  'oidc_identity_taken',
 ] as const;
 export type OidcErrorCode = (typeof OIDC_ERROR_CODES)[number];
 
