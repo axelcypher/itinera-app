@@ -285,4 +285,22 @@ export const migrations: Migration[] = [
       ALTER TABLE trips ADD COLUMN cover_position INTEGER NOT NULL DEFAULT 50;
     `,
   },
+  {
+    id: 14,
+    name: 'sign-in through OpenID Connect',
+    sql: `
+      -- An account at an OpenID Connect provider (Authentik), known by the provider's issuer and the subject it
+      -- names the person with: the e-mail address may change there, the subject does not.
+      -- Accounts created this way have no password (password_hash holds a marker no password matches).
+      CREATE TABLE oidc_identities (
+        issuer TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        last_login_at TEXT NOT NULL,
+        PRIMARY KEY (issuer, subject)
+      );
+      CREATE INDEX oidc_identities_user ON oidc_identities(user_id);
+    `,
+  },
 ];

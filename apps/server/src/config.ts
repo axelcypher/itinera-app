@@ -78,6 +78,25 @@ const envSchema = z.object({
   IMMICH_PUBLIC_URL: z.url({ protocol: /^https?$/ }).optional(),
   /** Comma-separated e-mail addresses of the accounts that may use the Immich library; default: the first account. */
   IMMICH_USERS: z.string().optional(),
+  /** Address the browser opens the app under, e.g. https://itinera.example.net; the OIDC redirect URL is built from it. */
+  PUBLIC_URL: z.url({ protocol: /^https?$/ }).optional(),
+  /** OpenID Connect issuer exactly as its discovery document names it (Authentik: …/application/o/<slug>/). */
+  OIDC_ISSUER: z.url({ protocol: /^https$/ }).optional(),
+  OIDC_CLIENT_ID: z.string().optional(),
+  /** For a confidential client; without it the app is a public client (PKCE only). Never sent to the browser. */
+  OIDC_CLIENT_SECRET: z.string().optional(),
+  /** Provider name on the sign-in button ("Mit … anmelden"). */
+  OIDC_NAME: z.string().trim().min(1).max(40).optional(),
+  /** Comma-separated groups; when set, the `groups` claim must contain one of them. */
+  OIDC_ALLOWED_GROUPS: z.string().optional(),
+  /**
+   * Treat the provider's e-mail addresses as verified even when it says otherwise (Authentik does by default),
+   * so an existing account with the same address gets linked. Only for a provider whose users cannot choose
+   * somebody else's address.
+   */
+  OIDC_TRUST_EMAIL: bool.optional(),
+  /** false: sign-in and registration only through OIDC (refused at start-up without it). */
+  PASSWORD_LOGIN: bool.default(true),
 });
 
 /** The Immich library of whoever runs the server; it is theirs, so only the listed accounts see it. */
@@ -88,6 +107,24 @@ export interface PhotosConfig {
   /** Lower-case e-mail addresses; null means the first account. */
   users: string[] | null;
 }
+
+/** Sign-in through an OpenID Connect provider (Authentik). */
+export interface OidcConfig {
+  issuer: string;
+  clientId: string;
+  /** Null for a public client. */
+  clientSecret: string | null;
+  /** Shown on the sign-in button. */
+  name: string;
+  /** PUBLIC_URL plus the callback path, as registered at the provider. */
+  redirectUri: string;
+  /** Null: every account of the provider may sign in. */
+  allowedGroups: string[] | null;
+  /** Link existing accounts by e-mail even without `email_verified`. */
+  trustEmail: boolean;
+}
+
+export const OIDC_CALLBACK_PATH = '/api/auth/oidc/callback';
 
 export interface Config {
   env: 'development' | 'production' | 'test';
@@ -115,6 +152,47 @@ export interface Config {
   backupKeepDays: number;
   /** Null when Immich is not set up. */
   photos: PhotosConfig | null;
+  /** The origin, without a trailing slash; null when not set. */
+  publicUrl: string | null;
+  /** Null when OIDC is not set up. */
+  oidc: OidcConfig | null;
+  /** Sign-in and registration with e-mail and password; only ever false together with OIDC. */
+  passwordLogin: boolean;
+}
+
+/** An origin only: the app is always served from the root, and anything else would end up inside the redirect URL. */
+function publicUrlOf(value: string | undefined): string | null {
+  if (!value) return null;
+  const url = new URL(value);
+  if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) {
+    throw new Error('PUBLIC_URL must be a plain origin like https://itinera.example.net');
+  }
+  return url.origin;
+}
+
+const OIDC_OPTIONS = ['OIDC_CLIENT_SECRET', 'OIDC_NAME', 'OIDC_ALLOWED_GROUPS', 'OIDC_TRUST_EMAIL'] as const;
+
+/** All or nothing, like Immich: a half-configured provider stops the start instead of failing at the first sign-in. */
+function oidcConfig(e: z.infer<typeof envSchema>, publicUrl: string | null): OidcConfig | null {
+  if (!e.OIDC_ISSUER && !e.OIDC_CLIENT_ID) {
+    const stray = OIDC_OPTIONS.filter((key) => e[key] !== undefined);
+    if (stray.length > 0) throw new Error(`${stray.join(', ')} only work with OIDC_ISSUER and OIDC_CLIENT_ID`);
+    return null;
+  }
+  if (!e.OIDC_ISSUER || !e.OIDC_CLIENT_ID) throw new Error('OIDC_ISSUER and OIDC_CLIENT_ID must be set together');
+  if (!publicUrl) throw new Error('OIDC needs PUBLIC_URL (the address the browser opens) for its redirect URL');
+  const groups = e.OIDC_ALLOWED_GROUPS?.split(',')
+    .map((group) => group.trim())
+    .filter(Boolean);
+  return {
+    issuer: e.OIDC_ISSUER,
+    clientId: e.OIDC_CLIENT_ID,
+    clientSecret: e.OIDC_CLIENT_SECRET ?? null,
+    name: e.OIDC_NAME ?? 'Authentik',
+    redirectUri: `${publicUrl}${OIDC_CALLBACK_PATH}`,
+    allowedGroups: groups?.length ? groups : null,
+    trustEmail: e.OIDC_TRUST_EMAIL ?? false,
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -136,6 +214,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const immichUsers = e.IMMICH_USERS?.split(',')
     .map((email) => email.trim().toLowerCase())
     .filter(Boolean);
+  const publicUrl = publicUrlOf(e.PUBLIC_URL);
+  const oidc = oidcConfig(e, publicUrl);
+  // Never lock everybody out: without a provider, the password is the only way in.
+  if (!e.PASSWORD_LOGIN && !oidc) throw new Error('PASSWORD_LOGIN=false needs OIDC (OIDC_ISSUER and OIDC_CLIENT_ID)');
   const dataDir = path.resolve(e.DATA_DIR);
   const shareServerKey = e.GOOGLE_MAPS_SHARE_SERVER_KEY ?? e.NODE_ENV !== 'production';
   return {
@@ -170,5 +252,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
             users: immichUsers?.length ? immichUsers : null,
           }
         : null,
+    publicUrl,
+    oidc,
+    passwordLogin: e.PASSWORD_LOGIN,
   };
 }

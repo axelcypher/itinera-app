@@ -10,6 +10,12 @@ const PARAMS = { N: 131072, r: 8, p: 1 };
 const KEY_LENGTH = 64;
 const MAX_MEM = 256 * 1024 * 1024;
 
+/** Stored instead of a hash for accounts created through OIDC: no scheme, so no password ever matches it. */
+export const NO_PASSWORD = '!oidc';
+
+/** Whether the stored value is a real hash, i.e. the account can sign in with a password at all. */
+export const hasPassword = (stored: string) => stored.startsWith('scrypt$');
+
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
   const key = await scrypt(password, salt, KEY_LENGTH, { ...PARAMS, maxmem: MAX_MEM });

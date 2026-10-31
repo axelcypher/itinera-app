@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance, InjectOptions } from 'fastify';
 import type { TripDetail, TripMutationResult } from '@itinera/shared';
-import { buildApp, CSRF_HEADER, CSRF_VALUE } from '../src/app';
+import { buildApp, CSRF_HEADER, CSRF_VALUE, type BuildOptions } from '../src/app';
 import { loadConfig } from '../src/config';
 import { openDatabase, type Db } from '../src/db/database';
 import type { PlacesProvider } from '../src/places/provider';
@@ -21,11 +21,12 @@ export async function createTestApp(
   env: Record<string, string> = {},
   provider?: PlacesProvider,
   photos?: PhotoLibrary,
+  options: Pick<BuildOptions, 'oidcFetch' | 'logStream'> = {},
 ): Promise<TestApp> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'itinera-test-'));
   const config = loadConfig({ NODE_ENV: 'test', DATA_DIR: dataDir, PLACES_PROVIDER: 'mock', ...env });
   const db = openDatabase(':memory:');
-  const app = await buildApp(config, { db, provider, photos });
+  const app = await buildApp(config, { db, provider, photos, ...options });
   return {
     app,
     db,

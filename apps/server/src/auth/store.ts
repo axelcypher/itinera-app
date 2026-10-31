@@ -49,6 +49,27 @@ export class AuthStore {
     return row ? { ...toUser(row), passwordHash: row.password_hash } : undefined;
   }
 
+  /** The account an OIDC identity is linked to. */
+  findByIdentity(issuer: string, subject: string): User | undefined {
+    const row = this.db
+      .prepare('SELECT u.* FROM oidc_identities i JOIN users u ON u.id = i.user_id WHERE i.issuer = ? AND i.subject = ?')
+      .get(issuer, subject) as UserRow | undefined;
+    return row ? toUser(row) : undefined;
+  }
+
+  linkIdentity(userId: string, issuer: string, subject: string): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare('INSERT INTO oidc_identities (issuer, subject, user_id, created_at, last_login_at) VALUES (?, ?, ?, ?, ?)')
+      .run(issuer, subject, userId, now, now);
+  }
+
+  touchIdentity(issuer: string, subject: string): void {
+    this.db
+      .prepare('UPDATE oidc_identities SET last_login_at = ? WHERE issuer = ? AND subject = ?')
+      .run(new Date().toISOString(), issuer, subject);
+  }
+
   /** Returns the raw token for the cookie; only its hash is stored, so a leaked database holds no usable sessions. */
   createSession(userId: string): { token: string; expiresAt: Date } {
     const token = randomBytes(32).toString('base64url');

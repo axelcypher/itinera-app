@@ -1,14 +1,14 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { loginSchema, registerSchema } from '@itinera/shared';
-import { hashPassword, verifyPassword } from '../auth/password';
+import { hashPassword, hasPassword, verifyPassword } from '../auth/password';
 import { requireUser, type AppContext } from '../context';
 import { HttpError, isUniqueViolation, parse } from '../http/errors';
 
 export const SESSION_COOKIE = 'itinera_session';
 
-// Verifying against a throwaway hash when the e-mail is unknown keeps response times equal,
-// so the login form does not reveal which addresses have accounts.
+// Verifying against a throwaway hash when the e-mail is unknown (or its account has no password) keeps
+// response times equal, so the login form does not reveal which addresses have accounts.
 let dummyHash: Promise<string> | null = null;
 const getDummyHash = () => (dummyHash ??= hashPassword('itinera-timing-equaliser'));
 
@@ -36,8 +36,15 @@ export function registrationOpen(ctx: AppContext): boolean {
 
 export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const strictLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+  // PASSWORD_LOGIN=false: only the OIDC provider signs people in (the config refuses it without one).
+  const requirePasswordLogin = () => {
+    if (!ctx.config.passwordLogin) {
+      throw new HttpError(403, 'password_login_disabled', 'Anmeldung mit Passwort ist deaktiviert');
+    }
+  };
 
   app.post('/api/auth/register', strictLimit, async (request, reply) => {
+    requirePasswordLogin();
     // The very first account can always be created, so a fresh install is usable without extra setup.
     if (!registrationOpen(ctx)) throw new HttpError(403, 'registration_closed', 'Registrierung ist deaktiviert');
     const input = parse(registerSchema, request.body);
@@ -63,8 +70,11 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
   });
 
   app.post('/api/auth/login', strictLimit, async (request, reply) => {
+    requirePasswordLogin();
     const input = parse(loginSchema, request.body);
-    const account = ctx.auth.findByEmail(input.email);
+    const found = ctx.auth.findByEmail(input.email);
+    // Accounts created through OIDC have no password: the same answer as a wrong one.
+    const account = found && hasPassword(found.passwordHash) ? found : undefined;
     const valid = await verifyPassword(input.password, account?.passwordHash ?? (await getDummyHash()));
     if (!account || !valid) throw new HttpError(401, 'invalid_credentials', 'E-Mail oder Passwort ist falsch');
     const session = ctx.auth.createSession(account.id);

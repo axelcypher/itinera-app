@@ -1,5 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import type { Trip, TripMutationResult, User } from '@itinera/shared';
+import type { OidcClient } from './auth/oidc';
 import type { AuthStore } from './auth/store';
 import type { ApiTokenStore } from './auth/tokens';
 import type { Config } from './config';
@@ -24,6 +25,8 @@ export interface AppContext {
   /** Null when no photo library is set up. */
   photos: PhotoLibrary | null;
   uploads: UploadStorage;
+  /** Null when no OpenID Connect provider is set up. */
+  oidc: OidcClient | null;
 }
 
 declare module 'fastify' {
