@@ -116,19 +116,30 @@ sonst jemand eine eingetragene Adresse zuerst registrieren.
    `<PUBLIC_URL>/api/auth/oidc/callback`, einen **Signaturschlüssel** wählen (z. B. das selbstsignierte
    authentik-Zertifikat – ohne ihn signiert Authentik mit dem Client-Secret, und die App lehnt das ID-Token ab),
    Scopes `openid`, `email`, `profile`. Dazu eine **Anwendung** mit diesem Provider; ihr Slug ergibt den Issuer
-   `https://auth.<domain>/application/o/<slug>/`.
+   `https://auth.<domain>/application/o/<slug>/`. Wer die Anwendung nutzen darf, legt eine Gruppen- oder
+   Policy-Bindung an der Anwendung in Authentik fest.
 2. `PUBLIC_URL`, `OIDC_ISSUER` (genau wie im Discovery-Dokument, mit Schrägstrich am Ende), `OIDC_CLIENT_ID` und
    `OIDC_CLIENT_SECRET` setzen; optional `OIDC_NAME` (Beschriftung des Knopfs), `OIDC_ALLOWED_GROUPS`.
 3. Die Anmeldeseite zeigt dann **Mit Authentik anmelden** über dem Passwortformular.
+4. Vorhandene Konten: mit Passwort anmelden und im Benutzermenü **Mit Authentik verknüpfen** wählen. Danach führt
+   der Knopf auf der Anmeldeseite in genau dieses Konto.
 
-Wer sich so anmeldet, wird über Issuer und Subject wiedererkannt, nicht über die E-Mail-Adresse. Bei der ersten
-Anmeldung wird ein vorhandenes Konto mit derselben Adresse verknüpft – aber nur, wenn der Anbieter die Adresse als
-bestätigt meldet (`email_verified`) oder `OIDC_TRUST_EMAIL=true` gesetzt ist (Authentiks Standard-Mapping meldet sie als
-unbestätigt; nur setzen, wenn sich dort niemand eine fremde Adresse eintragen kann – nach der Verknüpfung kann es wieder
-weg). Sonst entsteht ein neues Konto nach denselben Regeln wie bei der Registrierung (das erste immer, weitere nur mit
-`ALLOW_REGISTRATION=true`; einen `SETUP_TOKEN` braucht es dafür nicht – wer hinein darf, entscheidet der Anbieter). Solche
-Konten haben kein Passwort. `PASSWORD_LOGIN=false` schaltet Anmeldung und Registrierung mit Passwort ganz ab; ohne
-OIDC startet die App damit nicht. Abmelden beendet nur die Sitzung in Itinera, nicht die bei Authentik.
+Wer sich so anmeldet, wird über Issuer und Subject wiedererkannt, nicht über die E-Mail-Adresse; ein Konto ist mit
+höchstens einem Authentik-Konto verknüpft. Ohne Verknüpfung über das Benutzermenü wird bei der ersten Anmeldung ein
+vorhandenes Konto mit derselben Adresse verknüpft – aber nur, wenn der Anbieter die Adresse als bestätigt meldet
+(`email_verified`) oder `OIDC_TRUST_EMAIL=true` gesetzt ist, und nur, wenn das Konto noch nicht verknüpft ist.
+Authentiks Standard-Mapping meldet Adressen als unbestätigt und lässt doppelte Adressen zu: `OIDC_TRUST_EMAIL` nur als
+Notlösung (z. B. mit `PASSWORD_LOGIN=false`), nur solange sich dort niemand eine fremde Adresse eintragen kann, und
+nach der ersten Anmeldung wieder entfernen. Sonst entsteht ein neues Konto nach denselben Regeln wie bei der
+Registrierung (das erste immer, weitere nur mit `ALLOW_REGISTRATION=true`); ist ein `SETUP_TOKEN` gesetzt, kann das
+erste Konto nur mit `OIDC_ALLOWED_GROUPS` über Authentik entstehen, sonst wird es mit E-Mail und Code registriert und
+dann verknüpft. Solche Konten haben kein Passwort. `PASSWORD_LOGIN=false` schaltet Anmeldung und Registrierung mit
+Passwort ganz ab; ohne OIDC startet die App damit nicht. Abmelden beendet nur die Sitzung in Itinera, nicht die bei
+Authentik.
+
+Jemandem den Zugang zu entziehen, heißt in Authentik nur: keine neue Anmeldung über Authentik mehr. Offene Sitzungen
+laufen weiter (sie verlängern sich bei Nutzung bis zu `SESSION_DAYS`), Zugriffstokens (`itn_…`) bleiben gültig, und ein
+Passwort des Kontos funktioniert weiter. Siehe dazu das [Deploy-README](deploy/homelab/apps/docker/itinera/README.md#sign-in-through-authentik).
 
 ### Claude per MCP anbinden
 
