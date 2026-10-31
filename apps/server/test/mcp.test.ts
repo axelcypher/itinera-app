@@ -225,6 +225,84 @@ describe('MCP endpoint', () => {
     );
   });
 
+  it('names the lodgings of each day, and routes, times and optimizes the legs to and from them', async () => {
+    const { trip, day, tower } = await plannedTrip();
+    const hotel = await call('add_reservation', {
+      tripId: trip.id,
+      type: 'lodging',
+      title: 'Hotel Baixa',
+      placeId: 'mock_hotel_baixa',
+      startAt: '2026-04-30T15:00',
+      endAt: '2026-05-03T11:00',
+    });
+    const lodging = { reservationId: hotel.data.id, name: 'Hotel Baixa' };
+    const lastDay = trip.sections.find((s) => s.date === '2026-05-03')!;
+    const days = (await call('get_trip', { tripId: trip.id })).data.sections.filter((s: { type: string }) => s.type === 'day');
+    expect(days[0]).toMatchObject({ startLodging: lodging, endLodging: lodging });
+    expect(days[2]).toMatchObject({ startLodging: lodging });
+    expect(days[2]).not.toHaveProperty('endLodging');
+
+    const route = (await call('get_day_route', { tripId: trip.id, sectionId: day.id })).data;
+    expect(route).toMatchObject({ startLodging: lodging, endLodging: lodging });
+    expect(route.legs.map((l: { kind?: string }) => l.kind ?? 'place')).toEqual(['fromLodging', 'place', 'toLodging']);
+    expect(route.legs[0]).toMatchObject({ from: lodging, to: { id: tower.id, name: 'Torre de Belém' }, estimated: true });
+    expect(route.legs[2]).toMatchObject({ from: { name: 'Alfama' }, to: lodging });
+    const sum = route.legs.reduce((total: number, l: { durationMinutes: number }) => total + l.durationMinutes, 0);
+    expect(Math.abs(route.total.durationMinutes - sum)).toBeLessThanOrEqual(1);
+
+    // A real transit time from the hotel, bound to the leg as it is now.
+    const timed = await call('update_section', {
+      tripId: trip.id,
+      sectionId: day.id,
+      startLegMode: 'TRANSIT',
+      startLegMinutes: 25,
+    });
+    expect(timed.data).toMatchObject({ startLodging: lodging, startLegMode: 'TRANSIT', startLegMinutes: 25 });
+    expect(timed.data).not.toHaveProperty('endLegMinutes');
+    const stored = (await fetchTrip(trip.id)).sections.find((s) => s.id === day.id)!.startLeg;
+    expect(stored).toMatchObject({ legFrom: hotel.data.id, legTo: tower.id, legMinutesMode: 'TRANSIT' });
+    expect((await call('get_day_route', { tripId: trip.id, sectionId: day.id })).data.legs[0]).toMatchObject({
+      kind: 'fromLodging',
+      mode: 'TRANSIT',
+      durationMinutes: 25,
+      manual: true,
+    });
+
+    // No leg to time: refused as a whole, nothing written.
+    const noLeg = await call('update_section', {
+      tripId: trip.id,
+      sectionId: lastDay.id,
+      subtitle: 'Abreise',
+      endLegMinutes: 30,
+    });
+    expect(noLeg.content[0]!.text).toMatch(/^Dieser Tag hat keine Etappe zu einer Unterkunft/);
+    expect((await fetchTrip(trip.id)).sections.find((s) => s.id === lastDay.id)!.subtitle).toBe('');
+    const list = trip.sections.find((s) => s.type === 'list')!;
+    expect((await call('update_section', { tripId: trip.id, sectionId: list.id, startLegMode: 'WALK' })).content[0]!.text).toBe(
+      'Etappen zu Unterkünften gibt es nur an Tagen',
+    );
+    const cleared = await call('update_section', {
+      tripId: trip.id,
+      sectionId: day.id,
+      startLegMode: null,
+      startLegMinutes: null,
+    });
+    expect(cleared.data).not.toHaveProperty('startLegMinutes');
+
+    // The day of departure starts at the hotel: the place nearest to it comes first, unless pinned.
+    const add = async (placeId: string) =>
+      (await call('add_place', { tripId: trip.id, sectionId: lastDay.id, placeId })).data.item.id as string;
+    const [belem, alfama, jeronimos] = [await add('mock_belem_tower'), await add('mock_alfama'), await add('mock_jeronimos')];
+    const ids = (result: { data: { section: { items: { id: string }[] } } }) => result.data.section.items.map((i) => i.id);
+    expect(ids(await call('optimize_day', { tripId: trip.id, sectionId: lastDay.id }))).toEqual([alfama, jeronimos, belem]);
+    await call('reorder_items', { tripId: trip.id, sections: [{ sectionId: lastDay.id, itemIds: [belem, alfama, jeronimos] }] });
+    expect(ids(await call('optimize_day', { tripId: trip.id, sectionId: lastDay.id, fixStart: true }))).toEqual([
+      belem,
+      jeronimos,
+      alfama,
+    ]);
+  });
+
   it('turns API errors into tool errors with the app message, and keeps users apart', async () => {
     const { trip, day } = await plannedTrip();
     const wrong = await call('add_note', { tripId: trip.id, sectionId: day.id, text: 'Koffer packen', type: 'todo' });

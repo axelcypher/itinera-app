@@ -7,6 +7,8 @@ import clsx from 'clsx';
 import {
   effectiveLegMinutes,
   effectiveLegMode,
+  effectiveLodgingLegMinutes,
+  effectiveLodgingLegMode,
   TRAVEL_MODES,
   type Item,
   type Reservation,
@@ -22,11 +24,12 @@ import { formatDayHeader, formatDistance, formatDuration } from '../../lib/forma
 import { useSectionRoute } from '../../lib/queries';
 import { dayIndex, sectionColor } from '../../lib/sections';
 import { AddItemBar } from './AddItemBar';
+import { dayLegs, stopPlace, timelineLegs } from './dayLegs';
 import { dayReservations, dayTimeline, type DayReservation, type TimelineRow } from './dayReservations';
 import { NoteCard, PlaceCard, TodoRow, type HandleProps } from './ItemCards';
 import { sectionDropId } from './order';
 import { RESERVATION_INFO } from './reservationTypes';
-import { legsByItem, routeTotals, TRAVEL_MODE_INFO, TravelLeg } from './travel';
+import { routeTotals, TRAVEL_MODE_INFO, TravelLeg } from './travel';
 import { anchorId, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
 
@@ -82,20 +85,55 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
   const { setNodeRef, isOver } = useDroppable({ id: sectionDropId(section.id) });
   const color = sectionColor(trip, section);
   const isDay = section.type === 'day';
-  const route = useSectionRoute(trip.id, section);
-  // Legs stay visible while dragging: legsByItem keeps only pairs that are still neighbours.
-  const legs = legsByItem(items, route.data?.segments ?? []);
-  const segments = [...legs.values()];
+  const route = useSectionRoute(trip, section);
+  // Legs stay visible while dragging: only legs whose ends are still neighbours (or still the day's
+  // first or last place) are shown.
+  const legs = dayLegs(trip, section, items, route.data);
+  const segments = legs.all;
   const placeCount = items.filter((i) => i.place).length;
   const totals = routeTotals(segments);
   const hasTimes = items.some((i) => i.startTime);
   // Reservations of the day sit in the timeline by time (also while dragging, so nothing jumps).
   const entries = isDay && section.date ? dayReservations(trip, section.date) : [];
-  const timeline: TimelineRow[] = dayTimeline(items, entries);
+  const timeline: TimelineRow[] = dayTimeline(items, entries, timelineLegs(legs));
+  // From a lodging every place may move; without one the first place stays first.
+  const movable = placeCount - (legs.lodgings.start?.place ? 0 : 1);
 
   const optimize = async (fixEnd: boolean) => {
-    const result = await actions.mutate(() => api.optimizeSection(trip.id, section.id, { fixStart: true, fixEnd }));
+    const result = await actions.mutate(() => api.optimizeSection(trip.id, section.id, { fixEnd }));
     if (result) toast.success('Route optimiert');
+  };
+
+  /** The leg from the lodging the day starts at, or to the one it ends at, with its mode and time. */
+  const lodgingLeg = (side: 'start' | 'end') => {
+    const leg = side === 'start' ? legs.start : legs.end;
+    if (!leg?.segment) return null;
+    const choice = side === 'start' ? section.startLeg : section.endLeg;
+    const legMode = effectiveLodgingLegMode(choice, leg.ends);
+    const mode = legMode ?? section.travelMode;
+    const ends = { from: leg.ends.from.id, to: leg.ends.to.id };
+    return (
+      <TravelLeg
+        key={`lodging-${side}`}
+        segment={leg.segment}
+        from={stopPlace(leg.ends.from)}
+        to={stopPlace(leg.ends.to)}
+        lodging={leg.label}
+        dayMode={section.travelMode}
+        legMode={legMode}
+        legMinutes={effectiveLodgingLegMinutes(choice, leg.ends, mode)}
+        onChangeMode={(legMode) =>
+          void actions.setLodgingLeg(section.id, side, legMode ? { ...ends, legMode } : { legMode: null })
+        }
+        onChangeMinutes={(minutes) =>
+          actions.setLodgingLeg(
+            section.id,
+            side,
+            minutes ? { ...ends, legMinutes: minutes, legMinutesMode: mode } : { legMinutes: null },
+          )
+        }
+      />
+    );
   };
 
   let placeNumber = 0;
@@ -149,12 +187,12 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
               className="text-xl font-extrabold"
             />
           )}
-          {isDay && placeCount > 0 && (
+          {isDay && (placeCount > 0 || segments.length > 0) && (
             <p className="mt-1 text-xs text-ink-muted">
-              {placeCount === 1 ? '1 Ort' : `${placeCount} Orte`}
+              {placeCount > 0 && (placeCount === 1 ? '1 Ort' : `${placeCount} Orte`)}
               {segments.length > 0 && (
                 <>
-                  {' · '}
+                  {placeCount > 0 && ' · '}
                   {segments.some((s) => s.estimated && !s.manual) && 'ca. '}
                   {formatDuration(totals.seconds)}
                   {/* The mode word only fits when every leg uses the same one (a car route standing in for transit
@@ -212,13 +250,13 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
                     {
                       label: 'Route optimieren',
                       icon: <Sparkles className="h-4 w-4" />,
-                      disabled: placeCount < 3,
+                      disabled: movable < 2,
                       onSelect: () => void optimize(false),
                     },
                     {
                       label: 'Optimieren, letzten Ort behalten',
                       icon: <Route className="h-4 w-4" />,
-                      disabled: placeCount < 4,
+                      disabled: movable < 3,
                       onSelect: () => void optimize(true),
                     },
                     {
@@ -270,8 +308,9 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
                 if (row.kind === 'reservation') {
                   return <ReservationRow key={row.entry.key} entry={row.entry} onOpen={onOpenReservation} />;
                 }
+                if (row.kind === 'lodgingLeg') return lodgingLeg(row.side);
                 const item = row.item;
-                const segment = legs.get(item.id);
+                const segment = legs.byItem.get(item.id);
                 const next = segment && items.find((i) => i.id === segment.toItemId);
                 const legMode = next ? effectiveLegMode(item, next.id) : null;
                 const number = isDay && item.place ? ++placeNumber : null;

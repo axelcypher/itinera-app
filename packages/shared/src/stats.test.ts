@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NO_LODGING_LEG_CHOICE } from './lodging';
 import { heatCells, heatForDay, photoHeat, photoStats, placeHeat, plannedHours } from './stats';
 import type { Item, PhotoAsset, Section } from './types';
 
@@ -51,6 +52,8 @@ const section = (type: Section['type'], date: string | null, items: Item[]): Sec
   position: 0,
   travelMode: 'WALK',
   items,
+  startLeg: NO_LODGING_LEG_CHOICE,
+  endLeg: NO_LODGING_LEG_CHOICE,
 });
 
 describe('heat cells', () => {

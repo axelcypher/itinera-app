@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ItemPhoto, RouteSegment, TripStats } from '@itinera/shared';
+import type { ItemPhoto, PlaceSnapshot, Reservation, RouteSegment, SectionRoute, TripStats } from '@itinera/shared';
 import { item, place, section, trip as makeTrip } from '../../../test/fixtures';
 import { heatCaption, statCards, tripHeat, type StatCard } from './tripStats';
 
@@ -32,6 +32,29 @@ const leg = (from: string, to: string, overrides: Partial<RouteSegment> = {}): R
   fallbackMode: null,
   manual: false,
   ...overrides,
+});
+
+const route = (segments: RouteSegment[], lodgingLegs: Partial<Pick<SectionRoute, 'start' | 'end'>> = {}): SectionRoute => ({
+  sectionId: '',
+  mode: 'WALK',
+  segments,
+  start: null,
+  end: null,
+  ...lodgingLegs,
+});
+
+const lodging = (id: string, startAt: string, endAt: string, at: PlaceSnapshot): Reservation => ({
+  id,
+  type: 'lodging',
+  title: '',
+  confirmationCode: '',
+  startAt,
+  endAt,
+  place: at,
+  details: {},
+  cost: null,
+  notes: '',
+  createdAt: '',
 });
 
 const photo = (itemId: string, n: number): ItemPhoto => ({
@@ -89,10 +112,10 @@ describe('stat cards', () => {
   });
 
   const dayLegs = (ids: ReturnType<typeof buildTrip>, last: Partial<RouteSegment>) =>
-    new Map<string, RouteSegment[] | undefined>([
+    new Map<string, SectionRoute | undefined>([
       [
         ids.day1.id,
-        [
+        route([
           leg(ids.castle.id, ids.alfama.id),
           // Google found no transit connection: the car route stands in.
           leg(ids.alfama.id, ids.tram.id, { mode: 'TRANSIT', durationSeconds: 900, distanceMeters: 4000, fallbackMode: 'DRIVE' }),
@@ -106,11 +129,11 @@ describe('stat cards', () => {
           }),
           // A leg for an order the plan no longer has is not counted.
           leg(ids.castle.id, ids.tram.id, { distanceMeters: 99_000 }),
-        ],
+        ]),
       ],
       [
         ids.day2.id,
-        [leg(ids.castleAgain.id, ids.doha.id, { mode: 'DRIVE', durationSeconds: 99_999, distanceMeters: 6_000_000 })],
+        route([leg(ids.castleAgain.id, ids.doha.id, { mode: 'DRIVE', durationSeconds: 99_999, distanceMeters: 6_000_000 })]),
       ],
     ]);
 
@@ -156,7 +179,7 @@ describe('stat cards', () => {
     const { trip, day1, day2, castle, alfama } = buildTrip();
     day1.items = day1.items.slice(0, 2);
     day2.items = [];
-    const routes = new Map([[day1.id, [leg(castle.id, alfama.id, { estimated: true, polyline: null })]]]);
+    const routes = new Map([[day1.id, route([leg(castle.id, alfama.id, { estimated: true, polyline: null })])]]);
     const cards = byId(statCards({ trip, stats: undefined, routes }));
     const note = '1 Etappe ohne Route nicht mitgezählt';
     expect(cards.distance).toMatchObject({ value: '–', detail: note });
@@ -172,8 +195,52 @@ describe('stat cards', () => {
 
   it('waits for every day’s legs before it sums them', () => {
     const { trip, day1, castle, alfama } = buildTrip();
-    const routes = new Map([[day1.id, [leg(castle.id, alfama.id)]]]);
+    const routes = new Map([[day1.id, route([leg(castle.id, alfama.id)])]]);
     expect(statCards({ trip, stats: undefined, routes }).map((c) => c.id)).not.toContain('distance');
+  });
+
+  it('counts the legs to and from the lodgings, but not one to a hidden place, and waits for them too', () => {
+    const { trip, day1, day2, castle, alfama, castleAgain, doha } = buildTrip();
+    day1.items = [castle, alfama];
+    trip.reservations = [lodging('hotel', '2026-04-30T15:00', '2026-05-03T11:00', place('Hotel', 38.7105, -9.1376))];
+    const fromHotel = { from: { type: 'lodging' as const, id: 'hotel' }, to: { type: 'place' as const, id: castle.id } };
+    const toHotel = { from: { type: 'place' as const, id: alfama.id }, to: { type: 'lodging' as const, id: 'hotel' } };
+    const routes = new Map([
+      [
+        day1.id,
+        route([leg(castle.id, alfama.id)], {
+          start: { ...leg('', ''), ...fromHotel, durationSeconds: 300, distanceMeters: 400, mode: 'TRANSIT' },
+          end: { ...leg('', ''), ...toHotel },
+        }),
+      ],
+    ]);
+    // A single place on the second day still has legs from and to the hotel: nothing is summed until they are there.
+    day2.items = [castleAgain];
+    expect(byId(statCards({ trip, stats: undefined, routes })).distance).toBeUndefined();
+
+    // From Doha, hidden on the map, back to the hotel is left out like any leg to it.
+    day2.items = [castleAgain, doha];
+    routes.set(
+      day2.id,
+      route([leg(castleAgain.id, doha.id, { distanceMeters: 6e6 })], {
+        start: {
+          ...leg('', ''),
+          from: { type: 'lodging', id: 'hotel' },
+          to: { type: 'place', id: castleAgain.id },
+          distanceMeters: 1000,
+        },
+        end: { ...leg('', ''), from: { type: 'place', id: doha.id }, to: { type: 'lodging', id: 'hotel' }, distanceMeters: 9e6 },
+      }),
+    );
+    const cards = byId(statCards({ trip, stats: undefined, routes }));
+    expect(cards.distance).toMatchObject({ value: '3 km' });
+    expect(cards['travel-time']).toMatchObject({
+      value: '35 Min.',
+      breakdown: [
+        { label: 'Zu Fuß', value: '30 Min.' },
+        { label: 'ÖPNV', value: '5 Min.' },
+      ],
+    });
   });
 
   it('puts the expenses against the budget', () => {

@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type {
-  Attachment,
-  CreateExpenseInput,
-  Expense,
-  PlaceSnapshot,
-  Reservation,
-  ReservationType,
-  UpdateExpenseInput,
+import {
+  isSameSpot,
+  type Attachment,
+  type CreateExpenseInput,
+  type Expense,
+  type PlaceSnapshot,
+  type Reservation,
+  type ReservationType,
+  type UpdateExpenseInput,
 } from '@itinera/shared';
 import type { Db } from '../db/database';
 import { updateColumns } from '../db/update';
@@ -33,6 +34,15 @@ export class TripExtrasStore {
   constructor(private readonly db: Db) {}
 
   // --------------------------------------------------------- reservations
+
+  /** In the trip's order (by start), as getTripDetail lists them. */
+  listReservations(tripId: string): Reservation[] {
+    return (
+      this.db
+        .prepare('SELECT * FROM reservations WHERE trip_id = ? ORDER BY start_at IS NULL, start_at, created_at')
+        .all(tripId) as ReservationRow[]
+    ).map(toReservation);
+  }
 
   findReservation(tripId: string, id: string): Reservation | undefined {
     const row = this.db.prepare('SELECT * FROM reservations WHERE id = ? AND trip_id = ?').get(id, tripId) as
@@ -65,21 +75,49 @@ export class TripExtrasStore {
   }
 
   updateReservation(tripId: string, id: string, values: ReservationValues): Reservation {
-    const changed = updateColumns(this.db, 'reservations', id, {
-      type: values.type,
-      title: values.title,
-      confirmation_code: values.confirmationCode,
-      start_at: values.startAt,
-      end_at: values.endAt,
-      place_json: values.place === undefined ? undefined : values.place ? JSON.stringify(values.place) : null,
-      details_json: values.details === undefined ? undefined : JSON.stringify(values.details),
-      cost: values.cost,
-      notes: values.notes,
-    });
-    const reservation = this.findReservation(tripId, id);
-    // Deleted meanwhile (e.g. in another tab while this request waited for Google).
-    if (changed === 0 || !reservation) throw new StoreError('not_found', 'Reservierung nicht gefunden');
-    return reservation;
+    return this.db.transaction(() => {
+      const before = this.findReservation(tripId, id);
+      const changed = updateColumns(this.db, 'reservations', id, {
+        type: values.type,
+        title: values.title,
+        confirmation_code: values.confirmationCode,
+        start_at: values.startAt,
+        end_at: values.endAt,
+        place_json: values.place === undefined ? undefined : values.place ? JSON.stringify(values.place) : null,
+        details_json: values.details === undefined ? undefined : JSON.stringify(values.details),
+        cost: values.cost,
+        notes: values.notes,
+      });
+      const reservation = this.findReservation(tripId, id);
+      // Deleted meanwhile (e.g. in another tab while this request waited for Google).
+      if (changed === 0 || !reservation) throw new StoreError('not_found', 'Reservierung nicht gefunden');
+      // Booked somewhere else (not the same hotel looked up again): the way there is another one.
+      if (before?.place && values.place !== undefined && !(values.place && isSameSpot(before.place, values.place))) {
+        this.forgetLodgingLegs(tripId, id);
+      }
+      return reservation;
+    })();
+  }
+
+  /**
+   * Clears the modes and travel times chosen for the legs to and from a lodging (sections' start_leg_*
+   * and end_leg_*, bound to the reservation as one of their ends): they were chosen for its old place.
+   */
+  private forgetLodgingLegs(tripId: string, reservationId: string): void {
+    for (const leg of ['start_leg', 'end_leg']) {
+      this.db
+        .prepare(
+          `UPDATE sections SET ${leg}_mode = NULL, ${leg}_from = NULL, ${leg}_to = NULL
+           WHERE trip_id = ? AND ? IN (${leg}_from, ${leg}_to)`,
+        )
+        .run(tripId, reservationId);
+      this.db
+        .prepare(
+          `UPDATE sections SET ${leg}_minutes = NULL, ${leg}_minutes_from = NULL, ${leg}_minutes_to = NULL, ${leg}_minutes_mode = NULL
+           WHERE trip_id = ? AND ? IN (${leg}_minutes_from, ${leg}_minutes_to)`,
+        )
+        .run(tripId, reservationId);
+    }
   }
 
   deleteReservation(id: string): void {

@@ -4,6 +4,7 @@ export * from './geo';
 export * from './dates';
 export * from './rules';
 export * from './legs';
+export * from './lodging';
 export * from './zones';
 export * from './photos';
 export * from './stats';

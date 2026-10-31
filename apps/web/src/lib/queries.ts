@@ -3,6 +3,14 @@ import { keepPreviousData, queryOptions, useQuery, useQueryClient, type QueryCli
 import {
   effectiveLegMinutes,
   effectiveLegMode,
+  effectiveLodgingLegMinutes,
+  effectiveLodgingLegMode,
+  hasPlace,
+  lodgingLegs,
+  sectionLodgings,
+  type LegStop,
+  type LodgingLegChoice,
+  type LodgingLegEnds,
   type RecommendationCategory,
   type Section,
   type TripDetail,
@@ -38,7 +46,7 @@ export const usePlaceDetails = (placeId: string | null, enabled: boolean) =>
     staleTime: 60 * 60 * 1000,
   });
 
-const placesOf = (section: Section) => section.items.filter((i) => i.place);
+const placesOf = (section: Section) => section.items.filter(hasPlace);
 const placeIds = (section: Section) => placesOf(section).map((i) => i.id);
 /** The leg mode each place's leg has as the client shows it (null = day's mode). */
 const legModes = (section: Section) => placesOf(section).map((p, i, all) => effectiveLegMode(p, all[i + 1]?.id));
@@ -48,24 +56,55 @@ const legMinutes = (section: Section) => {
   return placesOf(section).map((p, i, all) => effectiveLegMinutes(p, all[i + 1]?.id, modes[i] ?? section.travelMode));
 };
 
-/** Changes whenever the legs of a day would change: travel modes and times, or which places follow each other. */
-export function routeSignature(section: Section): string {
+/** The legs to and from a day's lodgings as the client shows them: their ends, own modes and times. */
+function shownLodgingLegs(trip: Pick<TripDetail, 'reservations'>, section: Section) {
+  const lodgings = sectionLodgings(trip.reservations, section);
+  const legs = lodgingLegs(placesOf(section), lodgings);
+  const shown = (leg: LodgingLegEnds | null, choice: LodgingLegChoice) => {
+    if (!leg) return null;
+    const mode = effectiveLodgingLegMode(choice, leg);
+    return { leg, mode, minutes: effectiveLodgingLegMinutes(choice, leg, mode ?? section.travelMode) };
+  };
+  return { lodgings, start: shown(legs.start, section.startLeg), end: shown(legs.end, section.endLeg) };
+}
+
+/**
+ * Changes whenever the legs of a day would change: travel modes and times, which places follow each
+ * other, and the legs to and from its lodgings (their ends and where those are).
+ */
+export function routeSignature(trip: Pick<TripDetail, 'reservations'>, section: Section): string {
   const modes = legModes(section);
   const minutes = legMinutes(section);
-  const places = placesOf(section).map((p, i) => `${p.id}@${p.place!.lat},${p.place!.lng}:${modes[i] ?? ''}:${minutes[i] ?? ''}`);
-  return `${section.id}|${section.travelMode}|${places.join(';')}`;
+  const places = placesOf(section).map((p, i) => `${p.id}@${p.place.lat},${p.place.lng}:${modes[i] ?? ''}:${minutes[i] ?? ''}`);
+  const { start, end } = shownLodgingLegs(trip, section);
+  const stop = ({ id, place }: LegStop) => `${id}@${place.lat},${place.lng}`;
+  const lodging = (shown: ReturnType<typeof shownLodgingLegs>['start']) =>
+    shown ? `${stop(shown.leg.from)}>${stop(shown.leg.to)}:${shown.mode ?? ''}:${shown.minutes ?? ''}` : '';
+  return `${section.id}|${section.travelMode}|${places.join(';')}|${lodging(start)}|${lodging(end)}`;
 }
 
 /**
  * Legs of a day as the client shows it. The place order travels with the request, so a route asked
- * for right after an optimistic move never describes the order the server had a moment ago.
+ * for right after an optimistic move never describes the order the server had a moment ago; so do
+ * the lodgings it starts and ends at, and the modes and times of the legs there.
  */
-export const routeQueryOptions = (tripId: string, section: Section) => {
-  const enabled = section.type === 'day' && placeIds(section).length > 1;
+export const routeQueryOptions = (trip: Pick<TripDetail, 'id' | 'reservations'>, section: Section) => {
+  const tripId = trip.id;
+  const lodging = shownLodgingLegs(trip, section);
+  // Legs between places, or one to or from a lodging (a day with one place, or none, has those).
+  const enabled = section.type === 'day' && (placeIds(section).length > 1 || !!lodging.start || !!lodging.end);
   return queryOptions({
-    queryKey: keys.route(tripId, routeSignature(section)),
-    // Order, modes and times travel with the request, so the answer always matches this key.
-    queryFn: () => api.sectionRoute(tripId, section.id, placeIds(section), legModes(section), legMinutes(section)),
+    queryKey: keys.route(tripId, routeSignature(trip, section)),
+    // Order, lodgings, modes and times travel with the request, so the answer always matches this key.
+    queryFn: () =>
+      api.sectionRoute(tripId, section.id, placeIds(section), legModes(section), legMinutes(section), {
+        start: lodging.lodgings.start?.id ?? null,
+        end: lodging.lodgings.end?.id ?? null,
+        startMode: lodging.start?.mode ?? null,
+        startMinutes: lodging.start?.minutes ?? null,
+        endMode: lodging.end?.mode ?? null,
+        endMinutes: lodging.end?.minutes ?? null,
+      }),
     enabled,
     // The server caches legs, and the key changes with every relevant edit.
     staleTime: Infinity,
@@ -76,7 +115,8 @@ export const routeQueryOptions = (tripId: string, section: Section) => {
   });
 };
 
-export const useSectionRoute = (tripId: string, section: Section) => useQuery(routeQueryOptions(tripId, section));
+export const useSectionRoute = (trip: Pick<TripDetail, 'id' | 'reservations'>, section: Section) =>
+  useQuery(routeQueryOptions(trip, section));
 
 /** In-flight trip mutations per query client and trip, to keep their responses in order. */
 interface Sequencer {

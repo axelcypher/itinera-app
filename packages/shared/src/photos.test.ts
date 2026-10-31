@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NO_LODGING_LEG_CHOICE } from './lodging';
 import { photoTargets, suggestPhotoPlaces } from './photos';
 import type { Item, PhotoAsset, Section } from './types';
 
@@ -42,6 +43,8 @@ const section = (id: string, type: Section['type'], date: string | null, items: 
   position: 0,
   travelMode: 'WALK',
   items: items.map((item) => ({ ...item, sectionId: id })),
+  startLeg: NO_LODGING_LEG_CHOICE,
+  endLeg: NO_LODGING_LEG_CHOICE,
 });
 
 const photo = (id: string, takenAt: string | null, at: [number, number] | null = null): PhotoAsset => ({

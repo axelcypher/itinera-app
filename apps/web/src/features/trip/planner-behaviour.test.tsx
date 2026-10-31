@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PlaceSnapshot, TripMutationResult } from '@itinera/shared';
+import { NO_LODGING_LEG_CHOICE, type PlaceSnapshot, type Reservation, type TripMutationResult } from '@itinera/shared';
 import { Popover } from '../../components/ui/Popover';
 import { ToastProvider, useToast } from '../../components/ui/Toast';
 import { routeQueryOptions } from '../../lib/queries';
@@ -36,9 +36,9 @@ describe('route requests', () => {
     const fetchMock = vi.fn(async () => json({ sectionId: day.id, mode: 'DRIVE', segments: [] }));
     vi.stubGlobal('fetch', fetchMock);
 
-    const before = routeQueryOptions(trip.id, day);
+    const before = routeQueryOptions(trip, day);
     const walking = { ...day, items: [{ ...a, legMode: 'WALK' as const, legTo: b.id }, b] };
-    const after = routeQueryOptions(trip.id, walking);
+    const after = routeQueryOptions(trip, walking);
     expect(after.queryKey).not.toEqual(before.queryKey);
 
     await new QueryClient().fetchQuery(after);
@@ -58,16 +58,87 @@ describe('route requests', () => {
     vi.stubGlobal('fetch', fetchMock);
     const urlFor = async (items: typeof day.items) => {
       fetchMock.mockClear();
-      await new QueryClient().fetchQuery(routeQueryOptions(trip.id, { ...day, items }));
+      await new QueryClient().fetchQuery(routeQueryOptions(trip, { ...day, items }));
       return decodeURIComponent(String((fetchMock.mock.calls[0] as unknown as [string])[0]));
     };
 
-    const plain = routeQueryOptions(trip.id, { ...day, items: [a, b, c] }).queryKey;
-    expect(routeQueryOptions(trip.id, { ...day, items: [timed, b, c] }).queryKey).not.toEqual(plain);
+    const plain = routeQueryOptions(trip, { ...day, items: [a, b, c] }).queryKey;
+    expect(routeQueryOptions(trip, { ...day, items: [timed, b, c] }).queryKey).not.toEqual(plain);
     expect(await urlFor([timed, b, c])).toContain('minutes=135,,');
     // Another next place, or another mode: the time was entered for a different leg.
     expect(await urlFor([timed, c, b])).toContain('minutes=,,');
     expect(await urlFor([{ ...timed, legMode: 'WALK', legTo: b.id }, b, c])).toContain('minutes=,,');
+  });
+});
+
+describe('route requests with lodgings', () => {
+  const lodging = (id: string, startAt: string, endAt: string, at: PlaceSnapshot): Reservation => ({
+    id,
+    type: 'lodging',
+    title: id,
+    confirmationCode: '',
+    startAt,
+    endAt,
+    place: at,
+    details: {},
+    cost: null,
+    notes: '',
+    createdAt: '',
+  });
+  const urlOf = async (options: ReturnType<typeof routeQueryOptions>, fetchMock: ReturnType<typeof vi.fn>) => {
+    fetchMock.mockClear();
+    await new QueryClient().fetchQuery(options);
+    return decodeURIComponent(String((fetchMock.mock.calls[0] as unknown as [string])[0]));
+  };
+
+  it('carry the lodgings and the times of the legs there, also for a day with a single place', async () => {
+    const day = section({ type: 'day', date: '2026-05-01', title: '' });
+    const a = item(day.id, { place: place('A') });
+    day.items = [a];
+    const hotel = lodging('hotel', '2026-04-30T15:00', '2026-05-02T11:00', place('Hotel', 38.71, -9.13));
+    const trip = makeTrip({ sections: [day], reservations: [hotel] });
+    const fetchMock = vi.fn(async () => json({ sectionId: day.id, mode: 'DRIVE', segments: [], start: null, end: null }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const plain = routeQueryOptions(trip, day);
+    expect(plain.enabled).toBe(true);
+    expect(routeQueryOptions({ ...trip, reservations: [] }, day).enabled).toBe(false);
+    // A time for the way from the hotel: its own key, and it travels with the request.
+    const timed = {
+      ...day,
+      startLeg: {
+        ...NO_LODGING_LEG_CHOICE,
+        legMinutes: 25,
+        legMinutesFrom: 'hotel',
+        legMinutesTo: a.id,
+        legMinutesMode: 'DRIVE' as const,
+      },
+    };
+    expect(routeQueryOptions(trip, timed).queryKey).not.toEqual(plain.queryKey);
+    expect(await urlOf(routeQueryOptions(trip, timed), fetchMock)).toContain(
+      `items=${a.id}&modes=&minutes=&startLodging=hotel&endLodging=hotel&startMode=&startMinutes=25&endMode=&endMinutes=`,
+    );
+    // Another place for the hotel: another key.
+    const moved = { ...trip, reservations: [{ ...hotel, place: place('Hotel', 38.72, -9.13) }] };
+    expect(routeQueryOptions(moved, day).queryKey).not.toEqual(plain.queryKey);
+  });
+
+  it('ask for the way from one lodging to the next on a day without places', async () => {
+    const day = section({ type: 'day', date: '2026-05-01', title: '' });
+    const trip = makeTrip({
+      sections: [day],
+      reservations: [
+        lodging('tokyo', '2026-04-28T17:30', '2026-05-01T10:00', place('Tokio', 35.68, 139.77)),
+        lodging('kyoto', '2026-05-01T17:00', '2026-05-04T11:00', place('Kyoto', 34.99, 135.76)),
+      ],
+    });
+    const fetchMock = vi.fn(async () => json({ sectionId: day.id, mode: 'DRIVE', segments: [], start: null, end: null }));
+    vi.stubGlobal('fetch', fetchMock);
+    const options = routeQueryOptions(trip, day);
+    expect(options.enabled).toBe(true);
+    const url = await urlOf(options, fetchMock);
+    expect(url).toContain('?items=&startLodging=tokyo&endLodging=kyoto&');
+    expect(url).not.toContain('modes=');
   });
 });
 

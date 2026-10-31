@@ -109,11 +109,47 @@ export const createSectionSchema = z.object({
 });
 export type CreateSectionInput = z.infer<typeof createSectionSchema>;
 
+/**
+ * A choice for a leg to or from a lodging, like an item's leg fields: for the leg the client shows,
+ * named by its two ends (`from`, `to`: a lodging's reservation id or a place's item id). It then
+ * applies only while the day has that leg (and, for a time, the mode it was read for).
+ */
+export const lodgingLegPatchSchema = z
+  .object({
+    from: idSchema,
+    to: idSchema,
+    /** The leg's own mode; null follows the day's. */
+    legMode: travelModeSchema.nullable(),
+    /** Travel time entered by hand; null goes back to the route's. */
+    legMinutes: legMinutesSchema.nullable(),
+    /** The mode the time was read for: the leg's mode as the client shows it. */
+    legMinutesMode: travelModeSchema,
+  })
+  .partial()
+  .refine((v) => v.legMode !== undefined || v.legMinutes !== undefined, {
+    message: 'Verkehrsmittel oder Fahrzeit der Etappe angeben',
+    path: ['legMode'],
+  })
+  .refine((v) => (!v.legMode && !v.legMinutes) || (!!v.from && !!v.to && v.from !== v.to), {
+    message: 'Etappe fehlt (von und nach)',
+    path: ['from'],
+  })
+  .refine((v) => !v.legMinutes || !!v.legMinutesMode, { message: 'Verkehrsmittel der Fahrzeit fehlt', path: ['legMinutesMode'] })
+  .refine((v) => !!v.legMinutes || v.legMinutesMode === undefined, {
+    message: 'Verkehrsmittel nur zusammen mit einer Fahrzeit angeben',
+    path: ['legMinutesMode'],
+  });
+export type LodgingLegPatch = z.infer<typeof lodgingLegPatchSchema>;
+
 export const updateSectionSchema = z
   .object({
     title: shortText(120),
     subtitle: shortText(200),
     travelMode: travelModeSchema,
+    /** Day sections: the leg from the lodging the day starts at. */
+    startLeg: lodgingLegPatchSchema,
+    /** Day sections: the leg to the lodging the day ends at. */
+    endLeg: lodgingLegPatchSchema,
   })
   .partial();
 export type UpdateSectionInput = z.infer<typeof updateSectionSchema>;
@@ -210,17 +246,37 @@ const legMinutesListSchema = z
   .transform((list) => list?.map((m) => (m === '' ? null : Number(m))))
   .pipe(z.array(legMinutesSchema.nullable()).optional());
 
+/** A lodging as the client shows it: its reservation id, or '' for none. */
+const shownLodgingSchema = z.union([z.literal(''), idSchema]).optional();
+/** A lodging leg's mode as the client shows it: '' for the day's. */
+const shownLegModeSchema = z.union([z.literal(''), travelModeSchema]).optional();
+/** A lodging leg's travel time entered by hand as the client shows it: '' for the route's. */
+const shownLegMinutesSchema = z
+  .union([z.literal(''), z.string().regex(/^\d{1,4}$/)])
+  .optional()
+  .transform((m) => (m === undefined ? undefined : m === '' ? null : Number(m)))
+  .pipe(legMinutesSchema.nullable().optional());
+
 export const routeQuerySchema = z
   .object({
     /** Per place in `items`: the mode of the leg starting there as the client shows it ('' = day's mode). */
     modes: legModesSchema,
     /** Per place in `items`: the leg's travel time entered by hand as the client shows it ('' = the route's). */
     minutes: legMinutesListSchema,
+    /** The lodgings the day starts and ends at as the client shows them; left out: the trip's own (dayLodgings). */
+    startLodging: shownLodgingSchema,
+    endLodging: shownLodgingSchema,
+    /** The modes and times of the legs to and from them as the client shows them; left out: the stored ones. */
+    startMode: shownLegModeSchema,
+    startMinutes: shownLegMinutesSchema,
+    endMode: shownLegModeSchema,
+    endMinutes: shownLegMinutesSchema,
+    /** '' names a day without places (it may still have a leg from one lodging to the next). */
     items: z
       .string()
       .max(100 * 37)
       .optional()
-      .transform((value) => (value ? value.split(',') : undefined))
+      .transform((value) => (value === undefined ? undefined : value === '' ? [] : value.split(',')))
       .pipe(
         z
           .array(idSchema)
@@ -238,8 +294,9 @@ export const routeQuerySchema = z
     path: ['minutes'],
   });
 
+/** Left out, the first place stays first unless the day starts at a lodging (see optimizeDayOrder). */
 export const optimizeSectionSchema = z.object({
-  fixStart: z.boolean().default(true),
+  fixStart: z.boolean().optional(),
   fixEnd: z.boolean().default(false),
 });
 

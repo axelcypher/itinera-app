@@ -7,9 +7,10 @@ import {
   decodePolyline,
   sectionAccepts,
   type LatLng,
+  type LegStop,
   type PlaceSnapshot,
   type Reservation,
-  type RouteSegment,
+  type SectionRoute,
   type TripDetail,
 } from '@itinera/shared';
 import { Button } from '../../components/ui/Button';
@@ -20,8 +21,9 @@ import { errorMessage } from '../../lib/api';
 import { formatRating } from '../../lib/format';
 import { routeQueryOptions, useConfig, usePlaceDetails } from '../../lib/queries';
 import { dayIndex, placeIdsInTrip, sectionColor, sectionLabel } from '../../lib/sections';
+import { dayLegs } from './dayLegs';
 import { StatsPanel, StatsToggle, TripHeatmap, useMapStats } from './stats/MapStats';
-import { fallbackLabel, legsByItem } from './travel';
+import { fallbackLabel } from './travel';
 import { useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
 
@@ -345,9 +347,9 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   const stats = useMapStats(trip);
   const days = trip.sections.filter((s) => s.type === 'day');
 
-  const routes = useQueries({ queries: days.map((section) => routeQueryOptions(trip.id, section)) });
-  const segmentsBySection = new Map<string, RouteSegment[]>();
-  days.forEach((section, i) => segmentsBySection.set(section.id, routes[i]?.data?.segments ?? []));
+  const routes = useQueries({ queries: days.map((section) => routeQueryOptions(trip, section)) });
+  const routeBySection = new Map<string, SectionRoute | undefined>();
+  days.forEach((section, i) => routeBySection.set(section.id, routes[i]?.data));
 
   const places = useMemo(() => {
     const result: MapPlace[] = [];
@@ -417,16 +419,33 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     [selectItem, mobileMap],
   );
 
-  // While new legs load the previous ones are kept; draw only those that still connect neighbours.
+  // While new legs load the previous ones are kept; draw only those that still connect neighbours
+  // (or the day's first or last place with its lodging).
   const legs = visibleDays.flatMap((section) => {
     // A leg to or from a hidden place would draw the far-away stopover back onto the map.
     const items = section.items.filter((i) => i.place && !i.hiddenOnMap);
     const color = sectionColor(trip, section);
-    return [...legsByItem(section.items, segmentsBySection.get(section.id) ?? []).values()].flatMap((segment) => {
+    const shown = dayLegs(trip, section, section.items, routeBySection.get(section.id));
+    const between = [...shown.byItem.values()].flatMap((segment) => {
       const from = items.find((i) => i.id === segment.fromItemId)?.place;
       const to = items.find((i) => i.id === segment.toItemId)?.place;
-      return from && to ? [{ segment, from, to, color }] : [];
+      return from && to ? [{ key: `${segment.fromItemId}-${segment.toItemId}`, segment, from, to, color }] : [];
     });
+    const drawn = (stop: LegStop) => stop.type === 'lodging' || items.some((i) => i.id === stop.id);
+    const lodging = [shown.start, shown.end].flatMap((leg) =>
+      leg?.segment && drawn(leg.ends.from) && drawn(leg.ends.to)
+        ? [
+            {
+              key: `${section.id}:${leg.ends.from.id}-${leg.ends.to.id}`,
+              segment: leg.segment,
+              from: leg.ends.from.place,
+              to: leg.ends.to.place,
+              color,
+            },
+          ]
+        : [],
+    );
+    return [...between, ...lodging];
   });
   const standIn = legs.find((l) => l.segment.polyline && l.segment.fallbackMode)?.segment;
   const estimated = legs.some((l) => !l.segment.polyline);
@@ -466,15 +485,8 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
         />
         <PanToSelected position={selectedPosition} />
 
-        {legs.map(({ segment, from, to, color }) => (
-          <Polyline
-            key={`${segment.fromItemId}-${segment.toItemId}`}
-            encoded={segment.polyline}
-            from={from}
-            to={to}
-            color={color}
-            fallback={!!segment.fallbackMode}
-          />
+        {legs.map(({ key, segment, from, to, color }) => (
+          <Polyline key={key} encoded={segment.polyline} from={from} to={to} color={color} fallback={!!segment.fallbackMode} />
         ))}
 
         {places.map((p) => (

@@ -156,6 +156,52 @@ describe('TripMap', () => {
     expect(screen.queryByText('Luftlinie, geschätzt')).not.toBeInTheDocument();
   });
 
+  describe('the ways from and back to the lodging', () => {
+    const hotel = { lat: 38.7105, lng: -9.1376 };
+    const paths = () => polylineOptions.flatMap((o) => (o.path ? [o.path as google.maps.LatLngLiteral[]] : []));
+    /** The day starts and ends at the hotel; the route answers with straight-line estimates. */
+    const lodgingDay = (first?: (dayId: string) => ReturnType<typeof item>) => {
+      const trip = buildTrip();
+      trip.reservations = [{ ...trip.reservations[0]!, startAt: '2026-04-30T15:00', endAt: '2026-05-02T11:00' }];
+      const day = trip.sections[1]!;
+      if (first) day.items = [first(day.id), day.items[1]!];
+      const [from, alfama] = day.items;
+      const estimate = {
+        mode: 'DRIVE',
+        durationSeconds: 300,
+        distanceMeters: 900,
+        polyline: null,
+        estimated: true,
+        fallbackMode: null,
+      };
+      const answer = {
+        sectionId: day.id,
+        mode: 'DRIVE',
+        segments: [{ ...estimate, fromItemId: from!.id, toItemId: alfama!.id, manual: false }],
+        start: { ...estimate, from: { type: 'lodging', id: 'hotel' }, to: { type: 'place', id: from!.id }, manual: false },
+        end: { ...estimate, from: { type: 'place', id: alfama!.id }, to: { type: 'lodging', id: 'hotel' }, manual: false },
+      };
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => json(answer)),
+      );
+      return trip;
+    };
+
+    it('are drawn like the legs between places', async () => {
+      renderMap(lodgingDay());
+      await waitFor(() => expect(paths()).toContainEqual([hotel, { lat: 38.71, lng: -9.13 }]));
+      expect(paths()).toContainEqual([{ lat: 38.712, lng: -9.13 }, hotel]);
+      expect(screen.getByRole('list', { name: 'Linien auf der Karte' })).toHaveTextContent('Luftlinie, geschätzt');
+    });
+
+    it('leave a place hidden on the map off it, like its other legs', async () => {
+      renderMap(lodgingDay((dayId) => item(dayId, { place: place('Doha', 25.27, 51.6), hiddenOnMap: true })));
+      await waitFor(() => expect(paths()).toContainEqual([{ lat: 38.712, lng: -9.13 }, hotel]));
+      expect(paths().every((path) => path.every((p) => p.lat !== 25.27))).toBe(true);
+    });
+  });
+
   it('adds a clicked Google place to a chosen day', async () => {
     const trip = buildTrip();
     const { addItem } = renderMap(trip);

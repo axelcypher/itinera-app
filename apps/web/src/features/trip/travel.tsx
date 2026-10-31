@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import clsx from 'clsx';
-import { Bike, Bus, Car, ExternalLink, Footprints, Plane, RotateCcw, X, type LucideIcon } from 'lucide-react';
+import { BedDouble, Bike, Bus, Car, ExternalLink, Footprints, Plane, RotateCcw, X, type LucideIcon } from 'lucide-react';
 import {
   formatLegMinutes,
   googleDirectionsUrl,
@@ -8,6 +8,7 @@ import {
   parseLegMinutes,
   TRAVEL_MODES,
   type Item,
+  type LegRoute,
   type PlaceSnapshot,
   type RouteSegment,
   type TravelMode,
@@ -70,9 +71,11 @@ const Dot = () => (
 );
 
 interface TravelLegProps {
-  segment: RouteSegment;
+  segment: LegRoute;
   from: PlaceSnapshot;
   to: PlaceSnapshot;
+  /** For a leg to or from a lodging: what it is, e.g. "von Hotel Gracery" or "zurück zu Hotel Gracery". */
+  lodging?: string;
   /** The day's mode; a leg without its own mode follows it. */
   dayMode: TravelMode;
   /** The leg's own mode, null when it follows the day. */
@@ -85,10 +88,21 @@ interface TravelLegProps {
 }
 
 /**
- * The leg between two places of a day: mode (changeable per leg), travel time (enterable by hand,
- * e.g. read from Google Maps where the Routes API has no transit), distance and the leg in Google Maps.
+ * The leg between two places of a day, or between a lodging and the day: mode (changeable per leg),
+ * travel time (enterable by hand, e.g. read from Google Maps where the Routes API has no transit),
+ * distance and the leg in Google Maps.
  */
-export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onChangeMode, onChangeMinutes }: TravelLegProps) {
+export function TravelLeg({
+  segment,
+  from,
+  to,
+  lodging,
+  dayMode,
+  legMode,
+  legMinutes,
+  onChangeMode,
+  onChangeMinutes,
+}: TravelLegProps) {
   // The chosen mode, even while the segment still holds the previous answer (placeholder data).
   const shownMode = legMode ?? dayMode;
   const { icon: Icon, label } = TRAVEL_MODE_INFO[shownMode];
@@ -166,6 +180,15 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
   return (
     <div className="py-1 pl-[46px] text-xs text-ink-muted">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        {lodging && (
+          <>
+            <span className="inline-flex min-w-0 items-center gap-1 font-semibold text-ink">
+              <BedDouble className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="truncate">{lodging}</span>
+            </span>
+            <Dot />
+          </>
+        )}
         <Menu
           align="left"
           header="Für diese Etappe"
@@ -327,7 +350,7 @@ export function TravelLeg({ segment, from, to, dayMode, legMode, legMinutes, onC
   );
 }
 
-export function routeTotals(segments: RouteSegment[]) {
+export function routeTotals(segments: LegRoute[]) {
   return segments.reduce((sum, s) => ({ seconds: sum.seconds + s.durationSeconds, meters: sum.meters + s.distanceMeters }), {
     seconds: 0,
     meters: 0,

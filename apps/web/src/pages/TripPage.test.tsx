@@ -178,6 +178,252 @@ describe('TripPage', () => {
     expect(decodeURIComponent(routeUrls.at(-1)!)).toContain('minutes=135,');
   });
 
+  describe('legs to and from the lodging', () => {
+    /** The hotel of the nights before and after the day, with a place: the day starts and ends there. */
+    const withHotel = (trip: TripDetail): TripDetail => ({
+      ...trip,
+      reservations: [
+        {
+          ...trip.reservations[0]!,
+          startAt: '2026-04-30T15:00',
+          endAt: '2026-05-02T11:00',
+          place: place('Hotel Baixa', 38.7105, -9.1376),
+        },
+      ],
+    });
+    const timing = { polyline: null, estimated: false, fallbackMode: null };
+    /** Answers like the server: with the lodging legs the request names, their modes and times as asked. */
+    const answer = (trip: TripDetail) => (url: string) => {
+      const day = trip.sections[1]!;
+      const [a, b] = day.items;
+      const params = new URL(url, 'http://x').searchParams;
+      const minutes = Number(params.get('startMinutes')) || null;
+      const mode = params.get('startMode') || 'DRIVE';
+      return json({
+        sectionId: day.id,
+        mode: 'DRIVE',
+        segments: [
+          {
+            fromItemId: a!.id,
+            toItemId: b!.id,
+            mode: 'DRIVE',
+            durationSeconds: 1080,
+            distanceMeters: 2300,
+            ...timing,
+            manual: false,
+          },
+        ],
+        start: params.get('startLodging')
+          ? {
+              from: { type: 'lodging', id: params.get('startLodging') },
+              to: { type: 'place', id: a!.id },
+              mode,
+              durationSeconds: minutes ? minutes * 60 : 600,
+              distanceMeters: 1000,
+              ...timing,
+              manual: !!minutes,
+            }
+          : null,
+        end: params.get('endLodging')
+          ? {
+              from: { type: 'place', id: b!.id },
+              to: { type: 'lodging', id: params.get('endLodging') },
+              mode: 'DRIVE',
+              durationSeconds: 300,
+              distanceMeters: 700,
+              ...timing,
+              manual: false,
+            }
+          : null,
+      });
+    };
+
+    it('shows the way from the lodging above the first place and back below the last, counted in the day', async () => {
+      const trip = withHotel(buildTrip());
+      const routeUrls: string[] = [];
+      renderTrip(
+        trip,
+        () => json(trip),
+        (url) => {
+          routeUrls.push(url);
+          return answer(trip)(url);
+        },
+      );
+      const region = screen.getByRole('region', { name: /Tag 1/ });
+      const from = await within(region).findByText('von Hotel Baixa');
+      const back = within(region).getByText('zurück zu Hotel Baixa');
+      const castle = within(region).getByText('Castelo de São Jorge');
+      const alfama = within(region).getByText('Alfama');
+      expect(from.compareDocumentPosition(castle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(alfama.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // 18 + 10 + 5 minutes, 2.3 + 1 + 0.7 km.
+      expect(within(region).getByText(/2 Orte · 33 Min\. auto · 4 km/)).toBeInTheDocument();
+      expect(
+        within(region).getByRole('link', { name: 'Etappe Hotel Baixa → Castelo de São Jorge in Google Maps öffnen' }),
+      ).toBeInTheDocument();
+      expect(decodeURIComponent(routeUrls.at(-1)!)).toMatch(
+        /startLodging=r1&endLodging=r1&startMode=&startMinutes=&endMode=&endMinutes=$/,
+      );
+    });
+
+    it('optimizes from the lodging: every place may move, and the server picks the fixed start', async () => {
+      const menuItems = async (trip: TripDetail, handler: Parameters<typeof renderTrip>[1] = () => json(trip)) => {
+        const rendered = renderTrip(trip, handler, answer(trip));
+        const region = screen.getAllByRole('region', { name: /Tag 1/ }).at(-1)!;
+        await userEvent.setup().click(within(region).getByRole('button', { name: 'Abschnitt-Optionen' }));
+        return {
+          ...rendered,
+          optimize: screen.getByRole('menuitem', { name: 'Route optimieren' }),
+          keepLast: screen.getByRole('menuitem', { name: 'Optimieren, letzten Ort behalten' }),
+        };
+      };
+      // Without a lodging to start from, the first of two places stays first: nothing to reorder.
+      const plain = await menuItems(buildTrip());
+      expect(plain.optimize).toBeDisabled();
+      await userEvent.setup().keyboard('{Escape}');
+
+      const trip = withHotel(buildTrip());
+      const { optimize, keepLast, fetchMock } = await menuItems(trip, (url) =>
+        url.endsWith('/optimize') ? json({ trip }) : json(trip),
+      );
+      expect(optimize).toBeEnabled();
+      // Keeping the last place leaves one place to move.
+      expect(keepLast).toBeDisabled();
+      await userEvent.setup().click(optimize);
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/optimize'))).toBe(true));
+      const [url, init] = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/optimize'))!;
+      expect(url).toBe(`/api/trips/${trip.id}/sections/${trip.sections[1]!.id}/optimize`);
+      expect(JSON.parse(String(init!.body))).toEqual({ fixEnd: false });
+    });
+
+    it('resets a time entered for the way from the lodging to the route’s', async () => {
+      const base = withHotel(buildTrip());
+      const day = base.sections[1]!;
+      const castle = day.items[0]!;
+      const timed = {
+        ...day.startLeg,
+        legMinutes: 25,
+        legMinutesFrom: 'r1',
+        legMinutesTo: castle.id,
+        legMinutesMode: 'DRIVE' as const,
+      };
+      const trip = { ...base, sections: [base.sections[0]!, { ...day, startLeg: timed }] };
+      const { fetchMock } = renderTrip(
+        trip,
+        (_url, init) => (init?.method === 'PATCH' ? json({ trip: base }) : json(trip)),
+        answer(trip),
+      );
+      const region = screen.getByRole('region', { name: /Tag 1/ });
+      expect(await within(region).findByText('manuell')).toBeInTheDocument();
+      await userEvent.setup().click(within(region).getByRole('button', { name: 'Automatische Fahrzeit verwenden' }));
+      const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH')!;
+      expect(patch[0]).toBe(`/api/trips/${trip.id}/sections/${day.id}`);
+      expect(JSON.parse(String(patch[1]!.body))).toEqual({ startLeg: { legMinutes: null } });
+      // Gone at once; the route's time comes with the next answer.
+      expect(within(region).queryByText('manuell')).not.toBeInTheDocument();
+      expect(await within(region).findByRole('button', { name: 'Fahrzeit 10 Min. ändern' })).toBeInTheDocument();
+    });
+
+    it('shows the way from one lodging to the next on a day of moving on without places', async () => {
+      const base = buildTrip();
+      const day = { ...base.sections[1]!, items: [] };
+      const hotel = base.reservations[0]!;
+      const trip: TripDetail = {
+        ...base,
+        sections: [base.sections[0]!, day],
+        reservations: [
+          {
+            ...hotel,
+            id: 'tokyo',
+            title: 'Hotel Tokio',
+            startAt: '2026-04-28T17:30',
+            endAt: '2026-05-01T10:00',
+            place: place('Tokio', 35.68, 139.77),
+          },
+          {
+            ...hotel,
+            id: 'kyoto',
+            title: 'Ryokan Kyoto',
+            startAt: '2026-05-01T17:00',
+            endAt: '2026-05-04T11:00',
+            place: place('Kyoto', 34.99, 135.76),
+          },
+        ],
+      };
+      const moving = {
+        from: { type: 'lodging', id: 'tokyo' },
+        to: { type: 'lodging', id: 'kyoto' },
+        mode: 'DRIVE',
+        durationSeconds: 8100,
+        distanceMeters: 450_000,
+        ...timing,
+        fallbackMode: null,
+        manual: false,
+      };
+      renderTrip(
+        trip,
+        () => json(trip),
+        () => json({ sectionId: day.id, mode: 'DRIVE', segments: [], start: null, end: moving }),
+      );
+      const region = screen.getByRole('region', { name: /Tag 1/ });
+      const leg = await within(region).findByText('von Hotel Tokio zu Ryokan Kyoto');
+      // Between the morning check-out and the afternoon check-in.
+      expect(
+        within(region).getByText('Check-out 10:00').compareDocumentPosition(leg) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        leg.compareDocumentPosition(within(region).getByText('Check-in 17:00')) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(within(region).getByText(/^2 Std\. 15 Min\. auto · 450 km$/)).toBeInTheDocument();
+    });
+
+    it('saves a time and a mode for the way from the lodging, bound to the leg it shows', async () => {
+      const trip = withHotel(buildTrip());
+      const day = trip.sections[1]!;
+      const castle = day.items[0]!;
+      const leg = { from: 'r1', to: castle.id };
+      const saved = {
+        ...trip,
+        sections: [
+          trip.sections[0]!,
+          {
+            ...day,
+            startLeg: {
+              ...day.startLeg,
+              legMinutes: 25,
+              legMinutesFrom: 'r1',
+              legMinutesTo: castle.id,
+              legMinutesMode: 'DRIVE' as const,
+            },
+          },
+        ],
+      };
+      const { fetchMock } = renderTrip(
+        trip,
+        (_url, init) => (init?.method === 'PATCH' ? json({ trip: saved }) : json(trip)),
+        answer(trip),
+      );
+      const region = screen.getByRole('region', { name: /Tag 1/ });
+      const user = userEvent.setup();
+      await user.click(await within(region).findByRole('button', { name: 'Fahrzeit 10 Min. ändern' }));
+      await user.type(within(region).getByRole('textbox', { name: 'Fahrzeit Hotel Baixa → Castelo de São Jorge' }), '25{Enter}');
+      const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+      expect(patches()[0]![0]).toBe(`/api/trips/${trip.id}/sections/${day.id}`);
+      expect(JSON.parse(String(patches()[0]![1]!.body))).toEqual({
+        startLeg: { ...leg, legMinutes: 25, legMinutesMode: 'DRIVE' },
+      });
+      // Shown at once, then counted once the day's legs come back with it.
+      expect(within(region).getByText('manuell')).toBeInTheDocument();
+      expect(await within(region).findByText(/2 Orte · 48 Min\. auto · 4 km/)).toBeInTheDocument();
+
+      const row = within(region).getByText('von Hotel Baixa').closest('div')!;
+      await user.click(within(row).getByRole('button', { name: /Verkehrsmittel dieser Etappe/ }));
+      await user.click(screen.getByRole('menuitemradio', { name: 'Zu Fuß' }));
+      await waitFor(() => expect(patches()).toHaveLength(2));
+      expect(JSON.parse(String(patches()[1]![1]!.body))).toEqual({ startLeg: { ...leg, legMode: 'WALK' } });
+    });
+  });
+
   it('keeps the planner when a background refetch fails', async () => {
     const trip = buildTrip();
     const { client } = renderTrip(trip, () => json({ error: 'internal', message: 'kaputt' }, 500));

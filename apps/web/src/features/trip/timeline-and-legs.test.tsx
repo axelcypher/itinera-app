@@ -3,11 +3,12 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Reservation, RouteSegment, TripDetail } from '@itinera/shared';
+import type { Item, Reservation, RouteSegment, TripDetail } from '@itinera/shared';
 import { ToastProvider } from '../../components/ui/Toast';
 import { keys } from '../../lib/queries';
 import { item, place, section, trip as makeTrip } from '../../test/fixtures';
-import { dayReservations, dayTimeline } from './dayReservations';
+import { dayLegs } from './dayLegs';
+import { dayReservations, dayTimeline, type TimelineRow } from './dayReservations';
 import { ReservationDialog } from './ReservationDialog';
 import { TravelLeg } from './travel';
 import { useDragOrder } from './useDragOrder';
@@ -47,19 +48,146 @@ describe('day timeline', () => {
     ],
   });
 
+  const label = (row: TimelineRow) =>
+    row.kind === 'item' ? row.item.id : row.kind === 'reservation' ? row.entry.reservation.id : `leg:${row.side}`;
+
   it('puts reservations between the plan items by time, the night’s lodging on top', () => {
-    const rows = dayTimeline([breakfast, museum, note], dayReservations(trip, '2026-05-01')).map((r) =>
-      r.kind === 'item' ? r.item.id : r.entry.reservation.id,
-    );
+    const rows = dayTimeline([breakfast, museum, note], dayReservations(trip, '2026-05-01')).map(label);
     expect(rows).toEqual(['hotel', breakfast.id, 'flight', museum.id, note.id, 'dinner']);
   });
 
   it('places morning reservations before untimed items and later ones after them', () => {
     const a = item(day.id);
-    const rows = dayTimeline([a], dayReservations(trip, '2026-05-01')).map((r) =>
-      r.kind === 'item' ? 'item' : r.entry.reservation.id,
-    );
+    const rows = dayTimeline([a], dayReservations(trip, '2026-05-01')).map((r) => (r.kind === 'item' ? 'item' : label(r)));
     expect(rows).toEqual(['hotel', 'flight', 'item', 'dinner']);
+  });
+
+  const lodging = (id: string) => ({ type: 'lodging' as const, id });
+  const at = (id: string) => ({ type: 'place' as const, id });
+
+  it('puts the legs from and to the lodgings right before the first place and right after the last', () => {
+    // A note before the first place stays before the way there.
+    const early = { ...note, startTime: '07:00' };
+    const legs = { start: { from: lodging('hotel'), to: at(breakfast.id) }, end: { from: at(museum.id), to: lodging('hotel') } };
+    const rows = dayTimeline([early, breakfast, museum], dayReservations(trip, '2026-05-01'), legs);
+    expect(rows.map(label)).toEqual(['hotel', note.id, 'leg:start', breakfast.id, 'flight', museum.id, 'leg:end', 'dinner']);
+  });
+
+  describe('a day of moving on without places', () => {
+    const move = { start: null, end: { from: lodging('tokyo'), to: lodging('kyoto') } };
+    const moving = makeTrip({
+      sections: [day],
+      reservations: [
+        reservation({ id: 'tokyo', type: 'lodging', startAt: '2026-04-28T17:30', endAt: '2026-05-01T10:00' }),
+        reservation({ id: 'kyoto', type: 'lodging', startAt: '2026-05-01T17:00', endAt: '2026-05-04T11:00' }),
+      ],
+    });
+    const timeline = (items: Item[], legs = move, trip = moving) =>
+      dayTimeline(items, dayReservations(trip, '2026-05-01'), legs).map(label);
+    const notes = { breakfast: { ...note, id: 'n8', startTime: '08:00' }, dinner: { ...note, id: 'n20', startTime: '20:00' } };
+
+    it('has the move right before the check-in at the new lodging, whatever the notes’ times', () => {
+      expect(timeline([])).toEqual(['tokyo', 'leg:end', 'kyoto']);
+      expect(timeline([notes.breakfast, notes.dinner])).toEqual(['n8', 'tokyo', 'leg:end', 'kyoto', 'n20']);
+      expect(timeline([notes.breakfast])).toEqual(['n8', 'tokyo', 'leg:end', 'kyoto']);
+      expect(timeline([notes.dinner])).toEqual(['tokyo', 'leg:end', 'kyoto', 'n20']);
+      // An untimed note counts as midday, the move still waits for the check-in.
+      expect(timeline([note])).toEqual(['tokyo', note.id, 'leg:end', 'kyoto']);
+    });
+
+    it('has it right after the check-out when the new lodging was checked into before', () => {
+      // Back from a night in Hakone to the Tokyo stay that goes on: no check-in today.
+      const back = makeTrip({
+        sections: [day],
+        reservations: [
+          reservation({ id: 'tokyo', type: 'lodging', startAt: '2026-04-28T17:30', endAt: '2026-05-08T10:00' }),
+          reservation({ id: 'hakone', type: 'lodging', startAt: '2026-04-30T15:00', endAt: '2026-05-01T10:00' }),
+        ],
+      });
+      const legs = { start: null, end: { from: lodging('hakone'), to: lodging('tokyo') } };
+      expect(timeline([notes.breakfast, notes.dinner], legs, back)).toEqual(['tokyo', 'n8', 'hakone', 'leg:end', 'n20']);
+    });
+  });
+
+  it('shows the night’s lodging where the day ends, also inside a longer stay', () => {
+    const nested = makeTrip({
+      sections: [day],
+      reservations: [
+        reservation({ id: 'tokyo', type: 'lodging', startAt: '2026-04-28T17:30', endAt: '2026-05-08T10:00' }),
+        reservation({ id: 'hakone', type: 'lodging', startAt: '2026-05-01T15:00', endAt: '2026-05-03T10:00' }),
+      ],
+    });
+    const stays = (date: string) =>
+      dayReservations(nested, date).map((e) => `${e.moment}:${e.reservation.id}${e.time ? ` ${e.time}` : ''}`);
+    expect(stays('2026-04-30')).toEqual(['stay:tokyo']);
+    // Check-in at Hakone: no "Übernachtung" in Tokyo that night.
+    expect(stays('2026-05-01')).toEqual(['start:hakone 15:00']);
+    expect(stays('2026-05-02')).toEqual(['stay:hakone']);
+    expect(stays('2026-05-03')).toEqual(['stay:tokyo', 'end:hakone 10:00']);
+  });
+});
+
+describe('dayLegs', () => {
+  const day = section({ type: 'day', date: '2026-05-01', title: '' });
+  const castle = item(day.id, { place: place('Castelo') });
+  const alfama = item(day.id, { place: place('Alfama', 38.712, -9.13) });
+  const hotel = (startAt: string, endAt: string) =>
+    reservation({ id: 'baixa', type: 'lodging', title: 'Hotel Baixa', startAt, endAt, place: place('Baixa', 38.7105, -9.1376) });
+  const labels = (reservations: Reservation[], items = [castle, alfama]) => {
+    const legs = dayLegs(makeTrip({ reservations }), day, items, undefined);
+    return [legs.start?.label ?? null, legs.end?.label ?? null];
+  };
+
+  it('names the ways from and to the lodgings: from, back to, to the new one, or from one to the next', () => {
+    // Arrival: no way from a lodging, the way to it is not "back".
+    expect(labels([hotel('2026-05-01T15:00', '2026-05-03T11:00')])).toEqual([null, 'zu Hotel Baixa']);
+    expect(labels([hotel('2026-04-30T15:00', '2026-05-03T11:00')])).toEqual(['von Hotel Baixa', 'zurück zu Hotel Baixa']);
+    const tokyo = reservation({
+      id: 'tokyo',
+      type: 'lodging',
+      title: 'Hotel Tokio',
+      startAt: '2026-04-28T17:30',
+      endAt: '2026-05-01T10:00',
+      place: place('Tokio', 35.68, 139.77),
+    });
+    const kyoto = reservation({
+      id: 'kyoto',
+      type: 'lodging',
+      title: 'Ryokan Kyoto',
+      startAt: '2026-05-01T17:00',
+      endAt: '2026-05-04T11:00',
+      place: place('Kyoto', 34.99, 135.76),
+    });
+    expect(labels([tokyo, kyoto])).toEqual(['von Hotel Tokio', 'zu Ryokan Kyoto']);
+    expect(labels([tokyo, kyoto], [])).toEqual([null, 'von Hotel Tokio zu Ryokan Kyoto']);
+  });
+
+  it('takes the route’s answer only for the same ends, and adds up what it has', () => {
+    const trip = makeTrip({ reservations: [hotel('2026-04-30T15:00', '2026-05-03T11:00')] });
+    const timing = {
+      mode: 'DRIVE' as const,
+      durationSeconds: 600,
+      distanceMeters: 1000,
+      polyline: null,
+      estimated: false,
+      fallbackMode: null,
+      manual: false,
+    };
+    const route = {
+      sectionId: day.id,
+      mode: 'DRIVE' as const,
+      segments: [{ ...timing, fromItemId: castle.id, toItemId: alfama.id }],
+      start: { ...timing, from: { type: 'lodging' as const, id: 'baixa' }, to: { type: 'place' as const, id: castle.id } },
+      end: null,
+    };
+    const shown = dayLegs(trip, day, [castle, alfama], route);
+    expect(shown.start?.segment).toBe(route.start);
+    expect(shown.end).toMatchObject({ label: 'zurück zu Hotel Baixa', segment: null });
+    expect(shown.all).toEqual([route.start, route.segments[0]]);
+    // Dragged into another order: the answer's start leads to another first place.
+    const dragged = dayLegs(trip, day, [alfama, castle], route);
+    expect(dragged.start).toMatchObject({ segment: null });
+    expect(dragged.all).toEqual([]);
   });
 });
 

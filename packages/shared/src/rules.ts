@@ -3,6 +3,7 @@ import {
   RESERVATION_ZONE_KEYS,
   type Item,
   type ItemType,
+  type PlaceSnapshot,
   type ReservationType,
   type SectionType,
   type TravelMode,
@@ -18,6 +19,10 @@ const ACCEPTS: Record<SectionType, readonly ItemType[]> = {
 export function sectionAccepts(sectionType: SectionType, itemType: ItemType): boolean {
   return ACCEPTS[sectionType].includes(itemType);
 }
+
+/** Whether an item (or a reservation) has a place: a filter that keeps the type knowing it. */
+export const hasPlace = <T extends { place: PlaceSnapshot | null }>(value: T): value is T & { place: PlaceSnapshot } =>
+  value.place !== null;
 
 /**
  * The travel mode a place's own choice gives the leg to `nextPlaceId`: the choice belongs to the

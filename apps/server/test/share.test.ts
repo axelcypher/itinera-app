@@ -39,6 +39,7 @@ describe('public presentation link', () => {
   let stranger: Client;
   let trip: TripDetail;
   let tower: string;
+  let hotel: string;
 
   const share = async (notes?: boolean) => {
     const response = await owner.post(`/api/trips/${trip.id}/share`, notes === undefined ? undefined : { notes });
@@ -72,6 +73,21 @@ describe('public presentation link', () => {
       confirmationCode: 'ABC123',
       cost: 180,
     });
+    // The day starts at a hotel; the leg from it has its own mode, which names the booking.
+    hotel = (
+      (
+        await owner.post(`/api/trips/${trip.id}/reservations`, {
+          type: 'lodging',
+          placeId: 'mock_hotel_baixa',
+          startAt: '2026-04-30T15:00',
+          endAt: '2026-05-02T11:00',
+        })
+      ).json() as TripMutationResult
+    ).id!;
+    const leg = await owner.patch(`/api/trips/${trip.id}/sections/${day.id}`, {
+      startLeg: { from: hotel, to: tower, legMode: 'WALK' },
+    });
+    expect(leg.statusCode).toBe(200);
     await owner.post(`/api/trips/${trip.id}/expenses`, { title: 'Eintritt', amount: 15, category: 'sightseeing' });
     await owner.patch(`/api/trips/${trip.id}`, { notes: 'Hotel-Code 1234' });
     await owner.put(`/api/trips/${trip.id}/photos`, { albumId: ALBUM, assignments: [{ assetId: ASSET, itemId: tower }] });
@@ -99,6 +115,7 @@ describe('public presentation link', () => {
     // Hidden ones are left out, so the flag would say nothing.
     expect(shown.photos[0]).not.toHaveProperty('hidden');
     expect(response.body).not.toContain(ASSET);
+    expect(response.body).not.toContain(hotel);
     for (const secret of ['ABC123', 'Hotel-Code', 'Geld abheben', 'Reisepass', 'Eintritt', '4711']) {
       expect(response.body).not.toContain(secret);
     }

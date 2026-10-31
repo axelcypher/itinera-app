@@ -1,17 +1,20 @@
 import {
+  hasPlace,
   placeHeat,
   type HeatCell,
   type Item,
   type PlaceSnapshot,
-  type RouteSegment,
+  type LegRoute,
   type Section,
+  type SectionRoute,
   type TravelMode,
   type TripDetail,
   type TripStats,
 } from '@itinera/shared';
 import { formatDateRange, formatDateShort, formatDistance, formatDuration, formatMoney } from '../../../lib/format';
 import { budgetLines, sum } from '../budget';
-import { legsByItem, TRAVEL_MODE_INFO } from '../travel';
+import { dayLegs } from '../dayLegs';
+import { TRAVEL_MODE_INFO } from '../travel';
 
 /** One card of the map's statistics: a big value, a short label and an optional line or breakdown below. */
 export interface StatCard {
@@ -27,11 +30,11 @@ export interface StatInput {
   /** The server's photo numbers; undefined while loading or when they failed. */
   stats: TripStats | undefined;
   /** Each day's legs by section id, as the map has them; undefined (or missing) while still loading. */
-  routes: Map<string, RouteSegment[] | undefined>;
+  routes: Map<string, SectionRoute | undefined>;
 }
 
 const count = (n: number) => n.toLocaleString('de-DE');
-const placesOf = (section: Section) => section.items.filter((i): i is Item & { place: PlaceSnapshot } => i.place !== null);
+const placesOf = (section: Section) => section.items.filter(hasPlace);
 /** The same place planned twice (a hotel on several days) is one place. */
 const placeKey = (item: Item & { place: PlaceSnapshot }) => item.place.placeId ?? item.id;
 
@@ -106,23 +109,28 @@ const unrouted = (n: number) => `${count(n)} ${n === 1 ? 'Etappe' : 'Etappen'} o
 const NONE = '–';
 
 /**
- * Distance and time between the places of each day, from the legs the planner already loaded. Legs to
- * or from places hidden on the map (a stopover on another continent) are left out, as the map leaves
- * them out. Nothing is shown until every day's legs are there: a partial sum would look like a total.
+ * Distance and time between the places of each day and to and from its lodgings, from the legs the
+ * planner already loaded. Legs to or from places hidden on the map (a stopover on another continent)
+ * are left out, as the map leaves them out. Nothing is shown until every day's legs are there: a
+ * partial sum would look like a total.
  *
  * Straight-line estimates are not added up (walking to the next island would count for days); the
  * cards say how many were left out. A duration entered by hand counts as given, though its distance
  * stays an estimate. Another mode's route standing in (the car for transit) counts, marked "ca.".
  */
-function travelCards(days: Section[], routes: StatInput['routes']): StatCard[] {
-  const legs: RouteSegment[] = [];
+function travelCards(trip: TripDetail, days: Section[], routes: StatInput['routes']): StatCard[] {
+  const legs: LegRoute[] = [];
   for (const day of days) {
-    if (placesOf(day).length < 2) continue;
-    const segments = routes.get(day.id);
-    if (!segments) return [];
+    const route = routes.get(day.id);
+    const shown = dayLegs(trip, day, day.items, route);
+    if (placesOf(day).length < 2 && !shown.start && !shown.end) continue;
+    if (!route) return [];
     const hidden = new Set(day.items.filter((i) => i.hiddenOnMap).map((i) => i.id));
-    for (const leg of legsByItem(day.items, segments).values()) {
+    for (const leg of shown.byItem.values()) {
       if (!hidden.has(leg.fromItemId) && !hidden.has(leg.toItemId)) legs.push(leg);
+    }
+    for (const leg of [shown.start, shown.end]) {
+      if (leg?.segment && !hidden.has(leg.ends.from.id) && !hidden.has(leg.ends.to.id)) legs.push(leg.segment);
     }
   }
   const cards: StatCard[] = [];
@@ -140,7 +148,7 @@ function travelCards(days: Section[], routes: StatInput['routes']): StatCard[] {
   }
   const timed = legs.filter((leg) => !leg.estimated || leg.manual);
   if (legs.length > 0) {
-    const approximate = (leg: RouteSegment) => !leg.manual && leg.fallbackMode !== null;
+    const approximate = (leg: LegRoute) => !leg.manual && leg.fallbackMode !== null;
     const byMode = new Map<TravelMode, { seconds: number; approximate: boolean }>();
     for (const leg of timed) {
       const entry = byMode.get(leg.mode) ?? { seconds: 0, approximate: false };
@@ -190,7 +198,7 @@ export function statCards({ trip, stats, routes }: StatInput): StatCard[] {
       : null,
     plannedPlaces(days, trip),
     ...photoCards(stats, trip, days),
-    ...travelCards(days, routes),
+    ...travelCards(trip, days, routes),
     budgetCard(trip),
   ];
   return cards.filter((card): card is StatCard => card !== null);

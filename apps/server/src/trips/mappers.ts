@@ -7,6 +7,7 @@ import type {
   Item,
   ItemPhoto,
   ItemType,
+  LodgingLegChoice,
   PlacePhoto,
   PlaceSnapshot,
   Reservation,
@@ -57,6 +58,20 @@ export interface SectionRow {
   date: string | null;
   position: number;
   travel_mode: TravelMode;
+  start_leg_mode: TravelMode | null;
+  start_leg_from: string | null;
+  start_leg_to: string | null;
+  start_leg_minutes: number | null;
+  start_leg_minutes_from: string | null;
+  start_leg_minutes_to: string | null;
+  start_leg_minutes_mode: TravelMode | null;
+  end_leg_mode: TravelMode | null;
+  end_leg_from: string | null;
+  end_leg_to: string | null;
+  end_leg_minutes: number | null;
+  end_leg_minutes_from: string | null;
+  end_leg_minutes_to: string | null;
+  end_leg_minutes_mode: TravelMode | null;
 }
 
 export interface ItemRow {
@@ -184,6 +199,17 @@ export const toItem = (row: ItemRow): Item => ({
   createdAt: row.created_at,
 });
 
+/** The columns of one lodging leg of a section: `start_leg` or `end_leg`. */
+const toLegChoice = (row: SectionRow, leg: 'start_leg' | 'end_leg'): LodgingLegChoice => ({
+  legMode: row[`${leg}_mode`],
+  legFrom: row[`${leg}_from`],
+  legTo: row[`${leg}_to`],
+  legMinutes: row[`${leg}_minutes`],
+  legMinutesFrom: row[`${leg}_minutes_from`],
+  legMinutesTo: row[`${leg}_minutes_to`],
+  legMinutesMode: row[`${leg}_minutes_mode`],
+});
+
 export const toSection = (row: SectionRow, items: Item[]): Section => ({
   id: row.id,
   type: row.type,
@@ -193,6 +219,8 @@ export const toSection = (row: SectionRow, items: Item[]): Section => ({
   position: row.position,
   travelMode: row.travel_mode,
   items,
+  startLeg: toLegChoice(row, 'start_leg'),
+  endLeg: toLegChoice(row, 'end_leg'),
 });
 
 export const toReservation = (row: ReservationRow): Reservation => ({
