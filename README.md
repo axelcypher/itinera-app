@@ -45,12 +45,13 @@ deploy/homelab  Vorlagen für gitops-homelab (Komodo-Stack, Compose mit Traefik,
   CSRF-Header-Pflicht für alle schreibenden Requests, Rate-Limits für Login und alle Google-Pfade, CSP, Uploads unter
   Zufallsnamen und riskante Typen nur als Download, jede Reise nur für ihre Besitzerin/ihren Besitzer sichtbar – außer über einen
   selbst erstellten Präsentationslink (geheim, nur gehasht gespeichert, nur lesend, jederzeit beendbar, `noindex`),
-  optionaler `SETUP_TOKEN` für die Registrierung, Google-Fehlertexte nur im Log. Zugriffstokens für KI-Assistenten
+  optionaler `SETUP_TOKEN` für die Registrierung, optional Anmeldung über OpenID Connect (Authentik; Authorization Code
+  mit PKCE, `state` und `nonce`, ID-Token-Signatur gegen die JWKS des Anbieters geprüft), Google-Fehlertexte nur im Log. Zugriffstokens für KI-Assistenten
   (`Authorization: Bearer`) werden nur gehasht gespeichert und ignorieren Cookies; sie erreichen nur `/mcp` und die
   API-Routen, die dessen Werkzeuge aufrufen (Liste `TOKEN_ROUTES`) – nicht Anmeldung, Tokens, Freigabelinks, Kalender-Abos,
   Exporte, Anhänge, Fotos, das Titelbild oder das Löschen von Reisen.
 - **Betrieb**: Migrationen beim Start, stündliches Housekeeping (Sessions, Cache, gelöschte Einträge), täglicher
-  konsistenter SQLite-Snapshot in `/data/backups`, Suchbegriffe aus Query-Strings landen nicht im Log.
+  konsistenter SQLite-Snapshot in `/data/backups`, Suchbegriffe und OIDC-Codes aus Query-Strings landen nicht im Log.
 
 ## Google Maps Platform einrichten
 
@@ -86,7 +87,8 @@ npm run build      # web/dist und server/dist
 ```
 
 Tests: `packages/shared` (Routenoptimierung, Polyline, Datumslogik), `apps/server` (API über `fastify.inject` mit
-In-Memory-SQLite und Mock-Provider: Auth, Rechte, CSRF, Tage-Sync, Reorder, Uploads, Google-Mapping mit Fake-fetch),
+In-Memory-SQLite und Mock-Provider: Auth, OIDC gegen einen Fake-Anbieter mit eigenem Schlüssel, Rechte, CSRF, Tage-Sync,
+Reorder, Uploads, Google-Mapping mit Fake-fetch),
 `apps/web` (Formatierung, Drag-and-Drop-Logik, Budget, Ortssuche, Inline-Editing mit Testing Library).
 
 ## Konfiguration
@@ -107,6 +109,26 @@ Die Bilder laufen über den Server (der Schlüssel erreicht den Browser nie); ge
 Die Bibliothek gehört dem Schlüsselinhaber, deshalb sieht sie nur das erste Konto – oder die Konten in `IMMICH_USERS`.
 Dort nur bereits angelegte Konten eintragen: E-Mail-Adressen werden nicht bestätigt, bei offener Registrierung könnte
 sonst jemand eine eingetragene Adresse zuerst registrieren.
+
+### Anmeldung über Authentik (OpenID Connect)
+
+1. In Authentik einen **OAuth2/OpenID-Provider** anlegen: Client-Typ *Confidential*, Redirect-URI (strict)
+   `<PUBLIC_URL>/api/auth/oidc/callback`, einen **Signaturschlüssel** wählen (z. B. das selbstsignierte
+   authentik-Zertifikat – ohne ihn signiert Authentik mit dem Client-Secret, und die App lehnt das ID-Token ab),
+   Scopes `openid`, `email`, `profile`. Dazu eine **Anwendung** mit diesem Provider; ihr Slug ergibt den Issuer
+   `https://auth.<domain>/application/o/<slug>/`.
+2. `PUBLIC_URL`, `OIDC_ISSUER` (genau wie im Discovery-Dokument, mit Schrägstrich am Ende), `OIDC_CLIENT_ID` und
+   `OIDC_CLIENT_SECRET` setzen; optional `OIDC_NAME` (Beschriftung des Knopfs), `OIDC_ALLOWED_GROUPS`.
+3. Die Anmeldeseite zeigt dann **Mit Authentik anmelden** über dem Passwortformular.
+
+Wer sich so anmeldet, wird über Issuer und Subject wiedererkannt, nicht über die E-Mail-Adresse. Bei der ersten
+Anmeldung wird ein vorhandenes Konto mit derselben Adresse verknüpft – aber nur, wenn der Anbieter die Adresse als
+bestätigt meldet (`email_verified`) oder `OIDC_TRUST_EMAIL=true` gesetzt ist (Authentiks Standard-Mapping meldet sie als
+unbestätigt; nur setzen, wenn sich dort niemand eine fremde Adresse eintragen kann – nach der Verknüpfung kann es wieder
+weg). Sonst entsteht ein neues Konto nach denselben Regeln wie bei der Registrierung (das erste immer, weitere nur mit
+`ALLOW_REGISTRATION=true`; einen `SETUP_TOKEN` braucht es dafür nicht – wer hinein darf, entscheidet der Anbieter). Solche
+Konten haben kein Passwort. `PASSWORD_LOGIN=false` schaltet Anmeldung und Registrierung mit Passwort ganz ab; ohne
+OIDC startet die App damit nicht. Abmelden beendet nur die Sitzung in Itinera, nicht die bei Authentik.
 
 ### Claude per MCP anbinden
 
