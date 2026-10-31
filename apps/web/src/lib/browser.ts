@@ -62,3 +62,8 @@ export function writeSetting(key: string, value: string): void {
     // Blocked or full: nothing to remember it in.
   }
 }
+
+/** Leaves the app for another page (the OIDC provider); a function of its own so tests can stand in for it. */
+export function leavePage(url: string): void {
+  window.location.assign(url);
+}

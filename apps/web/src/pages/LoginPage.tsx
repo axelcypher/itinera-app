@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { LogIn } from 'lucide-react';
-import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import type { OidcErrorCode } from '@itinera/shared';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { OIDC_ERROR_CODES, type OidcErrorCode } from '@itinera/shared';
 import { FullPageSpinner } from '../components/FullPageSpinner';
 import { Logo } from '../components/Logo';
 import { Button } from '../components/ui/Button';
@@ -10,8 +10,16 @@ import { api, errorMessage } from '../lib/api';
 import { keys, useConfig } from '../lib/queries';
 import { useMe } from '../lib/session';
 
-/** Why the sign-in at the provider came back here (`?error=` of the server's redirect). Unknown codes stay generic. */
+const GENERIC_ERROR = 'Die Anmeldung ist fehlgeschlagen.';
+const isOidcErrorCode = (code: string): code is OidcErrorCode => (OIDC_ERROR_CODES as readonly string[]).includes(code);
+
+/**
+ * Why the sign-in at the provider came back here (`?error=` of the server's redirect). Only the server's own codes
+ * get a message (a lookup by key would also find "__proto__" or "toString"); anything else stays generic.
+ * "Konto bei …" rather than "…-Konto": the provider's name may have spaces.
+ */
 export function oidcErrorMessage(code: string, provider: string, passwordLogin: boolean): string {
+  if (!isOidcErrorCode(code)) return GENERIC_ERROR;
   const messages: Record<OidcErrorCode, string> = {
     oidc_unavailable: `${provider} ist gerade nicht erreichbar. Bitte versuche es später noch einmal.`,
     oidc_expired: 'Die Anmeldung ist abgelaufen. Bitte versuche es noch einmal.',
@@ -22,11 +30,16 @@ export function oidcErrorMessage(code: string, provider: string, passwordLogin: 
     oidc_email_unverified:
       `Für diese E-Mail-Adresse gibt es schon ein Konto, aber ${provider} meldet sie nicht als bestätigt. ` +
       (passwordLogin
-        ? 'Melde dich mit deinem Passwort an.'
+        ? `Melde dich mit deinem Passwort an und verknüpfe das Konto im Benutzermenü mit ${provider}.`
         : 'Die Verknüpfung muss in der Server-Konfiguration erlaubt werden (OIDC_TRUST_EMAIL).'),
-    oidc_registration_closed: `Zu deinem ${provider}-Konto gibt es hier kein Konto, und neue Konten sind nicht freigeschaltet.`,
+    oidc_registration_closed: `Mit deinem Konto bei ${provider} ist hier noch kein Konto verknüpft, und neue Konten können nicht angelegt werden.`,
+    oidc_setup_token: passwordLogin
+      ? `Das erste Konto braucht den Einrichtungscode: Lege es mit E-Mail und Einrichtungscode an und verknüpfe es dann im Benutzermenü mit ${provider}.`
+      : `Das erste Konto braucht den Einrichtungscode. Über ${provider} geht das nur mit OIDC_ALLOWED_GROUPS in der Server-Konfiguration.`,
+    oidc_already_linked: `Dieses Itinera-Konto ist schon mit einem anderen Konto bei ${provider} verknüpft.`,
+    oidc_identity_taken: `Dein Konto bei ${provider} ist schon mit einem anderen Itinera-Konto verknüpft.`,
   };
-  return code in messages ? messages[code as OidcErrorCode] : 'Die Anmeldung ist fehlgeschlagen.';
+  return messages[code];
 }
 
 export function LoginPage() {
@@ -46,15 +59,41 @@ export function LoginPage() {
 
   // Without the config the page would not know whether to offer the password form at all.
   if (me.isPending || config.isPending) return <FullPageSpinner />;
-  if (me.data) return <Navigate to="/" replace />;
 
   const oidc = config.data?.oidc ?? null;
   const passwordLogin = config.data?.passwordLogin ?? true;
+  const callbackError = searchParams.get('error');
+  const callbackMessage = callbackError && (oidc ? oidcErrorMessage(callbackError, oidc.name, passwordLogin) : GENERIC_ERROR);
+
+  if (me.data) {
+    if (!callbackMessage) return <Navigate to="/" replace />;
+    // Signed in already (a refused link, or a refused sign-in on top of a session): say why, then go on.
+    return (
+      <div className="flex min-h-full items-center justify-center bg-canvas px-4 py-12">
+        <div className="w-full max-w-sm">
+          <Logo className="mb-8 justify-center" />
+          <div className="rounded-2xl bg-white p-6 shadow-card">
+            <h1 className="mb-4 text-2xl font-extrabold">Das hat nicht geklappt</h1>
+            <p role="alert" className="mb-6 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+              {callbackMessage}
+            </p>
+            <Link
+              to="/"
+              replace
+              className="inline-flex h-10 w-full items-center justify-center rounded-full bg-brand-500 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-600 active:bg-brand-700"
+            >
+              Weiter zu deinen Reisen
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const registrationOpen = passwordLogin && (config.data?.registrationOpen ?? false);
   const isRegister = mode === 'register' && registrationOpen;
   const target = (location.state as { from?: string } | null)?.from ?? '/';
   const oidcHref = `/api/auth/oidc/start${target === '/' ? '' : `?returnTo=${encodeURIComponent(target)}`}`;
-  const callbackError = searchParams.get('error');
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -86,9 +125,9 @@ export function LoginPage() {
           <p className="mb-6 text-sm text-ink-muted">
             {isRegister ? 'Dein persönlicher Reiseplaner.' : 'Melde dich an, um deine Reisen zu planen.'}
           </p>
-          {callbackError && (
+          {callbackMessage && (
             <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-              {oidc ? oidcErrorMessage(callbackError, oidc.name, passwordLogin) : 'Die Anmeldung ist fehlgeschlagen.'}
+              {callbackMessage}
             </p>
           )}
           {oidc && (

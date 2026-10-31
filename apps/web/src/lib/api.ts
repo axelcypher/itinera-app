@@ -150,6 +150,9 @@ export const api = {
       (r) => r.user,
     ),
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
+  /** Starts linking the signed-in account to the OIDC provider: the provider's page to open. */
+  oidcLink: (returnTo: string) =>
+    request<{ url: string }>('/auth/oidc/link', { method: 'POST', body: { returnTo } }).then((r) => r.url),
 
   apiTokens: () => request<ApiToken[]>('/tokens'),
   createApiToken: (name: string) => request<CreatedApiToken>('/tokens', { method: 'POST', body: { name } }),
