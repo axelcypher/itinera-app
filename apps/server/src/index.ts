@@ -8,7 +8,13 @@ const config = loadConfig();
 const app = await buildApp(config);
 
 app.log.info(
-  { provider: config.placesProvider, dataDir: config.dataDir, web: config.webDist ?? 'not served' },
+  {
+    provider: config.placesProvider,
+    dataDir: config.dataDir,
+    web: config.webDist ?? 'not served',
+    oidc: config.oidc?.issuer ?? 'off',
+    passwordLogin: config.passwordLogin,
+  },
   'starting Itinera',
 );
 

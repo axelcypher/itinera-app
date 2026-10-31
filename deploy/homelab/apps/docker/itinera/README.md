@@ -20,7 +20,7 @@ The app trusts exactly one proxy hop (`TRUST_PROXY=1`), which also turns on `Sec
 
 - [`compose.yaml`](./compose.yaml) - services, Traefik route, data bind mount
 - [`prod.env`](./prod.env) - image tags, hostname, app settings
-- [`secrets.ctmpl`](./secrets.ctmpl) - Vault-rendered Google keys and setup token
+- [`secrets.ctmpl`](./secrets.ctmpl) - Vault-rendered Google keys, setup token, Immich key, OIDC client secret
 
 ## Requirements
 
@@ -41,6 +41,7 @@ Vault path `kv/docker-secrets/itinera`:
 | `GOOGLE_MAPS_MAP_ID` | no | Map ID (vector map) for advanced markers; Google's demo ID otherwise |
 | `IMMICH_API_KEY` | for photos | Immich API key with `album.read`, `asset.read`, `asset.view`; needs `IMMICH_URL` in `prod.env` |
 | `SETUP_TOKEN` | recommended | Code asked for at registration, at least 12 characters, e.g. `openssl rand -hex 16` |
+| `OIDC_CLIENT_SECRET` | for Authentik sign-in | Client secret of the Authentik provider; needs `OIDC_ISSUER` and `OIDC_CLIENT_ID` in `prod.env` (without them it stops the app at start-up) |
 
 vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys are rendered with
 `index`, so leaving them out does not fail the render.
@@ -62,7 +63,87 @@ vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys 
 | `IMMICH_URL` | Immich base URL as the container reaches it; set together with `IMMICH_API_KEY` | none | optional |
 | `IMMICH_PUBLIC_URL` | Immich URL for the browser's "In Immich öffnen", if different | `IMMICH_URL` | optional |
 | `IMMICH_USERS` | E-mails of existing accounts that may use the library (not verified: never list one nobody has registered yet) | first account | optional |
+| `PUBLIC_URL` | Address the browser opens (`https://itinera.pendzialek.net`); the OIDC redirect URL is built from it | none | required with OIDC |
+| `OIDC_ISSUER` | Issuer of the Authentik application, exactly as in its discovery document: `https://auth.pendzialek.net/application/o/itinera/` | none (OIDC off) | optional |
+| `OIDC_CLIENT_ID` | Client ID of the Authentik provider; set together with `OIDC_ISSUER` | none | optional |
+| `OIDC_NAME` | Label of the sign-in button ("Mit … anmelden") | `Authentik` | optional |
+| `OIDC_TRUST_EMAIL` | Fallback: link an existing, not yet linked account by e-mail although Authentik reports the address as unverified; remove after the first sign-in (see below) | `false` | optional |
+| `OIDC_ALLOWED_GROUPS` | Comma-separated Authentik groups; only their members may sign in through Authentik (checked at every such sign-in); also lets the first account come from Authentik while `SETUP_TOKEN` is set | everyone the provider lets through | optional |
+| `PASSWORD_LOGIN` | `false`: no sign-in or registration with password (refused at start-up without OIDC) | `true` | optional |
 | `DATA_ROOT` | Host root for persistent data | `/data/persistent` | optional |
+
+## Sign-in through Authentik
+
+Optional: an "Mit Authentik anmelden" button on the login page, above the password form. It needs an image
+with OIDC support (built from the commit that added it, or later).
+
+In Authentik (`https://auth.pendzialek.net`, admin interface):
+
+1. **Applications → Providers → Create → OAuth2/OpenID Provider**
+   - Name `Itinera`, authorization flow `default-provider-authorization-implicit-consent` (or the explicit one)
+   - Client type **Confidential**; note the generated **Client ID** and **Client Secret**
+   - Redirect URIs: `Strict`, `https://itinera.pendzialek.net/api/auth/oidc/callback`
+   - **Signing Key**: a certificate, e.g. `authentik Self-signed Certificate`. Required: without one Authentik signs
+     ID tokens with the client secret (HS256), which the app refuses.
+   - Advanced protocol settings: scopes `openid`, `email`, `profile` (the default mappings), subject mode
+     `Based on the User's hashed ID` (the default; the app recognises people by it, so do not change it later)
+2. **Applications → Applications → Create**: name `Itinera`, slug **`itinera`**, provider `Itinera`, launch URL
+   `https://itinera.pendzialek.net/`. The slug makes the issuer `https://auth.pendzialek.net/application/o/itinera/`.
+   **Bind a group or policy to the application** so only the intended Authentik users can use it at all
+   (`OIDC_ALLOWED_GROUPS` repeats such a check in the app).
+3. Check: `curl -fsS https://auth.pendzialek.net/application/o/itinera/.well-known/openid-configuration` shows
+   `"issuer": "https://auth.pendzialek.net/application/o/itinera/"`.
+
+Then in this stack, in one change:
+
+1. `prod.env`: uncomment `OIDC_ISSUER`, fill in `OIDC_CLIENT_ID`, keep `PUBLIC_URL`.
+2. Vault `kv/docker-secrets/itinera`: add `OIDC_CLIENT_SECRET`. Not before step 1 is deployed or with it: the secret
+   alone stops the app at start-up, like `IMMICH_API_KEY` without `IMMICH_URL`.
+3. Deploy. The log shows `OIDC provider discovered` (or why discovery failed; password sign-in keeps working).
+4. **Link the existing account** (recommended): sign in with the password, open the user menu (top right) and choose
+   **Mit Authentik verknüpfen**. Authentik asks for a fresh sign-in (`prompt=login`, which Authentik honours even
+   though its discovery document does not list it), so the person sees which Authentik account they link, rather
+   than whoever happens to be signed in there in this browser. From then on **Mit Authentik anmelden** on the login
+   page opens this account, and the user menu shows the linked Authentik account (its e-mail, or its username). The
+   e-mail addresses need not match, and nothing has to be trusted. **Verknüpfung mit Authentik lösen** undoes it; it
+   is only offered (and the server only accepts it) while the account keeps its password as a way in, so nobody locks
+   themselves out.
+
+How accounts are matched: an Authentik user is recognised by issuer and subject, not by e-mail; an account is linked
+to at most one Authentik user. Without the explicit link, the first sign-in through Authentik is linked to the
+existing account with the same e-mail address only when Authentik reports the address as verified, or
+`OIDC_TRUST_EMAIL=true`, and only when that account is not linked yet. Authentik's default `email` mapping reports
+addresses as unverified and does not keep them unique, so `OIDC_TRUST_EMAIL=true` is a fallback (e.g. for an account
+without a password together with `PASSWORD_LOGIN=false`): set it only while nobody can enter someone else's address
+in Authentik (no self-service enrollment or e-mail change), and **remove it after the first sign-in**. Without an
+account to link, a new one is created like a registration (the first account always, more only with
+`ALLOW_REGISTRATION=true`); it has no password. While `SETUP_TOKEN` is set, the very first account cannot come from
+Authentik unless `OIDC_ALLOWED_GROUPS` is set: register it with the setup code, then link it (with
+`PASSWORD_LOGIN=false` as well, the app logs a warning at start-up that nobody could create it). Once there is an
+account, `SETUP_TOKEN` with `ALLOW_REGISTRATION=true` only guards registering with a password: every Authentik user
+the application admits gets an account without the code, so Authentik decides who gets in.
+Signing out ends the Itinera session only, not the one at Authentik, so the button signs straight back in.
+When everything works, `PASSWORD_LOGIN=false` turns password sign-in off.
+
+**Taking access away.** Removing someone from the application's group in Authentik (or from
+`OIDC_ALLOWED_GROUPS`, or disabling them there) only stops new sign-ins through Authentik. Their open Itinera
+sessions keep working: a session in use is renewed and never expires (only one left unused for up to `SESSION_DAYS`
+does). Their access tokens (`itn_…`) keep working, and a password of the account still signs in. To cut them off
+right away, end their sessions and tokens and remove the password, all at once (the account stays, reachable again
+only through Authentik):
+
+```bash
+docker exec itinera node -e '
+const db = require("better-sqlite3")("/data/itinera.db");
+db.transaction(() => {
+  const user = db.prepare("SELECT id FROM users WHERE email = ?").get(process.argv[1]);
+  if (!user) throw new Error("no such account");
+  console.log(db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id).changes, "sessions ended");
+  console.log(db.prepare("DELETE FROM api_tokens WHERE user_id = ?").run(user.id).changes, "tokens revoked");
+  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run("!oidc", user.id);
+})();
+' person@example.com
+```
 
 ## Deployment (activation, in this order)
 

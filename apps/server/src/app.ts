@@ -6,6 +6,8 @@ import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
+import type { CustomFetch } from 'openid-client';
+import { describeOidcError, OidcClient, OidcError } from './auth/oidc';
 import { AuthStore } from './auth/store';
 import { ApiTokenStore } from './auth/tokens';
 import type { Config } from './config';
@@ -24,6 +26,7 @@ import { exportRoutes } from './routes/export';
 import { extrasRoutes } from './routes/extras';
 import { TOKEN_ROUTES } from './mcp/server';
 import { MCP_PATH, mcpRoutes } from './routes/mcp';
+import { oidcRoutes } from './routes/oidc';
 import { photoRoutes } from './routes/photos';
 import { savedPlacesRoutes } from './routes/saved';
 import { shareRoutes } from './routes/share';
@@ -64,6 +67,10 @@ export interface BuildOptions {
   provider?: PlacesProvider;
   /** Replaces the Immich library of the configuration (tests). */
   photos?: PhotoLibrary;
+  /** Replaces fetch for the requests to the OIDC provider (tests). */
+  oidcFetch?: CustomFetch;
+  /** Receives the log even in the test environment, which otherwise logs nothing (tests). */
+  logStream?: { write: (line: string) => void };
 }
 
 export function createProvider(config: Config): PlacesProvider {
@@ -84,8 +91,9 @@ const GOOGLE = ['https://*.googleapis.com', 'https://*.gstatic.com', 'https://*.
 const SECRET_PATHS = /(\/api\/calendar|\/api\/public|\/share)\/[^/]+.*$/i;
 
 /**
- * A request URL as it may appear in the log: without the query (it carries place searches) and
- * without the secrets of calendar subscriptions and public links, which are in the path.
+ * A request URL as it may appear in the log: without the query (it carries place searches, and the code
+ * and state of an OIDC sign-in) and without the secrets of calendar subscriptions and public links,
+ * which are in the path.
  */
 export function logUrl(url: string): string {
   const path = url.split('?')[0]!;
@@ -101,22 +109,23 @@ export function logUrl(url: string): string {
 }
 
 export async function buildApp(config: Config, options: BuildOptions = {}): Promise<FastifyInstance> {
+  const logOptions = {
+    level: config.logLevel,
+    redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+    serializers: {
+      req: (req: { method: string; url: string; ip?: string }) => ({
+        method: req.method,
+        url: logUrl(req.url),
+        remoteAddress: req.ip,
+      }),
+    },
+  };
   const app = Fastify({
-    logger:
-      config.env === 'test'
+    logger: options.logStream
+      ? { ...logOptions, stream: options.logStream }
+      : config.env === 'test'
         ? false
-        : {
-            level: config.logLevel,
-            redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
-            serializers: {
-              req: (req: { method: string; url: string; ip?: string }) => ({
-                method: req.method,
-                url: logUrl(req.url),
-                remoteAddress: req.ip,
-              }),
-            },
-            ...(config.env === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
-          },
+        : { ...logOptions, ...(config.env === 'development' ? { transport: { target: 'pino-pretty' } } : {}) },
     // A hop count becomes "trust the n nearest proxies" (proxy-addr semantics).
     trustProxy:
       typeof config.trustProxy === 'number'
@@ -138,6 +147,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     saved: new SavedPlacesStore(db),
     photos: options.photos ?? (config.photos ? new ImmichLibrary(config.photos.url, config.photos.apiKey) : null),
     uploads: new UploadStorage(config.uploadsDir),
+    oidc: config.oidc ? new OidcClient(config.oidc, options.oidcFetch) : null,
   };
   const housekeeping = async () => {
     try {
@@ -158,6 +168,28 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     clearInterval(housekeepingTimer);
     if (!options.db) db.close();
   });
+  // Not refused at start-up: with accounts in place the combination is fine. On a fresh install nobody could get in.
+  if (config.oidc && !config.passwordLogin && config.setupToken && !config.oidc.allowedGroups && ctx.auth.countUsers() === 0) {
+    app.log.warn(
+      'No account exists and none can be created: with PASSWORD_LOGIN=false and SETUP_TOKEN set, the first account ' +
+        'comes through OIDC only with OIDC_ALLOWED_GROUPS. Set it, or remove SETUP_TOKEN or PASSWORD_LOGIN=false.',
+    );
+  }
+  // Discovery happens at the first sign-in; trying it once at start-up puts a wrong issuer into the log early.
+  // Never blocking: password sign-in has to work while the provider is down.
+  const oidc = ctx.oidc;
+  if (oidc) {
+    app.addHook('onListen', async () => {
+      void oidc.discover().then(
+        () => app.log.info({ issuer: config.oidc!.issuer }, 'OIDC provider discovered'),
+        (error: unknown) =>
+          app.log.warn(
+            { oidc: describeOidcError(error instanceof OidcError ? error.original : error), issuer: config.oidc!.issuer },
+            'OIDC provider discovery failed; retried at the next sign-in',
+          ),
+      );
+    });
+  }
 
   registerErrorHandler(app);
 
@@ -245,6 +277,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
 
   await app.register(async (api) => {
     await authRoutes(api, ctx);
+    await oidcRoutes(api, ctx);
     await placesRoutes(api, ctx);
     await tripRoutes(api, ctx);
     await extrasRoutes(api, ctx);

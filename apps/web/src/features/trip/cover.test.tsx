@@ -80,6 +80,8 @@ const config = (photos: AppConfig['photos']): AppConfig => ({
   registrationOpen: false,
   setupTokenRequired: false,
   photos,
+  oidc: null,
+  passwordLogin: true,
 });
 
 /** The planner, with a server that answers cover changes with `next` (the trip with its new cover). */

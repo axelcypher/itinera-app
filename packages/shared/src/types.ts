@@ -403,7 +403,35 @@ export interface AppConfig {
   setupTokenRequired: boolean;
   /** Photo library (Immich) for the signed-in user; null when it is not set up or not theirs. */
   photos: { webUrl: string } | null;
+  /** Sign-in through an OpenID Connect provider (Authentik), with its name for the button; null when not set up. */
+  oidc: {
+    name: string;
+    /**
+     * The provider account the signed-in user's account is linked to (its e-mail or username as of the last
+     * sign-in there, if the provider sent one), and whether unlinking would leave the account a way in; null when
+     * not linked or without a session.
+     */
+    linked: { account: string | null; canUnlink: boolean } | null;
+  } | null;
+  /** Sign-in and registration with e-mail and password; false only when OIDC is set up. */
+  passwordLogin: boolean;
 }
+
+/** Why a sign-in through OIDC came back to the login page (`/login?error=…`); the page has the messages. */
+export const OIDC_ERROR_CODES = [
+  'oidc_unavailable',
+  'oidc_expired',
+  'oidc_denied',
+  'oidc_failed',
+  'oidc_group',
+  'oidc_no_email',
+  'oidc_email_unverified',
+  'oidc_registration_closed',
+  'oidc_setup_token',
+  'oidc_already_linked',
+  'oidc_identity_taken',
+] as const;
+export type OidcErrorCode = (typeof OIDC_ERROR_CODES)[number];
 
 /** A personal access token for the API and the MCP endpoint (AI assistants); the secret itself is never listed. */
 export interface ApiToken {

@@ -1,16 +1,22 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bot, LogOut } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Bot, Check, Link2, LogOut, Unlink } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AssistantDialog } from '../features/account/AssistantDialog';
-import { api } from '../lib/api';
+import { api, errorMessage } from '../lib/api';
+import { leavePage } from '../lib/browser';
+import { keys, useConfig } from '../lib/queries';
 import { useMe } from '../lib/session';
-import { Menu } from './ui/Menu';
+import { Menu, type MenuItem } from './ui/Menu';
+import { useToast } from './ui/Toast';
 
 export function UserMenu() {
   const me = useMe();
+  const config = useConfig();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const location = useLocation();
+  const toast = useToast();
   const [assistant, setAssistant] = useState(false);
   const user = me.data;
   if (!user) return null;
@@ -22,12 +28,58 @@ export function UserMenu() {
     navigate('/login', { replace: true });
   };
 
+  // Links this account to the provider by signing in there once: the way to use it without trusting e-mails.
+  const link = async () => {
+    try {
+      leavePage(await api.oidcLink(`${location.pathname}${location.search}`));
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+  const unlink = async (name: string) => {
+    try {
+      await api.oidcUnlink();
+      await queryClient.invalidateQueries({ queryKey: keys.config });
+      toast.success(`Verknüpfung mit ${name} gelöst`);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  };
+  const oidc = config.data?.oidc;
+  const oidcItems: MenuItem[] = [];
+  if (oidc?.linked) {
+    const { account, canUnlink } = oidc.linked;
+    oidcItems.push({
+      // A state, not an action: reachable with the arrow keys and read out, but not clickable.
+      label: (
+        <>
+          Mit {oidc.name} verknüpft{account && ' '}
+          {account && <span className="block truncate text-xs">{account}</span>}
+        </>
+      ),
+      icon: <Check className="h-4 w-4" />,
+      onSelect: () => undefined,
+      disabled: 'focusable',
+    });
+    // Not offered when the account would have no way in left (no password, or password sign-in off).
+    if (canUnlink) {
+      oidcItems.push({
+        label: `Verknüpfung mit ${oidc.name} lösen`,
+        icon: <Unlink className="h-4 w-4" />,
+        onSelect: () => void unlink(oidc.name),
+      });
+    }
+  } else if (oidc) {
+    oidcItems.push({ label: `Mit ${oidc.name} verknüpfen`, icon: <Link2 className="h-4 w-4" />, onSelect: () => void link() });
+  }
+
   return (
     <>
       <Menu
         header={user.email}
         items={[
           { label: 'KI-Assistent (MCP)', icon: <Bot className="h-4 w-4" />, onSelect: () => setAssistant(true) },
+          ...oidcItems,
           'divider',
           { label: 'Abmelden', icon: <LogOut className="h-4 w-4" />, onSelect: () => void logout() },
         ]}

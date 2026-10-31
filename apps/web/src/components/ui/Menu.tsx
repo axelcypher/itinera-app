@@ -9,7 +9,11 @@ export interface MenuItem {
   icon?: ReactNode;
   onSelect: () => void;
   danger?: boolean;
-  disabled?: boolean;
+  /**
+   * true: skipped by the arrow keys. 'focusable': reachable and announced as unavailable (aria-disabled), for an
+   * entry that reports a state, so keyboard and screen-reader users get to hear it too.
+   */
+  disabled?: boolean | 'focusable';
   /** Makes the entry a radio item (one of several options, e.g. the travel mode). */
   checked?: boolean;
 }
@@ -98,15 +102,18 @@ export function Menu({ trigger, items, align = 'right', header }: MenuProps) {
                   role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
                   aria-checked={item.checked}
                   tabIndex={-1}
-                  disabled={item.disabled}
+                  disabled={item.disabled === true}
+                  aria-disabled={item.disabled === 'focusable' || undefined}
                   onClick={() => {
+                    if (item.disabled) return;
                     close();
                     focusTrigger();
                     item.onSelect();
                   }}
                   className={clsx(
                     'flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm hover:bg-gray-50 focus:bg-gray-100 focus:outline-none disabled:opacity-40',
-                    item.danger ? 'text-red-600' : 'text-ink',
+                    'aria-disabled:cursor-default aria-disabled:hover:bg-transparent aria-disabled:focus:bg-gray-50',
+                    item.danger ? 'text-red-600' : item.disabled === 'focusable' ? 'text-ink-muted' : 'text-ink',
                   )}
                 >
                   {item.icon && <span className="flex h-4 w-4 items-center justify-center text-ink-muted">{item.icon}</span>}

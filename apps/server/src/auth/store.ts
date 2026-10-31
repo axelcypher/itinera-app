@@ -12,6 +12,14 @@ interface UserRow {
 }
 
 const toUser = (row: UserRow): User => ({ id: row.id, email: row.email, name: row.name });
+
+/** A person at an OIDC provider: issuer and subject identify them, e-mail and username are only shown. */
+export interface IdentityRef {
+  issuer: string;
+  subject: string;
+  email: string | null;
+  username: string | null;
+}
 /** Secrets (session cookies, access tokens) are only stored as this hash. */
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -47,6 +55,52 @@ export class AuthStore {
   findByEmail(email: string): (User & { passwordHash: string }) | undefined {
     const row = this.db.prepare('SELECT * FROM users WHERE email = ?').get(email) as UserRow | undefined;
     return row ? { ...toUser(row), passwordHash: row.password_hash } : undefined;
+  }
+
+  /** The account an OIDC identity is linked to. */
+  findByIdentity(issuer: string, subject: string): User | undefined {
+    const row = this.db
+      .prepare('SELECT u.* FROM oidc_identities i JOIN users u ON u.id = i.user_id WHERE i.issuer = ? AND i.subject = ?')
+      .get(issuer, subject) as UserRow | undefined;
+    return row ? toUser(row) : undefined;
+  }
+
+  /** Whether the account is linked to an identity of this provider already (one per provider). */
+  hasIdentity(userId: string, issuer: string): boolean {
+    return !!this.linkedIdentity(userId, issuer);
+  }
+
+  /** What the provider called the person linked to this account, as of their last sign-in there. */
+  linkedIdentity(userId: string, issuer: string): { email: string | null; username: string | null } | undefined {
+    return this.db.prepare('SELECT email, username FROM oidc_identities WHERE user_id = ? AND issuer = ?').get(userId, issuer) as
+      { email: string | null; username: string | null } | undefined;
+  }
+
+  linkIdentity(userId: string, identity: IdentityRef): void {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO oidc_identities (issuer, subject, user_id, email, username, created_at, last_login_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(identity.issuer, identity.subject, userId, identity.email, identity.username, now, now);
+  }
+
+  /** Notes a sign-in, with the names the provider uses now. */
+  touchIdentity(identity: IdentityRef): void {
+    this.db
+      .prepare('UPDATE oidc_identities SET last_login_at = ?, email = ?, username = ? WHERE issuer = ? AND subject = ?')
+      .run(new Date().toISOString(), identity.email, identity.username, identity.issuer, identity.subject);
+  }
+
+  unlinkIdentity(userId: string, issuer: string): boolean {
+    return this.db.prepare('DELETE FROM oidc_identities WHERE user_id = ? AND issuer = ?').run(userId, issuer).changes > 0;
+  }
+
+  passwordHashOf(userId: string): string | undefined {
+    const row = this.db.prepare('SELECT password_hash FROM users WHERE id = ?').get(userId) as
+      { password_hash: string } | undefined;
+    return row?.password_hash;
   }
 
   /** Returns the raw token for the cookie; only its hash is stored, so a leaked database holds no usable sessions. */
