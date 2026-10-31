@@ -121,9 +121,9 @@ export class OidcClient {
       nonce: login.nonce,
       code_challenge: await client.calculatePKCECodeChallenge(login.codeVerifier),
       code_challenge_method: 'S256',
-      // A link must not quietly take whoever is signed in at the provider in this browser: the person signs in
-      // there again and sees which account it is (Authentik honours this without announcing it in discovery).
-      ...(linkUserId ? { prompt: 'login' } : {}),
+      // No prompt=login for links: Authentik sends a signed-in person to its authentication flow for it, which by
+      // default only admits signed-out people ("Der Flow gilt nicht für den aktuellen Nutzer"). Instead the app
+      // says which provider account it linked, with the way to undo it.
     });
   }
 

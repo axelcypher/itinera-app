@@ -37,6 +37,13 @@ export function safeReturnTo(value: unknown): string {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
+/** A (safe) return path with `?oidc=linked`: the page then says which provider account was just linked. */
+function withLinkedMarker(returnTo: string): string {
+  const url = new URL(returnTo, 'https://itinera.invalid');
+  url.searchParams.set('oidc', 'linked');
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 /**
  * The rate-limit bucket of a client address. IPv6 clients usually get a whole /64, so the bucket is that
  * network: one client could otherwise start sign-ins without limit and push other people's pending ones out.
@@ -246,7 +253,8 @@ export async function oidcRoutes(app: FastifyInstance, ctx: AppContext): Promise
         return backToLogin(reply, error.code);
       }
       request.log.info({ userId: login.linkUserId }, 'linked through OIDC');
-      return reply.redirect(login.returnTo, 302);
+      // The marker lets the page say which provider account was linked (whoever was signed in there).
+      return reply.redirect(withLinkedMarker(login.returnTo), 302);
     }
 
     let account: { user: User; outcome: Outcome };

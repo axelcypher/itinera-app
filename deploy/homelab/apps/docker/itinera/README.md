@@ -106,9 +106,10 @@ Then in this stack, in one change:
    keys (the keys without the issuer stop the app at start-up, like `IMMICH_API_KEY` without `IMMICH_URL`).
 3. Deploy. The log shows `OIDC provider discovered` (or why discovery failed; password sign-in keeps working).
 4. **Link the existing account** (recommended): sign in with the password, open the user menu (top right) and choose
-   **Mit Authentik verknüpfen**. Authentik asks for a fresh sign-in (`prompt=login`, which Authentik honours even
-   though its discovery document does not list it), so the person sees which Authentik account they link, rather
-   than whoever happens to be signed in there in this browser. From then on **Mit Authentik anmelden** on the login
+   **Mit Authentik verknüpfen**. It links the Authentik account signed in in this browser (or signing in there), and
+   back in the app a notice names it, so a wrong one can be unlinked at once. No `prompt=login`: Authentik sends a
+   signed-in person to its authentication flow for it, which by default only admits signed-out people ("Der Flow gilt
+   nicht für den aktuellen Nutzer"). From then on **Mit Authentik anmelden** on the login
    page opens this account, and the user menu shows the linked Authentik account (its e-mail, or its username). The
    e-mail addresses need not match, and nothing has to be trusted. **Verknüpfung mit Authentik lösen** undoes it; it
    is only offered (and the server only accepts it) while the account keeps its password as a way in, so nobody locks

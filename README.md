@@ -121,10 +121,11 @@ sonst jemand eine eingetragene Adresse zuerst registrieren.
 2. `PUBLIC_URL`, `OIDC_ISSUER` (genau wie im Discovery-Dokument, mit Schrägstrich am Ende), `OIDC_CLIENT_ID` und
    `OIDC_CLIENT_SECRET` setzen; optional `OIDC_NAME` (Beschriftung des Knopfs), `OIDC_ALLOWED_GROUPS`.
 3. Die Anmeldeseite zeigt dann **Mit Authentik anmelden** über dem Passwortformular.
-4. Vorhandene Konten: mit Passwort anmelden und im Benutzermenü **Mit Authentik verknüpfen** wählen. Authentik fragt
-   dabei erneut nach der Anmeldung (`prompt=login`), damit nicht stillschweigend das gerade dort angemeldete Konto
-   verknüpft wird. Danach führt der Knopf auf der Anmeldeseite in genau dieses Konto, und das Benutzermenü zeigt, mit
-   welchem Authentik-Konto (E-Mail oder Benutzername) es verknüpft ist. **Verknüpfung mit Authentik lösen** gibt es nur,
+4. Vorhandene Konten: mit Passwort anmelden und im Benutzermenü **Mit Authentik verknüpfen** wählen. Verknüpft wird
+   das Konto, das in diesem Browser bei Authentik angemeldet ist (oder sich dort anmeldet); zurück in der App sagt ein
+   Hinweis, welches es war. Ein erzwungenes erneutes Anmelden (`prompt=login`) lehnt Authentik für angemeldete Nutzer
+   ab („Der Flow gilt nicht für den aktuellen Nutzer“). Danach führt der Knopf auf der Anmeldeseite in genau dieses
+   Konto, und das Benutzermenü zeigt, mit welchem Authentik-Konto (E-Mail oder Benutzername) es verknüpft ist. **Verknüpfung mit Authentik lösen** gibt es nur,
    solange das Konto ein Passwort als Zugang behält.
 
 Wer sich so anmeldet, wird über Issuer und Subject wiedererkannt, nicht über die E-Mail-Adresse; ein Konto ist mit

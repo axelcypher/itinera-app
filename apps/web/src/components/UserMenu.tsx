@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Bot, Check, Link2, LogOut, Unlink } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -18,6 +18,28 @@ export function UserMenu() {
   const location = useLocation();
   const toast = useToast();
   const [assistant, setAssistant] = useState(false);
+  const [justLinked, setJustLinked] = useState(false);
+
+  // Back from the provider after "verknüpfen" (`?oidc=linked`): it linked whoever is signed in there, so say who.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('oidc') !== 'linked') return;
+    params.delete('oidc');
+    const search = params.toString();
+    navigate({ pathname: location.pathname, search: search ? `?${search}` : '', hash: location.hash }, { replace: true });
+    setJustLinked(true);
+    void queryClient.invalidateQueries({ queryKey: keys.config });
+  }, [location, navigate, queryClient]);
+  const linked = config.data?.oidc?.linked;
+  useEffect(() => {
+    if (!justLinked || config.isFetching || !linked) return;
+    setJustLinked(false);
+    const name = config.data!.oidc!.name;
+    toast.info(
+      `Mit ${name} verknüpft${linked.account ? `: ${linked.account}` : ''}. Nicht dein Konto? Im Benutzermenü wieder lösen.`,
+    );
+  }, [justLinked, config.isFetching, config.data, linked, toast]);
+
   const user = me.data;
   if (!user) return null;
 

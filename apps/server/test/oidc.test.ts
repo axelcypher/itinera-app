@@ -172,8 +172,8 @@ class Browser {
     const response = await this.post('/api/auth/oidc/link', { returnTo });
     expect(response.statusCode).toBe(200);
     const url = (response.json() as { url: string }).url;
-    // The person signs in at the provider again, instead of linking whoever is signed in there.
-    expect(new URL(url).searchParams.get('prompt')).toBe('login');
+    // No prompt=login: Authentik refuses it for a signed-in person; the app names the linked account instead.
+    expect(new URL(url).searchParams.has('prompt')).toBe(false);
     return this.get(provider.authorize(url));
   }
 
@@ -448,7 +448,7 @@ describe('sign-in through OIDC', () => {
     // Another address at the provider, not even verified: the session vouches for the account instead.
     provider.person = { sub: 'ak-1', email: 'anders@example.com', email_verified: false };
     const linked = await browser.link(provider, '/trips/€');
-    expect(redirectOf(linked)).toBe('/trips/%E2%82%AC');
+    expect(redirectOf(linked)).toBe('/trips/%E2%82%AC?oidc=linked');
     expect(linked.cookies.find((c) => c.name === 'itinera_session')).toBeUndefined();
     expect(await browser.me()).toEqual(account);
     expect(identities()).toEqual([{ issuer: ISSUER, subject: 'ak-1', user_id: account.id }]);
@@ -461,8 +461,10 @@ describe('sign-in through OIDC', () => {
     expect(redirectOf(await elsewhere.signIn(provider))).toBe('/');
     expect(await elsewhere.me()).toEqual(account);
     expect(await linkedAs()).toEqual({ account: 'neu@example.com', canUnlink: true });
-    // Linking again is fine; a different identity is not.
-    expect(redirectOf(await browser.link(provider))).toBe('/trips/abc');
+    // Linking again is fine (an existing query and anchor stay); a different identity is not.
+    expect(redirectOf(await browser.link(provider, '/trips/abc?ansicht=karte#tag-2'))).toBe(
+      '/trips/abc?ansicht=karte&oidc=linked#tag-2',
+    );
     provider.person = { sub: 'ak-2', email: 'konto@example.com', email_verified: true };
     expect(redirectOf(await browser.link(provider))).toBe('/login?error=oidc_already_linked');
   });
@@ -506,7 +508,7 @@ describe('sign-in through OIDC', () => {
     await browser.post('/api/auth/register', { email: 'konto@example.com', name: 'Konto', password: 'geheim-genug' });
     // Without an e-mail address the username stands for the provider account.
     provider.person = { sub: 'ak-1', preferred_username: 'reisende' };
-    expect(redirectOf(await browser.link(provider))).toBe('/trips/abc');
+    expect(redirectOf(await browser.link(provider))).toBe('/trips/abc?oidc=linked');
     expect(((await browser.get('/api/config')).json() as AppConfig).oidc?.linked).toEqual({
       account: 'reisende',
       canUnlink: true,

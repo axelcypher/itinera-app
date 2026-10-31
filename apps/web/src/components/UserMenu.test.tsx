@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '@itinera/shared';
 import { leavePage } from '../lib/browser';
@@ -30,7 +30,11 @@ const CONFIG: AppConfig = {
 const LINKED: AppConfig = { ...CONFIG, oidc: { name: 'Authentik', linked: { account: 'b@example.com', canUnlink: true } } };
 
 /** The menu of a signed-in user; the server answers /api/config with `config` (which unlinking changes). */
-function renderMenu(config: AppConfig, link: () => Response = () => json({ url: 'https://auth.example.net/authorize?x=1' })) {
+function renderMenu(
+  config: AppConfig,
+  link: () => Response = () => json({ url: 'https://auth.example.net/authorize?x=1' }),
+  entry = '/trips/abc?tab=map',
+) {
   let current = config;
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/auth/me') return json({ user: { id: 'u1', email: 'reisende@example.com', name: 'Reisende' } });
@@ -47,13 +51,20 @@ function renderMenu(config: AppConfig, link: () => Response = () => json({ url: 
   render(
     <QueryClientProvider client={client}>
       <ToastProvider>
-        <MemoryRouter initialEntries={['/trips/abc?tab=map']}>
+        <MemoryRouter initialEntries={[entry]}>
           <UserMenu />
+          <Address />
         </MemoryRouter>
       </ToastProvider>
     </QueryClientProvider>,
   );
   return fetchMock;
+}
+
+/** The router's current address, to see the menu tidy it up. */
+function Address() {
+  const location = useLocation();
+  return <output aria-label="Adresse">{`${location.pathname}${location.search}${location.hash}`}</output>;
 }
 
 afterEach(() => {
@@ -119,6 +130,14 @@ describe('UserMenu', () => {
     await user.click(await screen.findByRole('button', { name: 'Benutzermenü' }));
     expect(await screen.findByRole('menuitem', { name: 'Mit Authentik verknüpft' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /lösen/ })).not.toBeInTheDocument();
+  });
+
+  it('says which provider account was linked when back from the provider, and tidies the address', async () => {
+    renderMenu(LINKED, undefined, '/trips/abc?tab=map&oidc=linked#tag-2');
+    expect(
+      await screen.findByText('Mit Authentik verknüpft: b@example.com. Nicht dein Konto? Im Benutzermenü wieder lösen.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Adresse' })).toHaveTextContent('/trips/abc?tab=map#tag-2');
   });
 
   it('offers no linking without a provider', async () => {
