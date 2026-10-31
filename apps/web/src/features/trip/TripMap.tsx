@@ -464,7 +464,8 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   };
 
   return (
-    <div className="relative h-full">
+    // The container the statistics lay out by (their map-wide variant is a container query on this width).
+    <div className="relative h-full [container-type:inline-size]">
       <GoogleMap
         mapId={mapId}
         defaultCenter={fallback}

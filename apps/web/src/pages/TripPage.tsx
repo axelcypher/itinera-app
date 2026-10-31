@@ -129,7 +129,10 @@ function TripLayout({ trip }: { trip: TripDetail }) {
           tabIndex={-1}
           onScroll={onPlanScroll}
           className={clsx(
-            'scrollbar-thin w-full shrink-0 overflow-y-auto lg:w-[540px] xl:w-[600px]',
+            // relative: absolutely positioned bits deep in the plan (sr-only status texts of the legs) are placed
+            // and clipped here; otherwise they hang off the page at their place in the long list and the whole
+            // page scrolls.
+            'scrollbar-thin relative w-full shrink-0 overflow-y-auto lg:w-[540px] xl:w-[600px]',
             ui.mobileMap ? 'hidden lg:block' : 'block',
           )}
         >

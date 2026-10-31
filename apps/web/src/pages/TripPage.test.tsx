@@ -97,6 +97,9 @@ describe('TripPage', () => {
     // The hotel shows up in the day it is checked into.
     expect(within(day).getByText('Check-in 15:00')).toBeInTheDocument();
     expect(await screen.findByText('Karte nicht verfügbar')).toBeInTheDocument();
+    // The plan scrolls on its own and holds its absolutely positioned bits (the legs' sr-only status texts):
+    // unpositioned, they hung off the page at their place in the list and made the whole page scroll.
+    expect(screen.getByRole('main')).toHaveClass('relative', 'overflow-y-auto');
   });
 
   it('shows day totals only for legs that still exist', async () => {

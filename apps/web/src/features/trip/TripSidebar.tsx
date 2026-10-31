@@ -62,7 +62,7 @@ export function TripSidebar({ trip }: { trip: TripDetail }) {
   return (
     <nav
       aria-label="Reise-Navigation"
-      className="scrollbar-thin flex w-56 shrink-0 flex-col overflow-y-auto border-r border-gray-100 px-3 py-5"
+      className="scrollbar-thin relative flex w-56 shrink-0 flex-col overflow-y-auto border-r border-gray-100 px-3 py-5"
     >
       <NavGroup
         icon={<LayoutList className="h-4 w-4" />}

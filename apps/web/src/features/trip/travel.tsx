@@ -178,7 +178,7 @@ export function TravelLeg({
   };
 
   return (
-    <div className="py-1 pl-[46px] text-xs text-ink-muted">
+    <div className="relative py-1 pl-[46px] text-xs text-ink-muted">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {lodging && (
           <>
@@ -343,6 +343,7 @@ export function TravelLeg({
           .
         </p>
       )}
+      {/* sr-only is absolutely positioned: the row (relative) holds it, wherever the row is rendered. */}
       <span role="status" className="sr-only">
         {announcement}
       </span>
