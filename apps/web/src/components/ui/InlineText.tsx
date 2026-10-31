@@ -7,6 +7,8 @@ interface InlineTextProps {
   onSave: (value: string) => unknown;
   placeholder?: string;
   multiline?: boolean;
+  /** A single line that wraps instead of being cut off (long titles on phones): Enter still saves. */
+  wrap?: boolean;
   className?: string;
   maxLength?: number;
   ariaLabel: string;
@@ -23,6 +25,7 @@ export function InlineText({
   onSave,
   placeholder,
   multiline,
+  wrap,
   className,
   maxLength,
   ariaLabel,
@@ -38,14 +41,15 @@ export function InlineText({
     if (!focused.current) setDraft(value);
   }, [value]);
 
+  const textarea = multiline || wrap;
   useLayoutEffect(() => {
     // Grow the textarea with its content.
     const el = ref.current;
-    if (multiline && el) {
+    if (textarea && el) {
       el.style.height = 'auto';
       el.style.height = `${el.scrollHeight}px`;
     }
-  }, [draft, multiline]);
+  }, [draft, textarea]);
 
   const commit = () => {
     focused.current = false;
@@ -89,8 +93,13 @@ export function InlineText({
     onKeyDown,
     className: clsx('inline-edit', className),
   };
-  return multiline ? (
-    <textarea {...shared} rows={1} onChange={(e) => setDraft(e.target.value)} />
+  return textarea ? (
+    <textarea
+      {...shared}
+      rows={1}
+      // A wrapping single line takes no line breaks (pasted ones become spaces).
+      onChange={(e) => setDraft(multiline ? e.target.value : e.target.value.replace(/\s*\n\s*/g, ' '))}
+    />
   ) : (
     <input {...shared} onChange={(e) => setDraft(e.target.value)} />
   );

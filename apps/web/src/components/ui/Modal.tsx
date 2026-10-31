@@ -13,7 +13,8 @@ interface ModalProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
 }
 
-const SIZES = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-5xl' };
+// From sm up: below it a dialog is a full-width sheet at the bottom, whatever its size.
+const SIZES = { sm: 'sm:max-w-sm', md: 'sm:max-w-lg', lg: 'sm:max-w-2xl', xl: 'sm:max-w-5xl' };
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -69,7 +70,12 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: M
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={clsx('flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-pop sm:rounded-2xl', SIZES[size])}
+        // dvh: the height actually visible (browser bars, and the keyboard with interactive-widget in
+        // index.html), so the footer's buttons stay on screen; vh can be taller than what a phone shows.
+        className={clsx(
+          'flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white shadow-pop supports-[height:1dvh]:max-h-[92dvh] sm:rounded-2xl',
+          SIZES[size],
+        )}
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-4 border-b border-gray-100 px-5 py-4">
@@ -80,8 +86,8 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: M
             <X className="h-5 w-5" />
           </IconButton>
         </div>
-        <div className="scrollbar-thin overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-gray-100 px-5 py-3">{footer}</div>}
+        <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        {footer && <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-gray-100 px-5 py-3">{footer}</div>}
       </div>
     </div>,
     document.body,

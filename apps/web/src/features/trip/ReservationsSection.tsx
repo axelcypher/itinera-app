@@ -77,7 +77,9 @@ export function ReservationsSection({ trip, actions, onOpen }: ReservationsSecti
         })}
       </div>
       {trip.reservations.length > 0 && (
-        <div className="mb-4 grid gap-2">
+        // grid-cols-1 (minmax(0, 1fr)): an implicit auto column would grow to a card's unwrapped
+        // address and push the whole plan sideways on phones.
+        <div className="mb-4 grid grid-cols-1 gap-2">
           {trip.reservations.map((r) => (
             <ReservationCard key={r.id} trip={trip} reservation={r} onOpen={() => onOpen(r, r.type)} />
           ))}

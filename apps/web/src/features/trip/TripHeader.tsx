@@ -35,11 +35,12 @@ export function TripHeader({ trip, actions, onEditDates }: { trip: TripDetail; a
         <div className="rounded-2xl bg-white p-5 shadow-pop">
           <InlineText
             required
+            wrap
             value={trip.title}
             ariaLabel="Name der Reise"
             maxLength={120}
             onSave={(title) => actions.updateTrip({ title })}
-            className="text-3xl font-extrabold leading-tight"
+            className="text-2xl font-extrabold leading-tight sm:text-3xl"
           />
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-muted">
             <button onClick={onEditDates} className="inline-flex items-center gap-1.5 font-semibold hover:text-ink">

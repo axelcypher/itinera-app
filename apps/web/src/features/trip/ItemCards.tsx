@@ -119,7 +119,11 @@ function DragHandle({
       aria-label={label}
       className="group/handle relative flex cursor-grab touch-none items-start active:cursor-grabbing"
     >
-      <GripVertical className={clsx('absolute -left-5 top-1.5 h-4 w-4 text-ink-soft transition-opacity', REVEAL)} aria-hidden />
+      {/* Left of the marker, in the plan's margin; on phones that margin is too narrow and the marker itself is the grip. */}
+      <GripVertical
+        className={clsx('absolute -left-5 top-1.5 hidden h-4 w-4 text-ink-soft transition-opacity sm:block', REVEAL)}
+        aria-hidden
+      />
       {children}
     </button>
   );
@@ -312,7 +316,8 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                 className="min-w-0 flex-1 text-left"
                 aria-expanded={expanded}
               >
-                <h4 className="truncate font-bold leading-snug">{place.name}</h4>
+                {/* Two lines before it is cut: on a phone the time and the photo leave a name little room. */}
+                <h4 className="line-clamp-2 break-words font-bold leading-snug">{place.name}</h4>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
                   {item.hiddenOnMap && (
                     <span className="inline-flex items-center gap-0.5 font-semibold" title="Auf der Karte ausgeblendet">
@@ -367,7 +372,12 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
               <PlacePhotoStrip trip={trip} photos={photos} placeName={place.name} webUrl={library.webUrl} actions={actions} />
             )}
           </div>
-          <PlacePhoto photoName={place.photoName} alt={place.name} width={200} className="h-20 w-20 shrink-0 rounded-lg" />
+          <PlacePhoto
+            photoName={place.photoName}
+            alt={place.name}
+            width={200}
+            className="h-16 w-16 shrink-0 rounded-lg sm:h-20 sm:w-20"
+          />
         </div>
         {expanded && <PlaceDetailsPanel place={place} date={date ?? null} />}
         <MapHoverRing itemId={item.id} />

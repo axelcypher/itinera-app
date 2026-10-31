@@ -72,6 +72,33 @@ describe('Modal', () => {
     await user.click(screen.getByRole('button', { name: 'Schließen' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('is a full-width sheet on phones: its width limit only applies from sm up', () => {
+    render(
+      <Modal open onClose={() => undefined} title="Dialog" size="sm">
+        Inhalt
+      </Modal>,
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveClass('w-full', 'sm:max-w-sm');
+    expect(dialog).not.toHaveClass('max-w-sm');
+  });
+});
+
+describe('InlineText that wraps', () => {
+  it('wraps a long single line, saves on Enter and takes no line breaks', async () => {
+    const onSave = vi.fn();
+    render(<InlineText wrap value="Japan 2026" onSave={onSave} ariaLabel="Titel" />);
+    const user = userEvent.setup();
+    const field = screen.getByLabelText('Titel');
+    expect(field.tagName).toBe('TEXTAREA');
+    await user.clear(field);
+    await user.paste('Japan 2026 -\nTokyo | Kyoto');
+    expect(field).toHaveValue('Japan 2026 - Tokyo | Kyoto');
+    await user.keyboard('{Enter}');
+    expect(onSave).toHaveBeenCalledWith('Japan 2026 - Tokyo | Kyoto');
+    expect(field).not.toHaveFocus();
+  });
 });
 
 describe('InlineText with a failing save', () => {
