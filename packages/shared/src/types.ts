@@ -403,11 +403,16 @@ export interface AppConfig {
   setupTokenRequired: boolean;
   /** Photo library (Immich) for the signed-in user; null when it is not set up or not theirs. */
   photos: { webUrl: string } | null;
-  /**
-   * Sign-in through an OpenID Connect provider (Authentik), with its name for the button and whether the signed-in
-   * user's account is linked to it (false without a session); null when not set up.
-   */
-  oidc: { name: string; linked: boolean } | null;
+  /** Sign-in through an OpenID Connect provider (Authentik), with its name for the button; null when not set up. */
+  oidc: {
+    name: string;
+    /**
+     * The provider account the signed-in user's account is linked to (its e-mail or username as of the last
+     * sign-in there, if the provider sent one), and whether unlinking would leave the account a way in; null when
+     * not linked or without a session.
+     */
+    linked: { account: string | null; canUnlink: boolean } | null;
+  } | null;
   /** Sign-in and registration with e-mail and password; false only when OIDC is set up. */
   passwordLogin: boolean;
 }

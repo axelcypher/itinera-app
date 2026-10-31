@@ -168,6 +168,13 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     clearInterval(housekeepingTimer);
     if (!options.db) db.close();
   });
+  // Not refused at start-up: with accounts in place the combination is fine. On a fresh install nobody could get in.
+  if (config.oidc && !config.passwordLogin && config.setupToken && !config.oidc.allowedGroups && ctx.auth.countUsers() === 0) {
+    app.log.warn(
+      'No account exists and none can be created: with PASSWORD_LOGIN=false and SETUP_TOKEN set, the first account ' +
+        'comes through OIDC only with OIDC_ALLOWED_GROUPS. Set it, or remove SETUP_TOKEN or PASSWORD_LOGIN=false.',
+    );
+  }
   // Discovery happens at the first sign-in; trying it once at start-up puts a wrong issuer into the log early.
   // Never blocking: password sign-in has to work while the provider is down.
   const oidc = ctx.oidc;

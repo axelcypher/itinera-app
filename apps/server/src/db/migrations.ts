@@ -292,10 +292,14 @@ export const migrations: Migration[] = [
       -- An account at an OpenID Connect provider (Authentik), known by the provider's issuer and the subject it
       -- names the person with: the e-mail address may change there, the subject does not.
       -- Accounts created this way have no password (password_hash holds a marker no password matches).
+      -- email and username are what the provider called the person at the last sign-in, shown to tell which
+      -- provider account is linked; they identify nothing.
       CREATE TABLE oidc_identities (
         issuer TEXT NOT NULL,
         subject TEXT NOT NULL,
         user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        email TEXT,
+        username TEXT,
         created_at TEXT NOT NULL,
         last_login_at TEXT NOT NULL,
         PRIMARY KEY (issuer, subject)

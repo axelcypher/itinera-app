@@ -1,5 +1,6 @@
 import * as client from 'openid-client';
 import type { OidcConfig } from '../config';
+import type { IdentityRef } from './store';
 
 /** How long a sign-in at the provider may take, from the button back to the app. */
 export const OIDC_LOGIN_TTL_MS = 10 * 60 * 1000;
@@ -23,10 +24,7 @@ export interface PendingLogin {
 }
 
 /** The person as the provider vouched for them in a verified ID token (and its userinfo). */
-export interface OidcIdentity {
-  issuer: string;
-  subject: string;
-  email: string | null;
+export interface OidcIdentity extends IdentityRef {
   emailVerified: boolean;
   name: string | null;
   /** Null when the provider sent no `groups` claim. */
@@ -123,6 +121,9 @@ export class OidcClient {
       nonce: login.nonce,
       code_challenge: await client.calculatePKCECodeChallenge(login.codeVerifier),
       code_challenge_method: 'S256',
+      // A link must not quietly take whoever is signed in at the provider in this browser: the person signs in
+      // there again and sees which account it is (Authentik honours this without announcing it in discovery).
+      ...(linkUserId ? { prompt: 'login' } : {}),
     });
   }
 
@@ -174,6 +175,7 @@ export class OidcClient {
         email: text(claims.email),
         emailVerified: claims.email_verified === true || claims.email_verified === 'true',
         name: text(claims.name) ?? text(claims.preferred_username),
+        username: text(claims.preferred_username),
         groups: Array.isArray(claims.groups) ? claims.groups.filter((group) => typeof group === 'string') : null,
       };
     } catch (error) {

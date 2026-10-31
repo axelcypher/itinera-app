@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { registerSchema, type OidcErrorCode, type User } from '@itinera/shared';
+import { registerSchema, type AppConfig, type OidcErrorCode, type User } from '@itinera/shared';
 import { describeOidcError, OIDC_LOGIN_TTL_MS, OidcError, type OidcIdentity } from '../auth/oidc';
-import { NO_PASSWORD } from '../auth/password';
+import { hasPassword, NO_PASSWORD } from '../auth/password';
 import { OIDC_CALLBACK_PATH, type OidcConfig } from '../config';
 import { requireUser, type AppContext } from '../context';
 import { HttpError, parse } from '../http/errors';
@@ -87,7 +87,7 @@ function accountFor(ctx: AppContext, oidc: OidcConfig, identity: OidcIdentity): 
   return ctx.db.transaction((): { user: User; outcome: Outcome } => {
     const known = ctx.auth.findByIdentity(identity.issuer, identity.subject);
     if (known) {
-      ctx.auth.touchIdentity(identity.issuer, identity.subject);
+      ctx.auth.touchIdentity(identity);
       return { user: known, outcome: 'known' };
     }
     const email = registerSchema.shape.email.safeParse(identity.email);
@@ -98,7 +98,7 @@ function accountFor(ctx: AppContext, oidc: OidcConfig, identity: OidcIdentity): 
       if (!identity.emailVerified && !oidc.trustEmail) throw new Refusal('oidc_email_unverified');
       // Its owner signs in with the identity linked already; another one with the same address is somebody else.
       if (ctx.auth.hasIdentity(existing.id, identity.issuer)) throw new Refusal('oidc_already_linked');
-      ctx.auth.linkIdentity(existing.id, identity.issuer, identity.subject);
+      ctx.auth.linkIdentity(existing.id, identity);
       return { user: { id: existing.id, email: existing.email, name: existing.name }, outcome: 'linked' };
     }
     // The same rules as the registration form: the first account always, more only with ALLOW_REGISTRATION.
@@ -108,7 +108,7 @@ function accountFor(ctx: AppContext, oidc: OidcConfig, identity: OidcIdentity): 
     if (ctx.config.setupToken && ctx.auth.countUsers() === 0 && !oidc.allowedGroups) throw new Refusal('oidc_setup_token');
     const name = (identity.name ?? email.data.split('@')[0]!).slice(0, 100);
     const user = ctx.auth.createUser(email.data, name, NO_PASSWORD);
-    ctx.auth.linkIdentity(user.id, identity.issuer, identity.subject);
+    ctx.auth.linkIdentity(user.id, identity);
     return { user, outcome: 'created' };
   })();
 }
@@ -120,11 +120,28 @@ function linkTo(ctx: AppContext, oidc: OidcConfig, userId: string, identity: Oid
     const known = ctx.auth.findByIdentity(identity.issuer, identity.subject);
     if (known) {
       if (known.id !== userId) throw new Refusal('oidc_identity_taken');
+      ctx.auth.touchIdentity(identity);
       return;
     }
     if (ctx.auth.hasIdentity(userId, identity.issuer)) throw new Refusal('oidc_already_linked');
-    ctx.auth.linkIdentity(userId, identity.issuer, identity.subject);
+    ctx.auth.linkIdentity(userId, identity);
   })();
+}
+
+/** Whether the account could still sign in without its provider identity: with its own password, if allowed. */
+export function mayUnlink(ctx: AppContext, userId: string): boolean {
+  return ctx.config.passwordLogin && hasPassword(ctx.auth.passwordHashOf(userId) ?? '');
+}
+
+/** The provider for /api/config: its name, and the signed-in user's link to it. */
+export function oidcStatus(ctx: AppContext, user: User | null): AppConfig['oidc'] {
+  const oidc = ctx.config.oidc;
+  if (!oidc) return null;
+  const identity = user ? ctx.auth.linkedIdentity(user.id, oidc.issuer) : undefined;
+  return {
+    name: oidc.name,
+    linked: user && identity ? { account: identity.email ?? identity.username, canUnlink: mayUnlink(ctx, user.id) } : null,
+  };
 }
 
 /** The query string of a request URL, as the provider sent it. */
@@ -136,7 +153,7 @@ const searchOf = (url: string) => {
 const linkSchema = z.object({ returnTo: z.string().max(1000).optional() });
 
 /**
- * Browser routes: they answer with redirects, never JSON (except the link start), and refuse access tokens like
+ * Browser routes: they answer with redirects, never JSON (except linking and unlinking), and refuse access tokens like
  * every other /api/auth route. The callback is a plain GET from the provider, so it needs no CSRF header; the
  * pending login of its `state`, bound to this browser's cookie, protects it instead.
  */
@@ -180,6 +197,21 @@ export async function oidcRoutes(app: FastifyInstance, ctx: AppContext): Promise
     return reply.header('Cache-Control', 'no-store').send({ url: url.href });
   });
 
+  // Unlinking may not lock the account out: it has to keep a way in, which can only be its password.
+  app.delete('/api/auth/oidc/link', async (request, reply) => {
+    const user = requireUser(request);
+    if (!ctx.auth.hasIdentity(user.id, oidc.issuer)) {
+      throw new HttpError(404, 'not_linked', `Das Konto ist nicht mit ${oidc.name} verknüpft`);
+    }
+    if (!mayUnlink(ctx, user.id)) {
+      const reason = ctx.config.passwordLogin ? 'Das Konto hat kein Passwort.' : 'Die Anmeldung mit Passwort ist abgeschaltet.';
+      throw new HttpError(409, 'last_way_in', `Ohne die Verknüpfung könntest du dich nicht mehr anmelden: ${reason}`);
+    }
+    ctx.auth.unlinkIdentity(user.id, oidc.issuer);
+    request.log.info({ userId: user.id }, 'OIDC link removed');
+    return reply.status(204).send();
+  });
+
   // The URL carries the code and state: logUrl keeps the query out of the request log.
   app.get(OIDC_CALLBACK_PATH, { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
     void reply.header('Cache-Control', 'no-store');
@@ -187,7 +219,8 @@ export async function oidcRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const login = client.take(typeof query.state === 'string' ? query.state : undefined, request.cookies[OIDC_COOKIE]);
     void reply.clearCookie(OIDC_COOKIE, cookieOptions);
     if (!login) return backToLogin(reply, 'oidc_expired');
-    // A link belongs to the session that asked for it; signed out (or another account) meanwhile, it links nothing.
+    // A link belongs to the account that asked for it: if this browser was signed out, or signed in to another
+    // account, in the meantime, it links nothing.
     if (login.linkUserId && request.user?.id !== login.linkUserId) return backToLogin(reply, 'oidc_expired');
     if (query.error !== undefined) {
       const error = typeof query.error === 'string' ? query.error.slice(0, 64) : 'invalid';

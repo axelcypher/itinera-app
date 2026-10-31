@@ -4,6 +4,7 @@ import { autocompleteQuerySchema, photoNameSchema, placeIdSchema, sessionTokenSc
 import { GOOGLE_RATE_LIMIT, PHOTO_RATE_LIMIT, requireUser, type AppContext } from '../context';
 import { notFound, parse } from '../http/errors';
 import { registrationOpen } from './auth';
+import { oidcStatus } from './oidc';
 import { mayUsePhotos } from './photos';
 
 const photoQuerySchema = z.object({
@@ -24,12 +25,7 @@ export async function placesRoutes(app: FastifyInstance, ctx: AppContext): Promi
       registrationOpen: registrationOpen(ctx),
       setupTokenRequired: ctx.config.setupToken !== null,
       photos: request.user && ctx.config.photos && mayUsePhotos(ctx, request.user) ? { webUrl: ctx.config.photos.webUrl } : null,
-      oidc: ctx.config.oidc
-        ? {
-            name: ctx.config.oidc.name,
-            linked: !!request.user && ctx.auth.hasIdentity(request.user.id, ctx.config.oidc.issuer),
-          }
-        : null,
+      oidc: oidcStatus(ctx, request.user),
       passwordLogin: ctx.config.passwordLogin,
     };
   });

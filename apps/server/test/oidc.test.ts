@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppConfig } from '@itinera/shared';
 import { CSRF_HEADER, CSRF_VALUE } from '../src/app';
 import { OidcClient } from '../src/auth/oidc';
+import { hashPassword } from '../src/auth/password';
 import { loadConfig } from '../src/config';
 import { networkOf, safeReturnTo } from '../src/routes/oidc';
 import { createTestApp, type TestApp } from './helpers';
@@ -131,13 +132,13 @@ class Browser {
 
   constructor(private readonly t: TestApp) {}
 
-  async request(method: 'GET' | 'POST', url: string, payload?: object, headers: Record<string, string> = {}) {
+  async request(method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object, headers: Record<string, string> = {}) {
     const cookie = [...this.cookies].map(([name, value]) => `${name}=${value}`).join('; ');
     const response = await this.t.app.inject({
       method,
       url,
       payload,
-      headers: { ...(method === 'POST' ? { [CSRF_HEADER]: CSRF_VALUE } : {}), ...(cookie ? { cookie } : {}), ...headers },
+      headers: { ...(method !== 'GET' ? { [CSRF_HEADER]: CSRF_VALUE } : {}), ...(cookie ? { cookie } : {}), ...headers },
     });
     for (const set of response.cookies as { name: string; value: string; expires?: Date }[]) {
       if (!set.value || (set.expires && set.expires.getTime() <= Date.now())) {
@@ -170,7 +171,10 @@ class Browser {
   async link(provider: FakeProvider, returnTo = '/trips/abc') {
     const response = await this.post('/api/auth/oidc/link', { returnTo });
     expect(response.statusCode).toBe(200);
-    return this.get(provider.authorize((response.json() as { url: string }).url));
+    const url = (response.json() as { url: string }).url;
+    // The person signs in at the provider again, instead of linking whoever is signed in there.
+    expect(new URL(url).searchParams.get('prompt')).toBe('login');
+    return this.get(provider.authorize(url));
   }
 
   async me() {
@@ -325,7 +329,7 @@ describe('sign-in through OIDC', () => {
   it('tells the web app about the provider', async () => {
     const browser = await setup({ OIDC_NAME: 'Homelab' });
     const config = (await browser.get('/api/config')).json() as AppConfig;
-    expect(config).toMatchObject({ oidc: { name: 'Homelab', linked: false }, passwordLogin: true });
+    expect(config).toMatchObject({ oidc: { name: 'Homelab', linked: null }, passwordLogin: true });
   });
 
   it('sends the browser to the provider with PKCE, state and nonce, remembered in a short-lived cookie', async () => {
@@ -345,6 +349,8 @@ describe('sign-in through OIDC', () => {
     expect(params.state!.length).toBeGreaterThanOrEqual(32);
     expect(params.nonce!.length).toBeGreaterThanOrEqual(32);
     expect(params).not.toHaveProperty('client_secret');
+    // A plain sign-in may use the provider's session; only linking asks to sign in there again.
+    expect(params).not.toHaveProperty('prompt');
     expect(first.headers['cache-control']).toBe('no-store');
 
     const cookie = first.cookies.find((c) => c.name === 'itinera_oidc')!;
@@ -446,12 +452,15 @@ describe('sign-in through OIDC', () => {
     expect(linked.cookies.find((c) => c.name === 'itinera_session')).toBeUndefined();
     expect(await browser.me()).toEqual(account);
     expect(identities()).toEqual([{ issuer: ISSUER, subject: 'ak-1', user_id: account.id }]);
-    expect(((await browser.get('/api/config')).json() as AppConfig).oidc).toEqual({ name: 'Authentik', linked: true });
+    const linkedAs = async () => ((await browser.get('/api/config')).json() as AppConfig).oidc?.linked;
+    expect(await linkedAs()).toEqual({ account: 'anders@example.com', canUnlink: true });
 
-    // From now on the provider signs in to that account.
+    // From now on the provider signs in to that account; the shown provider account follows its changes.
+    provider.person = { ...provider.person, email: 'neu@example.com' };
     const elsewhere = new Browser(t!);
     expect(redirectOf(await elsewhere.signIn(provider))).toBe('/');
     expect(await elsewhere.me()).toEqual(account);
+    expect(await linkedAs()).toEqual({ account: 'neu@example.com', canUnlink: true });
     // Linking again is fine; a different identity is not.
     expect(redirectOf(await browser.link(provider))).toBe('/trips/abc');
     provider.person = { sub: 'ak-2', email: 'konto@example.com', email_verified: true };
@@ -467,7 +476,7 @@ describe('sign-in through OIDC', () => {
     expect(identities()).toHaveLength(1);
   });
 
-  it('links only for the session that asked, and only from the app', async () => {
+  it('links only for the account that asked, and only from the app', async () => {
     const browser = await setup();
     // Without a session, without the CSRF header, with an access token: no link.
     expect((await new Browser(t!).post('/api/auth/oidc/link', {})).statusCode).toBe(401);
@@ -490,6 +499,69 @@ describe('sign-in through OIDC', () => {
     expect(redirectOf(await browser.get(callback))).toBe('/login?error=oidc_expired');
     expect(identities()).toEqual([]);
     expect(users()).toBe(1);
+  });
+
+  it('unlinks on request, from the app only', async () => {
+    const browser = await setup();
+    await browser.post('/api/auth/register', { email: 'konto@example.com', name: 'Konto', password: 'geheim-genug' });
+    // Without an e-mail address the username stands for the provider account.
+    provider.person = { sub: 'ak-1', preferred_username: 'reisende' };
+    expect(redirectOf(await browser.link(provider))).toBe('/trips/abc');
+    expect(((await browser.get('/api/config')).json() as AppConfig).oidc?.linked).toEqual({
+      account: 'reisende',
+      canUnlink: true,
+    });
+
+    const cookie = `itinera_session=${browser.cookies.get('itinera_session')}`;
+    const unlink = (headers: Record<string, string>) => t!.app.inject({ method: 'DELETE', url: '/api/auth/oidc/link', headers });
+    expect((await unlink({ [CSRF_HEADER]: CSRF_VALUE })).statusCode).toBe(401);
+    expect((await unlink({ cookie })).json().error).toBe('csrf');
+    expect((await unlink({ authorization: 'Bearer itn_whatever', [CSRF_HEADER]: CSRF_VALUE })).json().error).toBe(
+      'session_required',
+    );
+    expect(identities()).toHaveLength(1);
+
+    expect((await browser.request('DELETE', '/api/auth/oidc/link')).statusCode).toBe(204);
+    expect(identities()).toEqual([]);
+    expect(((await browser.get('/api/config')).json() as AppConfig).oidc?.linked).toBeNull();
+    expect((await browser.request('DELETE', '/api/auth/oidc/link')).json().error).toBe('not_linked');
+    // The provider no longer opens the account.
+    expect(redirectOf(await new Browser(t!).signIn(provider))).toBe('/login?error=oidc_no_email');
+  });
+
+  it('does not unlink the only way into an account', async () => {
+    let browser = await setup();
+    // Created through the provider: no password.
+    expect(redirectOf(await browser.signIn(provider))).toBe('/');
+    expect(((await browser.get('/api/config')).json() as AppConfig).oidc?.linked?.canUnlink).toBe(false);
+    let refused = await browser.request('DELETE', '/api/auth/oidc/link');
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ error: 'last_way_in', message: expect.stringContaining('kein Passwort') });
+    expect(identities()).toHaveLength(1);
+    await t!.close();
+
+    // A password does not count while password sign-in is off.
+    browser = await setup({ PASSWORD_LOGIN: 'false' });
+    t!.db
+      .prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1', ?, 'Konto', ?, 'now')")
+      .run('reisende@example.com', await hashPassword('geheim-genug'));
+    expect(redirectOf(await browser.signIn(provider))).toBe('/');
+    expect(((await browser.get('/api/config')).json() as AppConfig).oidc?.linked?.canUnlink).toBe(false);
+    refused = await browser.request('DELETE', '/api/auth/oidc/link');
+    expect(refused.json()).toMatchObject({ error: 'last_way_in', message: expect.stringContaining('abgeschaltet') });
+    expect(identities()).toHaveLength(1);
+  });
+
+  it('warns at start-up when nobody could create the first account', async () => {
+    const lines: string[] = [];
+    await setup({ PASSWORD_LOGIN: 'false', SETUP_TOKEN: 'geheimer-code-42' }, { write: (line) => lines.push(line) });
+    expect(lines.join('\n')).toContain('No account exists and none can be created');
+    await t!.close();
+
+    const quiet: string[] = [];
+    const env = { PASSWORD_LOGIN: 'false', SETUP_TOKEN: 'geheimer-code-42', OIDC_ALLOWED_GROUPS: 'itinera' };
+    await setup(env, { write: (line) => quiet.push(line) });
+    expect(quiet.join('\n')).not.toContain('none can be created');
   });
 
   it('keeps SETUP_TOKEN for the first account unless OIDC_ALLOWED_GROUPS says who may claim it', async () => {
