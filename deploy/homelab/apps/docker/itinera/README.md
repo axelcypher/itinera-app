@@ -41,7 +41,8 @@ Vault path `kv/docker-secrets/itinera`:
 | `GOOGLE_MAPS_MAP_ID` | no | Map ID (vector map) for advanced markers; Google's demo ID otherwise |
 | `IMMICH_API_KEY` | for photos | Immich API key with `album.read`, `asset.read`, `asset.view`; needs `IMMICH_URL` in `prod.env` |
 | `SETUP_TOKEN` | recommended | Code asked for at registration, at least 12 characters, e.g. `openssl rand -hex 16` |
-| `OIDC_CLIENT_SECRET` | for Authentik sign-in | Client secret of the Authentik provider; needs `OIDC_ISSUER` and `OIDC_CLIENT_ID` in `prod.env` (without them it stops the app at start-up) |
+| `OIDC_CLIENT_ID` | for Authentik sign-in | Client ID of the Authentik provider (not secret; kept here next to the secret, `prod.env` would do too) |
+| `OIDC_CLIENT_SECRET` | for Authentik sign-in | Client secret of the Authentik provider; needs `OIDC_ISSUER` in `prod.env` and `OIDC_CLIENT_ID` (without them it stops the app at start-up) |
 
 vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys are rendered with
 `index`, so leaving them out does not fail the render.
@@ -64,8 +65,8 @@ vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys 
 | `IMMICH_PUBLIC_URL` | Immich URL for the browser's "In Immich öffnen", if different | `IMMICH_URL` | optional |
 | `IMMICH_USERS` | E-mails of existing accounts that may use the library (not verified: never list one nobody has registered yet) | first account | optional |
 | `PUBLIC_URL` | Address the browser opens (`https://itinera.pendzialek.net`); the OIDC redirect URL is built from it | none | required with OIDC |
-| `OIDC_ISSUER` | Issuer of the Authentik application, exactly as in its discovery document: `https://auth.pendzialek.net/application/o/itinera/` | none (OIDC off) | optional |
-| `OIDC_CLIENT_ID` | Client ID of the Authentik provider; set together with `OIDC_ISSUER` | none | optional |
+| `OIDC_ISSUER` | Issuer of the Authentik application, exactly as in its discovery document: `https://auth.pendzialek.net/application/o/itinrea/` | none (OIDC off) | optional |
+| `OIDC_CLIENT_ID` | Client ID of the Authentik provider; set together with `OIDC_ISSUER` (here: from Vault) | none | optional |
 | `OIDC_NAME` | Label of the sign-in button ("Mit … anmelden") | `Authentik` | optional |
 | `OIDC_TRUST_EMAIL` | Fallback: link an existing, not yet linked account by e-mail although Authentik reports the address as unverified; remove after the first sign-in (see below) | `false` | optional |
 | `OIDC_ALLOWED_GROUPS` | Comma-separated Authentik groups; only their members may sign in through Authentik (checked at every such sign-in); also lets the first account come from Authentik while `SETUP_TOKEN` is set | everyone the provider lets through | optional |
@@ -87,18 +88,22 @@ In Authentik (`https://auth.pendzialek.net`, admin interface):
      ID tokens with the client secret (HS256), which the app refuses.
    - Advanced protocol settings: scopes `openid`, `email`, `profile` (the default mappings), subject mode
      `Based on the User's hashed ID` (the default; the app recognises people by it, so do not change it later)
-2. **Applications → Applications → Create**: name `Itinera`, slug **`itinera`**, provider `Itinera`, launch URL
-   `https://itinera.pendzialek.net/`. The slug makes the issuer `https://auth.pendzialek.net/application/o/itinera/`.
+2. **Applications → Applications → Create**: name `Itinera`, slug **`itinrea`** (as created), provider `Itinera`,
+   launch URL `https://itinera.pendzialek.net/`. The slug makes the issuer
+   `https://auth.pendzialek.net/application/o/itinrea/`; renaming it later changes the issuer, and linked accounts no
+   longer match.
    **Bind a group or policy to the application** so only the intended Authentik users can use it at all
    (`OIDC_ALLOWED_GROUPS` repeats such a check in the app).
-3. Check: `curl -fsS https://auth.pendzialek.net/application/o/itinera/.well-known/openid-configuration` shows
-   `"issuer": "https://auth.pendzialek.net/application/o/itinera/"`.
+3. Check: `curl -fsS https://auth.pendzialek.net/application/o/itinrea/.well-known/openid-configuration` shows
+   `"issuer": "https://auth.pendzialek.net/application/o/itinrea/"` and `id_token_signing_alg_values_supported`
+   `["RS256"]`.
 
 Then in this stack, in one change:
 
-1. `prod.env`: uncomment `OIDC_ISSUER`, fill in `OIDC_CLIENT_ID`, keep `PUBLIC_URL`.
-2. Vault `kv/docker-secrets/itinera`: add `OIDC_CLIENT_SECRET`. Not before step 1 is deployed or with it: the secret
-   alone stops the app at start-up, like `IMMICH_API_KEY` without `IMMICH_URL`.
+1. Vault `kv/docker-secrets/itinera`: add `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. They are only rendered by a
+   `secrets.ctmpl` that knows them, so they wait there harmlessly until step 2 is deployed.
+2. `prod.env`: set `OIDC_ISSUER`, keep `PUBLIC_URL`; deploy together with the `secrets.ctmpl` that renders the two
+   keys (the keys without the issuer stop the app at start-up, like `IMMICH_API_KEY` without `IMMICH_URL`).
 3. Deploy. The log shows `OIDC provider discovered` (or why discovery failed; password sign-in keeps working).
 4. **Link the existing account** (recommended): sign in with the password, open the user menu (top right) and choose
    **Mit Authentik verknüpfen**. Authentik asks for a fresh sign-in (`prompt=login`, which Authentik honours even
