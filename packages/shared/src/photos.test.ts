@@ -40,6 +40,7 @@ const section = (id: string, type: Section['type'], date: string | null, items: 
   title: '',
   subtitle: '',
   date,
+  stageTitle: null,
   position: 0,
   travelMode: 'WALK',
   items: items.map((item) => ({ ...item, sectionId: id })),

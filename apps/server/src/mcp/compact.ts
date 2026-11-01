@@ -11,6 +11,7 @@ import {
   lodgingLegs,
   RESERVATION_EXPENSE_CATEGORIES,
   sectionLodgings,
+  tripStages,
   type Expense,
   type Item,
   type LatLng,
@@ -164,7 +165,7 @@ export function compactSection(section: Section, reservations: Reservation[] = [
     id: section.id,
     type: section.type,
     // Days are untitled by default: their date names them.
-    ...prune({ title: section.title, subtitle: section.subtitle, date: section.date }),
+    ...prune({ title: section.title, subtitle: section.subtitle, date: section.date, stageTitle: section.stageTitle }),
     ...(section.type === 'checklist' ? {} : { travelMode: section.travelMode }),
     ...lodgingFields(section, reservations),
     items: section.items.map((item) => compactItem(item, next.get(item.id), section.travelMode, photos.get(item.id))),
@@ -254,6 +255,13 @@ export function compactTrip(trip: TripDetail) {
     if (a.reservationId) attachments.set(a.reservationId, (attachments.get(a.reservationId) ?? 0) + 1);
   return {
     trip: compactTripMeta(trip),
+    stages: tripStages(trip.sections).map((stage) => ({
+      title: stage.title,
+      startSectionId: stage.id,
+      startDate: stage.startDate,
+      endDate: stage.endDate,
+      dayCount: stage.days.length,
+    })),
     sections: trip.sections.map((section) => compactSection(section, trip.reservations, photos)),
     reservations: trip.reservations.map((r) => compactReservation(r, attachments.get(r.id))),
     expenses: expenseSummary(trip),

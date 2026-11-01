@@ -150,6 +150,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const trip = requireTrip(ctx, request);
     const section = requireSection(trip.id, idParam(request, 'sectionId'));
     const patch = parse(updateSectionSchema, request.body);
+    if (patch.stageTitle !== undefined && section.type !== 'day') throw badRequest('Etappen beginnen nur an Tagen');
     for (const [side, leg] of [
       ['start', patch.startLeg],
       ['end', patch.endLeg],

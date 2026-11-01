@@ -194,6 +194,12 @@ export interface Section {
   subtitle: string;
   /** ISO date (YYYY-MM-DD), only for day sections. */
   date: string | null;
+  /**
+   * Day sections: a stage ("Etappe", e.g. "Tokio") starts at this day under this name and runs until
+   * the next day that starts one, or to the trip's end (see tripStages). Null: the day continues the
+   * stage before it (before the first stage it belongs to none). Always null for lists and checklists.
+   */
+  stageTitle: string | null;
   position: number;
   travelMode: TravelMode;
   items: Item[];

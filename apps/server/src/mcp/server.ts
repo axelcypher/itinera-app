@@ -18,6 +18,7 @@ import {
   sectionAccepts,
   timeOfDaySchema,
   TRAVEL_MODES,
+  updateSectionSchema,
   type ApiErrorBody,
   type Expense,
   type LatLng,
@@ -75,6 +76,7 @@ Model:
 - Between consecutive places of a section (notes in between are skipped) there is a travel leg. Its mode is the section's travelMode unless the place has its own legModeToNext.
 - Google's Routes API has no public transit for some regions (Japan, for one): such legs show the car route instead (fallbackMode) or a straight-line estimate. A real travel time (e.g. what the user reads in Google Maps) can be set per leg with update_item's legMinutes; it replaces the leg's duration while the same next place follows and the leg keeps its mode.
 - A day starts at the lodging of the night before and ends at the lodging of the night after (lodging reservations, by their check-in and check-out dates; get_trip names them per day as startLodging and endLodging). A lodging with a place adds a leg to the day's first place and one from its last place (on a day without places that moves on: one from the old lodging to the new); none leads to a place that is the lodging itself. Their mode and real travel time are set with update_section (startLegMode/startLegMinutes, endLegMode/endLegMinutes), bound to the leg like update_item's.
+- Days can be grouped into stages ("Etappen", e.g. Tokio, Kyoto): a stage starts at the day whose stageTitle is set (update_section) and runs until the next such day or the trip's end; get_trip lists them under stages.
 - Deleting an item hides it; restore_item brings it back within 24 hours.
 - Place ids are Google place ids: get them from search_places, get_recommendations or list_saved_places, never guess them.
 - The saved places list ("Merkliste") holds places to visit one day, independent of any trip.
@@ -266,7 +268,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'get_trip',
-    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating, startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, photoCount), for days also the lodgings they start and end at (startLodging, endLodging; withoutPlace: no leg leads there) and the modes and times set for the legs there (startLegMode, startLegMinutes, endLegMode, endLegMinutes), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
+    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), its stages (title, the day it starts at, first and last date, number of days), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating, startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, photoCount), for days also the lodgings they start and end at (startLodging, endLodging; withoutPlace: no leg leads there) and the modes and times set for the legs there (startLegMode, startLegMinutes, endLegMode, endLegMinutes), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
     READ,
     { tripId },
     async (args) => compactTrip(await getTrip(args.tripId)),
@@ -290,7 +292,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'update_trip',
-    "Changes a trip's details. Dates change together (startDate and endDate both): where the old and new range overlap, every day keeps its plan on its date; a completely shifted range takes the plan along day by day; items of days that fall away move to the first list. timeZone is an IANA zone (e.g. Europe/Lisbon), null for floating times.",
+    "Changes a trip's details. Dates change together (startDate and endDate both): where the old and new range overlap, every day keeps its plan on its date; a completely shifted range takes the plan along day by day; items of days that fall away move to the first list, and a stage whose first day falls away starts at its next remaining day (without one, it is gone). timeZone is an IANA zone (e.g. Europe/Lisbon), null for floating times.",
     EDIT,
     {
       tripId,
@@ -364,7 +366,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'update_section',
-    'Renames a section, sets its subtitle (e.g. a day\'s theme: "Altstadt & Fado") or its travel mode, which applies to every leg of the section without its own mode. For a day it also sets the mode and the real travel time of the legs to and from its lodgings (see get_day_route): start* for the leg from the lodging of the night before to the first place, end* for the leg from the last place (on a day without places: from the old lodging) to the lodging of the night after.',
+    'Renames a section, sets its subtitle (e.g. a day\'s theme: "Altstadt & Fado") or its travel mode, which applies to every leg of the section without its own mode. For a day it also starts, renames or ends a stage (stageTitle), and sets the mode and the real travel time of the legs to and from its lodgings (see get_day_route): start* for the leg from the lodging of the night before to the first place, end* for the leg from the last place (on a day without places: from the old lodging) to the lodging of the night after.',
     EDIT,
     {
       tripId,
@@ -372,6 +374,9 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       title: z.string().max(120).optional(),
       subtitle: z.string().max(200).optional(),
       travelMode: travelMode.optional(),
+      stageTitle: updateSectionSchema.shape.stageTitle.describe(
+        'Days only: a stage (e.g. "Tokio", 1–80 characters) starts at this day under this name and runs until the next day with a stageTitle, or to the trip’s end; on a day that starts one, it renames it. null: no stage starts here any more (its days join the stage before).',
+      ),
       startLegMode: travelMode
         .nullable()
         .optional()
@@ -382,12 +387,14 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
     },
     async ({ tripId: id, sectionId: sid, startLegMode, startLegMinutes, endLegMode, endLegMinutes, ...fields }) => {
       const patch: UpdateSectionInput = { ...fields };
-      if ([startLegMode, startLegMinutes, endLegMode, endLegMinutes].some((v) => v !== undefined)) {
-        // Everything is checked before the write, so a refused leg never leaves a half-saved change.
+      const legs = [startLegMode, startLegMinutes, endLegMode, endLegMinutes].some((v) => v !== undefined);
+      if (legs || fields.stageTitle !== undefined) {
+        // Everything is checked before the write, so a refused stage or leg never leaves a half-saved change.
         const trip = await getTrip(id);
         const section = findSection(trip, sid);
-        if (section.type !== 'day') throw new ToolError('Etappen zu Unterkünften gibt es nur an Tagen');
-        const { legs } = dayLodgingLegs(section, trip.reservations);
+        if (fields.stageTitle !== undefined && section.type !== 'day') throw new ToolError('Etappen beginnen nur an Tagen');
+        if (legs && section.type !== 'day') throw new ToolError('Etappen zu Unterkünften gibt es nur an Tagen');
+        const { legs: lodgingLegs } = dayLodgingLegs(section, trip.reservations);
         const dayMode = fields.travelMode ?? section.travelMode;
         const legPatch = (
           leg: LodgingLegEnds | null,
@@ -412,14 +419,14 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
           };
         };
         patch.startLeg = legPatch(
-          legs.start,
+          lodgingLegs.start,
           section.startLeg,
           startLegMode,
           startLegMinutes,
           'Dieser Tag hat keine Etappe von einer Unterkunft: keine Unterkunft mit Ort für die Nacht davor, kein Ort an diesem Tag, oder sein erster Ort ist die Unterkunft selbst',
         );
         patch.endLeg = legPatch(
-          legs.end,
+          lodgingLegs.end,
           section.endLeg,
           endLegMode,
           endLegMinutes,
