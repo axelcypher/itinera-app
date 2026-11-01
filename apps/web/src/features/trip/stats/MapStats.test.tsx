@@ -18,11 +18,15 @@ const fakeMap = {
   panTo: vi.fn(),
   getBounds: vi.fn(() => ({ contains: () => true })),
   getDiv: vi.fn(() => ({ offsetWidth: 800, offsetHeight: 600 })),
+  getCenter: vi.fn(() => ({ toJSON: () => ({ lat: 38.7, lng: -9.14 }) })),
+  getZoom: vi.fn(() => 14),
+  moveCamera: vi.fn(),
 };
 vi.mock('@vis.gl/react-google-maps', () => ({
   APIProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   Map: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   AdvancedMarker: ({ title }: { title: string }) => <span>{title}</span>,
+  RenderingType: { RASTER: 'RASTER', VECTOR: 'VECTOR' },
   useMap: () => fakeMap,
 }));
 

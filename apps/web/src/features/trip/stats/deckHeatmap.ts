@@ -19,7 +19,8 @@ export interface Heatmap {
   destroy: () => void;
 }
 
-// From transparent cool to hot, readable over the light map style.
+// From pale to hot in one hue family: the only colour on the statistics' grey map. The pale end fades
+// into the light greys (sparse spots stay quiet), the hot cores stand out against them.
 const COLORS: [number, number, number][] = [
   [255, 237, 160],
   [254, 217, 118],
@@ -29,12 +30,14 @@ const COLORS: [number, number, number][] = [
   [189, 0, 38],
 ];
 
-// What deck.gl's GoogleMapsOverlay leaves behind on a vector map (it puts its canvas in this div).
+// What deck.gl's GoogleMapsOverlay leaves behind on a vector map (it puts its canvas in this div). The
+// statistics' raster map has none (deck's canvas goes straight into the overlay pane): nothing to remove.
 const POSITIONING_CONTAINER = '#deck-gl-google-maps-container';
 
 export function createHeatmap(map: google.maps.Map): Heatmap {
-  // Not interleaved: deck draws into a canvas of its own above the tiles (and below the markers) instead
-  // of sharing Google's WebGL context, which keeps the heatmap's offscreen passes out of the map's state.
+  // Not interleaved: deck draws into a canvas of its own above the tiles instead of sharing Google's WebGL
+  // context. On the statistics' raster map there is no such context anyway (deck uses an OverlayView);
+  // on a vector map this keeps the heatmap's offscreen passes out of the map's state.
   const overlay = new GoogleMapsOverlay({ interleaved: false, layers: [] });
   overlay.setMap(map);
   return {
