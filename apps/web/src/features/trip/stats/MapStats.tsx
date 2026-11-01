@@ -75,7 +75,7 @@ export function StatsToggle({ open, onToggle, className }: { open: boolean; onTo
       aria-pressed={open}
       title={open ? 'Statistiken und Heatmap ausblenden' : 'Statistiken und Heatmap zeigen'}
       className={clsx(
-        'absolute z-10 flex h-10 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold shadow-card transition-colors',
+        'flex h-10 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold shadow-card transition-colors',
         open ? 'bg-ink text-white' : 'bg-white text-ink hover:bg-gray-50',
         className,
       )}
@@ -87,7 +87,8 @@ export function StatsToggle({ open, onToggle, className }: { open: boolean; onTo
 }
 
 /**
- * The heatmap layer, inside the map for as long as the map lives. deck.gl is loaded and its overlay
+ * The heatmap layer, inside the statistics' map for as long as that map lives (it is kept, hidden,
+ * while the planner's map is shown). deck.gl is loaded and its overlay
  * created the first time there is heat to draw; closing the statistics only empties the overlay, so
  * toggling never stacks up WebGL contexts. The map's view is left alone: the heat never refits it, so
  * a photo taken on a stopover does not zoom out to the world.

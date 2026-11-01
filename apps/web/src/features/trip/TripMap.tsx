@@ -1,6 +1,13 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
-import { AdvancedMarker, APIProvider, Map as GoogleMap, useMap, type MapMouseEvent } from '@vis.gl/react-google-maps';
+import {
+  AdvancedMarker,
+  APIProvider,
+  Map as GoogleMap,
+  RenderingType,
+  useMap,
+  type MapMouseEvent,
+} from '@vis.gl/react-google-maps';
 import { BedDouble, Loader2, MapPinOff, Plus, Scan, Star, X } from 'lucide-react';
 import clsx from 'clsx';
 import {
@@ -22,6 +29,7 @@ import { formatRating } from '../../lib/format';
 import { routeQueryOptions, useConfig, usePlaceDetails } from '../../lib/queries';
 import { dayIndex, placeIdsInTrip, sectionColor, sectionLabel } from '../../lib/sections';
 import { dayLegs } from './dayLegs';
+import { MONOCHROME_STYLE } from './mapStyles/monochrome';
 import { StatsPanel, StatsToggle, TripHeatmap, useMapStats } from './stats/MapStats';
 import { fallbackLabel } from './travel';
 import { useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
@@ -39,6 +47,17 @@ interface TripMapProps {
   trip: TripDetail;
   actions: TripActions;
   onOpenReservation: (reservation: Reservation) => void;
+}
+
+/** The planner's vector map (with the map ID) or the statistics' raster map in greys. */
+type MapMode = 'planner' | 'stats';
+// The maps' ids in the API provider: two maps live side by side, so each needs its own.
+const PLANNER_MAP = 'trip-planner';
+const STATS_MAP = 'trip-stats';
+
+interface Camera {
+  center: google.maps.LatLngLiteral;
+  zoom: number;
 }
 
 declare global {
@@ -108,6 +127,16 @@ function Polyline({ encoded, from, to, color, fallback }: PolylineProps) {
 
 const pointKey = (p: LatLng) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
 
+/** What FitBounds remembers; kept by the canvas, so it outlives switching between the planner and the statistics map. */
+interface FitState {
+  /** The fitKey the last fit was made for. */
+  fittedFor: string | null;
+  /** A fit is waiting (first load, or asked for while the map was hidden). */
+  due: boolean;
+  /** The places the view was last checked against. */
+  known: Set<string>;
+}
+
 interface FitBoundsProps {
   points: LatLng[];
   fallback: LatLng;
@@ -115,6 +144,7 @@ interface FitBoundsProps {
   fitKey: string;
   /** Changes when the map may have been shown or hidden (the phone's list/map toggle). */
   shown: boolean;
+  state: { current: FitState };
 }
 
 /**
@@ -124,32 +154,33 @@ interface FitBoundsProps {
  *
  * A phone keeps the map in the page while it shows the list, hidden at 0×0. A fit asked for then
  * waits until the map is shown again; showing it otherwise keeps the view it had.
+ *
+ * It sits in whichever map is shown (planner or statistics). Its state lives with the canvas, so
+ * switching maps is not a first load: the map shown next takes over the view instead of fitting.
  */
-function FitBounds({ points, fallback, fitKey, shown }: FitBoundsProps) {
+function FitBounds({ points, fallback, fitKey, shown, state }: FitBoundsProps) {
   const map = useMap();
-  const fittedFor = useRef<string | null>(null);
-  const due = useRef(true);
-  const known = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!map) return;
-    if (fittedFor.current !== fitKey) {
-      fittedFor.current = fitKey;
-      due.current = true;
+    const fit = state.current;
+    if (fit.fittedFor !== fitKey) {
+      fit.fittedFor = fitKey;
+      fit.due = true;
     }
     const div = map.getDiv();
     // Places added meanwhile stay "new" (known is left alone), so they are panned to once it shows.
     if (div.offsetWidth === 0 || div.offsetHeight === 0) return;
     const keys = new Set(points.map(pointKey));
-    if (!due.current) {
-      const added = points.filter((p) => !known.current.has(pointKey(p)));
-      known.current = keys;
+    if (!fit.due) {
+      const added = points.filter((p) => !fit.known.has(pointKey(p)));
+      fit.known = keys;
       const bounds = map.getBounds();
       const outside = added.filter((p) => bounds && !bounds.contains(p));
       if (outside.length > 0) map.panTo(outside[outside.length - 1]!);
       return;
     }
-    due.current = false;
-    known.current = keys;
+    fit.due = false;
+    fit.known = keys;
     if (points.length === 0) {
       map.setCenter(fallback);
       map.setZoom(12);
@@ -161,7 +192,7 @@ function FitBounds({ points, fallback, fitKey, shown }: FitBoundsProps) {
       points.forEach((p) => bounds.extend(p));
       map.fitBounds(bounds, 64);
     }
-  }, [map, points, fallback, fitKey, shown]);
+  }, [map, points, fallback, fitKey, shown, state]);
   return null;
 }
 
@@ -347,6 +378,33 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   const stats = useMapStats(trip);
   const days = trip.sections.filter((s) => s.type === 'day');
 
+  // The statistics get a map of their own: a raster map in greys (JSON styles do not apply to the
+  // planner's vector map, whose look comes from the map ID's cloud style). Each map is created the
+  // first time it is shown and then kept, hidden, so switching reloads neither map nor heat overlay.
+  const mode: MapMode = stats.open ? 'stats' : 'planner';
+  const plannerMap = useMap(PLANNER_MAP);
+  const statsMap = useMap(STATS_MAP);
+  const shownMap = stats.open ? statsMap : plannerMap;
+  const [created, setCreated] = useState<ReadonlySet<MapMode>>(() => new Set([mode]));
+  if (!created.has(mode)) setCreated(new Set([...created, mode]));
+  const fitState = useRef<FitState>({ fittedFor: null, due: true, known: new Set() });
+  // The view of the map switched away from: the map shown next takes it over, so nothing jumps.
+  const [carried, setCarried] = useState<{ to: MapMode; camera: Camera } | null>(null);
+  useEffect(() => {
+    if (shownMap && carried?.to === mode) shownMap.moveCamera(carried.camera);
+  }, [shownMap, carried, mode]);
+  const toggleStats = () => {
+    const from = stats.open ? statsMap : plannerMap;
+    const center = from?.getCenter();
+    const zoom = from?.getZoom();
+    const to = stats.open ? 'planner' : 'stats';
+    setCarried(center && zoom !== undefined ? { to, camera: { center: center.toJSON(), zoom } } : null);
+    // A Google place's card belongs to the planner map (the statistics map shows no places).
+    if (!stats.open) setPoiPlaceId(null);
+    stats.toggle();
+  };
+  const startCamera = carried?.camera ?? null;
+
   const routes = useQueries({ queries: days.map((section) => routeQueryOptions(trip, section)) });
   const routeBySection = new Map<string, SectionRoute | undefined>();
   days.forEach((section, i) => routeBySection.set(section.id, routes[i]?.data));
@@ -463,74 +521,106 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     }
   };
 
+  // In the map shown only: the other one is hidden and takes over this one's view when it shows.
+  const fitBounds = (
+    <FitBounds
+      points={points}
+      fallback={fallback}
+      fitKey={`${ui.mapSectionId ?? 'all'}|${fitRequest}`}
+      shown={ui.mobileMap}
+      state={fitState}
+    />
+  );
+
   return (
     // The container the statistics lay out by (their map-wide variant is a container query on this width).
     <div className="relative h-full [container-type:inline-size]">
-      <GoogleMap
-        mapId={mapId}
-        defaultCenter={fallback}
-        defaultZoom={12}
-        gestureHandling="greedy"
-        clickableIcons
-        disableDefaultUI
-        zoomControl
-        fullscreenControl={false}
-        className="h-full w-full"
-        onClick={onMapClick}
-      >
-        <FitBounds
-          points={points}
-          fallback={fallback}
-          fitKey={`${ui.mapSectionId ?? 'all'}|${fitRequest}`}
-          shown={ui.mobileMap}
-        />
-        <PanToSelected position={selectedPosition} />
-
-        {legs.map(({ key, segment, from, to, color }) => (
-          <Polyline key={key} encoded={segment.polyline} from={from} to={to} color={color} fallback={!!segment.fallbackMode} />
-        ))}
-
-        {places.map((p) => (
-          <PlaceMarker key={p.itemId} place={p} onSelect={selectFromMap} />
-        ))}
-
-        {lodging.map((r) => (
-          <AdvancedMarker
-            key={r.id}
-            position={{ lat: r.place!.lat, lng: r.place!.lng }}
-            title={`Unterkunft: ${r.title || r.place!.name}`}
-            zIndex={500}
-            onClick={() => onOpenReservation(r)}
+      <MapLayer shown={mode === 'planner'}>
+        {created.has('planner') && (
+          <GoogleMap
+            id={PLANNER_MAP}
+            mapId={mapId}
+            defaultCenter={startCamera?.center ?? fallback}
+            defaultZoom={startCamera?.zoom ?? 12}
+            gestureHandling="greedy"
+            clickableIcons
+            disableDefaultUI
+            zoomControl
+            fullscreenControl={false}
+            className="h-full w-full"
+            onClick={onMapClick}
           >
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-white bg-ink text-white shadow-md">
-              <BedDouble className="h-4 w-4" aria-hidden />
-            </div>
-          </AdvancedMarker>
-        ))}
-        <TripHeatmap points={stats.points} onStatus={stats.onHeatStatus} />
-      </GoogleMap>
+            {mode === 'planner' && fitBounds}
+            <PanToSelected position={selectedPosition} />
+            {legs.map(({ key, segment, from, to, color }) => (
+              <Polyline
+                key={key}
+                encoded={segment.polyline}
+                from={from}
+                to={to}
+                color={color}
+                fallback={!!segment.fallbackMode}
+              />
+            ))}
 
-      {/* Below the day chips, clear of the place card, the phone's list/map toggle and Google's logo. */}
-      {places.length > 0 && (
-        <button
-          type="button"
-          onClick={() => setFitRequest((n) => n + 1)}
-          aria-label="Ansicht anpassen"
-          title="Karte auf alle gezeigten Orte anpassen"
-          className={clsx(
-            'absolute right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-ink shadow-card hover:bg-gray-50',
-            days.length > 0 ? 'top-14' : 'top-3',
-          )}
-        >
-          <Scan className="h-5 w-5" aria-hidden />
-        </button>
-      )}
-      <StatsToggle
-        open={stats.open}
-        onToggle={stats.toggle}
-        className={clsx(days.length > 0 ? 'top-14' : 'top-3', places.length > 0 ? 'right-16' : 'right-3')}
-      />
-      {(standIn || estimated) && (
+            {places.map((p) => (
+              <PlaceMarker key={p.itemId} place={p} onSelect={selectFromMap} />
+            ))}
+
+            {lodging.map((r) => (
+              <AdvancedMarker
+                key={r.id}
+                position={{ lat: r.place!.lat, lng: r.place!.lng }}
+                title={`Unterkunft: ${r.title || r.place!.name}`}
+                zIndex={500}
+                onClick={() => onOpenReservation(r)}
+              >
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg border-2 border-white bg-ink text-white shadow-md">
+                  <BedDouble className="h-4 w-4" aria-hidden />
+                </div>
+              </AdvancedMarker>
+            ))}
+          </GoogleMap>
+        )}
+      </MapLayer>
+      <MapLayer shown={mode === 'stats'}>
+        {created.has('stats') && (
+          <GoogleMap
+            id={STATS_MAP}
+            renderingType={RenderingType.RASTER}
+            styles={MONOCHROME_STYLE}
+            defaultCenter={startCamera?.center ?? fallback}
+            defaultZoom={startCamera?.zoom ?? 12}
+            gestureHandling="greedy"
+            clickableIcons={false}
+            disableDefaultUI
+            zoomControl
+            fullscreenControl={false}
+            className="h-full w-full"
+          >
+            {mode === 'stats' && fitBounds}
+            <TripHeatmap points={stats.points} onStatus={stats.onHeatStatus} />
+          </GoogleMap>
+        )}
+      </MapLayer>
+
+      {/* Below the day chips, clear of the place card, the phone's list/map toggle and Google's logo.
+          The toggle is the rightmost, so it stays under the pointer when the other button goes. */}
+      <div className={clsx('absolute right-3 z-10 flex gap-2', days.length > 0 ? 'top-14' : 'top-3')}>
+        {!stats.open && places.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setFitRequest((n) => n + 1)}
+            aria-label="Ansicht anpassen"
+            title="Karte auf alle gezeigten Orte anpassen"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-ink shadow-card hover:bg-gray-50"
+          >
+            <Scan className="h-5 w-5" aria-hidden />
+          </button>
+        )}
+        <StatsToggle open={stats.open} onToggle={toggleStats} />
+      </div>
+      {!stats.open && (standIn || estimated) && (
         <ul
           aria-label="Linien auf der Karte"
           className="pointer-events-none absolute left-3 top-14 z-10 space-y-0.5 rounded-lg bg-white/90 px-2 py-1 text-[11px] text-ink-muted shadow-card"
@@ -568,7 +658,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
       )}
       {stats.open && <StatsPanel trip={trip} stats={stats} />}
 
-      {poiPlaceId ? (
+      {stats.open ? null : poiPlaceId ? (
         <PoiCard key={poiPlaceId} trip={trip} actions={actions} placeId={poiPlaceId} onClose={() => setPoiPlaceId(null)} />
       ) : (
         selected && (
@@ -582,6 +672,18 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
           </MapPlaceCard>
         )
       )}
+    </div>
+  );
+}
+
+/**
+ * One of the two maps, stacked in the same place. The hidden one stays in the page (so it keeps its
+ * tiles, markers and overlay) but under the shown one, invisible and out of the accessibility tree.
+ */
+function MapLayer({ shown, children }: { shown: boolean; children: ReactNode }) {
+  return (
+    <div className={clsx('absolute inset-0', shown ? 'z-[1]' : 'invisible z-0')} aria-hidden={shown ? undefined : true}>
+      {children}
     </div>
   );
 }

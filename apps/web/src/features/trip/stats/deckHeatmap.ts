@@ -19,7 +19,8 @@ export interface Heatmap {
   destroy: () => void;
 }
 
-// From transparent cool to hot, readable over the light map style.
+// From pale to hot in one hue family: the only colour on the statistics' grey map. The pale end fades
+// into the light greys (sparse spots stay quiet), the hot cores stand out against them.
 const COLORS: [number, number, number][] = [
   [255, 237, 160],
   [254, 217, 118],

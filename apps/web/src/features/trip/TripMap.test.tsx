@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Reservation, TripDetail } from '@itinera/shared';
 import { ToastProvider } from '../../components/ui/Toast';
 import { keys } from '../../lib/queries';
 import { item, place, section, trip as makeTrip } from '../../test/fixtures';
+import { MONOCHROME_STYLE } from './mapStyles/monochrome';
 import { TripMap } from './TripMap';
 import { TripUiProvider, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
@@ -21,30 +22,66 @@ const fakeMap = {
   panTo: vi.fn(),
   getBounds: vi.fn((): { contains: (p: unknown) => boolean } | undefined => ({ contains: () => true })),
   getDiv: vi.fn(() => mapDiv),
+  getCenter: vi.fn(() => ({ toJSON: () => ({ lat: 38.7, lng: -9.14 }) })),
+  getZoom: vi.fn(() => 14),
+  moveCamera: vi.fn(),
 };
+// One stand-in per map (planner and statistics), sharing the spies above; lines know the map they are on.
+type FakeMap = typeof fakeMap & { name: string };
+const fakeMaps = new Map<string, FakeMap>();
+const mapNamed = (name: string) => {
+  if (!fakeMaps.has(name)) fakeMaps.set(name, { ...fakeMap, name });
+  return fakeMaps.get(name)!;
+};
+const MapName = createContext('');
+// The props each map was last rendered with, by its id.
+const mapProps = new Map<string, Record<string, unknown>>();
 const showMap = (shown: boolean) =>
   Object.assign(mapDiv, shown ? { offsetWidth: 800, offsetHeight: 600 } : { offsetWidth: 0, offsetHeight: 0 });
 vi.mock('@vis.gl/react-google-maps', () => ({
   APIProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-  Map: ({ children, onClick }: { children: ReactNode; onClick: (e: unknown) => void }) => (
-    <div>
-      <button onClick={() => onClick({ detail: { placeId: 'mock_pasteis_belem' }, stop: vi.fn() })}>POI anklicken</button>
-      {children}
-    </div>
-  ),
+  Map: (props: { children: ReactNode; id: string; onClick?: (e: unknown) => void }) => {
+    const { children, onClick, id } = props;
+    mapProps.set(id, props);
+    return (
+      <MapName.Provider value={id}>
+        <div data-testid={id}>
+          {onClick && (
+            <button onClick={() => onClick({ detail: { placeId: 'mock_pasteis_belem' }, stop: vi.fn() })}>POI anklicken</button>
+          )}
+          {children}
+        </div>
+      </MapName.Provider>
+    );
+  },
   AdvancedMarker: ({ title, onClick, children }: { title: string; onClick?: () => void; children: ReactNode }) => (
     <button aria-label={`Marker ${title}`} onClick={onClick}>
       {children}
     </button>
   ),
-  useMap: () => fakeMap,
+  RenderingType: { RASTER: 'RASTER', VECTOR: 'VECTOR' },
+  useMap: (id?: string) => {
+    const name = useContext(MapName);
+    return mapNamed(id ?? name);
+  },
 }));
+
+// deck.gl needs WebGL, which jsdom does not have: the lazily loaded module is replaced.
+const { heatmap, createHeatmap } = vi.hoisted(() => {
+  const heatmap = { setPoints: vi.fn(), destroy: vi.fn() };
+  return { heatmap, createHeatmap: vi.fn((_map: unknown) => heatmap) };
+});
+vi.mock('./stats/deckHeatmap', () => ({ createHeatmap }));
 
 class FakeBounds {
   extend() {}
 }
 const polylineOptions: google.maps.PolylineOptions[] = [];
+const polylineMaps: string[] = [];
 class FakePolyline {
+  constructor({ map }: { map: FakeMap }) {
+    polylineMaps.push(map.name);
+  }
   setMap() {}
   setOptions(options: google.maps.PolylineOptions) {
     polylineOptions.push(options);
@@ -124,8 +161,15 @@ describe('TripMap', () => {
     Object.values(fakeMap).forEach((fn) => fn.mockClear());
     showMap(true);
     polylineOptions.length = 0;
+    polylineMaps.length = 0;
+    mapProps.clear();
+    createHeatmap.mockClear();
+    heatmap.setPoints.mockClear();
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+  });
 
   it('shows numbered markers for the day and opens the lodging from its marker', async () => {
     const trip = buildTrip();
@@ -386,5 +430,119 @@ describe('TripMap', () => {
     };
     act(() => rerender(sintraHidden));
     expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+  });
+
+  describe('with the statistics open', () => {
+    const toggleStats = () => userEvent.setup().click(screen.getByRole('button', { name: 'Statistiken' }));
+    /** Two days; the first one's leg is drawn as a line. */
+    const twoDays = () => {
+      const trip = buildTrip();
+      const day2 = section({ type: 'day', date: '2026-05-02', title: '' });
+      day2.items = [item(day2.id, { place: place('Sintra', 38.8, -9.39) })];
+      trip.sections.push(day2);
+      const [a, b] = trip.sections[1]!.items;
+      const segment = {
+        fromItemId: a!.id,
+        toItemId: b!.id,
+        mode: 'DRIVE',
+        durationSeconds: 600,
+        distanceMeters: 4000,
+        polyline: '_p~iF~ps|U_ulLnnqC',
+        estimated: false,
+        fallbackMode: null,
+        manual: false,
+      };
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => json({ sectionId: '', mode: 'DRIVE', segments: [segment] })),
+      );
+      return trip;
+    };
+
+    it('shows only the heat, on a grey raster map of its own: no markers, lines, cards or Google places', async () => {
+      renderMap(twoDays());
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Marker Castelo' }));
+      expect(screen.getByRole('button', { name: 'Im Plan zeigen' })).toBeInTheDocument();
+      await waitFor(() => expect(polylineMaps).toContain('trip-planner'));
+      expect(mapProps.get('trip-planner')).toMatchObject({ mapId: 'DEMO_MAP_ID', clickableIcons: true });
+
+      await toggleStats();
+      expect(screen.queryByRole('button', { name: /^Marker / })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Im Plan zeigen' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'POI anklicken' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Ansicht anpassen' })).not.toBeInTheDocument();
+      // What stays: the numbers, the toggle, the day chips (and Google's zoom buttons).
+      expect(screen.getByRole('region', { name: 'Statistiken' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Statistiken' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'Tag 2' })).toBeInTheDocument();
+
+      // A raster map in greys, without the map ID (whose cloud style would win) and without Google's places.
+      const stats = mapProps.get('trip-stats')!;
+      expect(stats).toMatchObject({
+        renderingType: 'RASTER',
+        styles: MONOCHROME_STYLE,
+        clickableIcons: false,
+        zoomControl: true,
+      });
+      expect(stats).not.toHaveProperty('mapId');
+      expect(stats).not.toHaveProperty('onClick');
+      // Nothing of the plan is drawn on it: no markers, no lines.
+      expect(screen.getByTestId('trip-stats')).toBeEmptyDOMElement();
+      expect(polylineMaps.every((name) => name === 'trip-planner')).toBe(true);
+      // The planner's map stays, hidden, so switching back neither reloads it nor its markers.
+      expect(screen.getByTestId('trip-planner').parentElement).toHaveAttribute('aria-hidden', 'true');
+
+      // The heat (from the planned places, there is no album) is drawn on the statistics map.
+      await waitFor(() => expect(heatmap.setPoints.mock.lastCall?.[0]).toHaveLength(3));
+      expect(createHeatmap).toHaveBeenCalledWith(fakeMaps.get('trip-stats'));
+    });
+
+    it('carries the view over both ways without refitting; the day chips still filter the heat', async () => {
+      renderMap(twoDays());
+      await waitFor(() => expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1));
+
+      await toggleStats();
+      const view = { center: { lat: 38.7, lng: -9.14 }, zoom: 14 };
+      expect(mapProps.get('trip-stats')).toMatchObject({ defaultCenter: view.center, defaultZoom: 14 });
+      expect(fakeMap.moveCamera).toHaveBeenLastCalledWith(view);
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(heatmap.setPoints.mock.lastCall?.[0]).toHaveLength(3));
+
+      // A day chip filters the heat (and fits that day, as on the planner map).
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Tag 1' }));
+      expect(heatmap.setPoints.mock.lastCall?.[0]).toEqual([
+        { lat: 38.71, lng: -9.13, weight: 1 },
+        { lat: 38.712, lng: -9.13, weight: 1 },
+      ]);
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+
+      // The user moves the statistics map, then goes back: the planner map takes that view over.
+      fakeMap.getCenter.mockReturnValueOnce({ toJSON: () => ({ lat: 38.72, lng: -9.15 }) });
+      fakeMap.getZoom.mockReturnValueOnce(16);
+      await toggleStats();
+      expect(fakeMap.moveCamera).toHaveBeenLastCalledWith({ center: { lat: 38.72, lng: -9.15 }, zoom: 16 });
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+      expect(fakeMap.panTo).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Marker Castelo' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Ansicht anpassen' })).toBeInTheDocument();
+      expect(screen.getByTestId('trip-stats').parentElement).toHaveAttribute('aria-hidden', 'true');
+      // The heat is emptied, its overlay kept for the next time.
+      expect(heatmap.setPoints).toHaveBeenLastCalledWith([]);
+      expect(createHeatmap).toHaveBeenCalledTimes(1);
+    });
+
+    it('open since the last visit: only the statistics map is made, fitted once; the planner map starts where it was left', async () => {
+      window.localStorage.setItem('itinera.map.stats', '1');
+      renderMap(twoDays());
+      await waitFor(() => expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1));
+      expect(mapProps.has('trip-planner')).toBe(false);
+      expect(screen.queryByRole('button', { name: /^Marker / })).not.toBeInTheDocument();
+
+      await toggleStats();
+      expect(mapProps.get('trip-planner')).toMatchObject({ defaultCenter: { lat: 38.7, lng: -9.14 }, defaultZoom: 14 });
+      expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Marker Castelo' })).toBeInTheDocument();
+    });
   });
 });
