@@ -204,9 +204,10 @@ function PanToSelected({ position }: { position: LatLng | null }) {
   const map = useMap();
   const seen = useRef(position);
   useEffect(() => {
-    if (position === seen.current) return;
+    // Before the map exists nothing counts as seen: a selection made while it loads is panned to once it is there.
+    if (!map || position === seen.current) return;
     seen.current = position;
-    if (map && position) map.panTo(position);
+    if (position) map.panTo(position);
   }, [map, position]);
   return null;
 }
@@ -695,7 +696,13 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
  */
 function MapLayer({ shown, children }: { shown: boolean; children: ReactNode }) {
   return (
-    <div className={clsx('absolute inset-0', !shown && 'invisible')} aria-hidden={shown ? undefined : true}>
+    // inert as well as invisible: should anything of Google's inside set visibility back, the hidden map
+    // still takes no clicks or focus (it lies above the planner's map in the page). React 18 has no inert type.
+    <div
+      className={clsx('absolute inset-0', !shown && 'invisible')}
+      aria-hidden={shown ? undefined : true}
+      {...(!shown && { inert: '' })}
+    >
       {children}
     </div>
   );
