@@ -87,7 +87,8 @@ unter **Create style** → **Google styles** **Light** und als Thema **Monochrom
 Points of Interest (außer Sehenswürdigkeiten und Parks) ausblenden, Wasser und Landflächen aufhellen.
 
 Die Statistik-Ansicht der Karte braucht nichts davon: Sie zeigt eine eigene Rasterkarte ohne Map ID in Grautönen, nur
-mit der Heatmap.
+mit der Heatmap. Diese zweite Karte wird beim ersten Öffnen der Statistiken je Seitenaufruf erzeugt und zählt bei Google
+als weiterer Kartenaufruf (Dynamic Maps).
 
 ## Lokal mit Docker
 

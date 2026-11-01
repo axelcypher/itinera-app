@@ -196,9 +196,16 @@ function FitBounds({ points, fallback, fitKey, shown, state }: FitBoundsProps) {
   return null;
 }
 
+/**
+ * Pans to a place selected in the plan. Only in the planner's map while it is shown; coming back from
+ * the statistics is not a selection: the place selected then is not panned to, the carried view stays.
+ */
 function PanToSelected({ position }: { position: LatLng | null }) {
   const map = useMap();
+  const seen = useRef(position);
   useEffect(() => {
+    if (position === seen.current) return;
+    seen.current = position;
     if (map && position) map.panTo(position);
   }, [map, position]);
   return null;
@@ -384,23 +391,25 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   const mode: MapMode = stats.open ? 'stats' : 'planner';
   const plannerMap = useMap(PLANNER_MAP);
   const statsMap = useMap(STATS_MAP);
-  const shownMap = stats.open ? statsMap : plannerMap;
+  const shownMap = mode === 'stats' ? statsMap : plannerMap;
   const [created, setCreated] = useState<ReadonlySet<MapMode>>(() => new Set([mode]));
   if (!created.has(mode)) setCreated(new Set([...created, mode]));
   const fitState = useRef<FitState>({ fittedFor: null, due: true, known: new Set() });
-  // The view of the map switched away from: the map shown next takes it over, so nothing jumps.
-  const [carried, setCarried] = useState<{ to: MapMode; camera: Camera } | null>(null);
+  // The view of the map switched away from: the map shown next takes it over, so nothing jumps. A map
+  // made for the switch starts there (its default camera); one that exists already is moved there.
+  const [carried, setCarried] = useState<{ to: MapMode; camera: Camera; move: boolean } | null>(null);
   useEffect(() => {
-    if (shownMap && carried?.to === mode) shownMap.moveCamera(carried.camera);
+    if (shownMap && carried?.move && carried.to === mode) shownMap.moveCamera(carried.camera);
   }, [shownMap, carried, mode]);
   const toggleStats = () => {
-    const from = stats.open ? statsMap : plannerMap;
+    const to: MapMode = mode === 'stats' ? 'planner' : 'stats';
+    const from = mode === 'stats' ? statsMap : plannerMap;
+    const existing = to === 'stats' ? statsMap : plannerMap;
     const center = from?.getCenter();
     const zoom = from?.getZoom();
-    const to = stats.open ? 'planner' : 'stats';
-    setCarried(center && zoom !== undefined ? { to, camera: { center: center.toJSON(), zoom } } : null);
+    setCarried(center && zoom !== undefined ? { to, camera: { center: center.toJSON(), zoom }, move: existing !== null } : null);
     // A Google place's card belongs to the planner map (the statistics map shows no places).
-    if (!stats.open) setPoiPlaceId(null);
+    if (to === 'stats') setPoiPlaceId(null);
     stats.toggle();
   };
   const startCamera = carried?.camera ?? null;
@@ -551,7 +560,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
             onClick={onMapClick}
           >
             {mode === 'planner' && fitBounds}
-            <PanToSelected position={selectedPosition} />
+            {mode === 'planner' && <PanToSelected position={selectedPosition} />}
             {legs.map(({ key, segment, from, to, color }) => (
               <Polyline
                 key={key}
@@ -589,6 +598,8 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
             id={STATS_MAP}
             renderingType={RenderingType.RASTER}
             styles={MONOCHROME_STYLE}
+            // Zoom as the vector map does (in fractions), so the view does not shift by a step when switching.
+            isFractionalZoomEnabled
             defaultCenter={startCamera?.center ?? fallback}
             defaultZoom={startCamera?.zoom ?? 12}
             gestureHandling="greedy"
@@ -638,9 +649,10 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
           )}
         </ul>
       )}
+      {/* Above the maps (z-10, like the other overlays): the maps' layers come first in the page. */}
       {days.length > 0 && (
         <div
-          className="scrollbar-thin absolute left-3 right-3 top-3 flex gap-1.5 overflow-x-auto pb-1"
+          className="scrollbar-thin absolute left-3 right-3 top-3 z-10 flex gap-1.5 overflow-x-auto pb-1"
           role="group"
           aria-label="Tag auf der Karte"
         >
@@ -678,11 +690,12 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
 
 /**
  * One of the two maps, stacked in the same place. The hidden one stays in the page (so it keeps its
- * tiles, markers and overlay) but under the shown one, invisible and out of the accessibility tree.
+ * tiles, markers and overlay), invisible (which also takes no clicks) and out of the accessibility
+ * tree. No z-index: the overlays after the maps in the page (chips, buttons, cards) stay on top.
  */
 function MapLayer({ shown, children }: { shown: boolean; children: ReactNode }) {
   return (
-    <div className={clsx('absolute inset-0', shown ? 'z-[1]' : 'invisible z-0')} aria-hidden={shown ? undefined : true}>
+    <div className={clsx('absolute inset-0', !shown && 'invisible')} aria-hidden={shown ? undefined : true}>
       {children}
     </div>
   );

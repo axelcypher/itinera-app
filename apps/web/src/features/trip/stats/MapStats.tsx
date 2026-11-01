@@ -67,7 +67,7 @@ export function useMapStats(trip: TripDetail): MapStats {
   };
 }
 
-export function StatsToggle({ open, onToggle, className }: { open: boolean; onToggle: () => void; className?: string }) {
+export function StatsToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   return (
     <button
       type="button"
@@ -77,7 +77,6 @@ export function StatsToggle({ open, onToggle, className }: { open: boolean; onTo
       className={clsx(
         'flex h-10 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold shadow-card transition-colors',
         open ? 'bg-ink text-white' : 'bg-white text-ink hover:bg-gray-50',
-        className,
       )}
     >
       <ChartColumn className="h-4 w-4" aria-hidden />
@@ -88,10 +87,10 @@ export function StatsToggle({ open, onToggle, className }: { open: boolean; onTo
 
 /**
  * The heatmap layer, inside the statistics' map for as long as that map lives (it is kept, hidden,
- * while the planner's map is shown). deck.gl is loaded and its overlay
- * created the first time there is heat to draw; closing the statistics only empties the overlay, so
- * toggling never stacks up WebGL contexts. The map's view is left alone: the heat never refits it, so
- * a photo taken on a stopover does not zoom out to the world.
+ * while the planner's map is shown). deck.gl is loaded and its overlay created the first time there
+ * is heat to draw; closing the statistics only empties the overlay, so toggling never stacks up WebGL
+ * contexts. The map's view is left alone: the heat never refits it, so a photo taken on a stopover
+ * does not zoom out to the world.
  */
 export function TripHeatmap({ points, onStatus }: { points: HeatPoint[] | null; onStatus: (failed: boolean) => void }) {
   const map = useMap();
