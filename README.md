@@ -65,6 +65,30 @@ In der [Google Cloud Console](https://console.cloud.google.com/google/maps-apis)
 
 Ohne Schlüssel läuft die App mit `PLACES_PROVIDER=mock` auf Offline-Testdaten (Lissabon, Porto, Rom) – ohne Karte.
 
+### Ruhigere Karte (Kartenstil)
+
+Die Planungskarte ist eine Vektorkarte mit Map ID; ihre Farben kommen aus dem Kartenstil, der in der Cloud Console an
+diese Map ID gehängt ist – der Code kann sie nicht ändern (mit `DEMO_MAP_ID` gibt es keinen eigenen Stil). Ein gedämpfter
+Stil liegt in [`apps/web/src/features/trip/mapStyles/muted.json`](apps/web/src/features/trip/mapStyles/muted.json):
+blasse Landflächen, helles Wasser, ruhige Straßen, keine Geschäfte/Behörden/Ärzte/Schulen; Sehenswürdigkeiten und
+Parks bleiben anklickbar (zum Hinzufügen). Er ist mit dem grauen Stil der Statistik-Karte verwandt
+([`monochrome.ts`](apps/web/src/features/trip/mapStyles/monochrome.ts)), den die App selbst setzt.
+
+1. In der Cloud Console **Google Maps Platform → Map Styles** öffnen und **Create style** wählen.
+2. Den Reiter **JSON** wählen und `muted.json` per **Upload JSON File** hochladen (oder den Inhalt einfügen).
+   Die Datei ist im klassischen JSON-Format (`featureType`/`elementType`/`stylers`); die Console meldet das und wandelt
+   sie ins neue Format um – laut Google nur näherungsweise, also die Vorschau prüfen.
+3. **Customize** → bei Bedarf nachjustieren → **Save**, einen Namen vergeben (z. B. „Itinera gedämpft“) → **Save**.
+4. **Map Management** öffnen, die Map ID aus `GOOGLE_MAPS_MAP_ID` wählen, unter **Map styles** bei **Light mode** auf
+   **Edit** klicken, den neuen Stil auswählen → **Done** → **Save**.
+
+Änderungen am Stil können laut Google einige Stunden brauchen, bis sie in der App ankommen. Ohne JSON geht es auch:
+unter **Create style** → **Google styles** **Light** und als Thema **Monochrome** wählen und mit **Customize**
+Points of Interest (außer Sehenswürdigkeiten und Parks) ausblenden, Wasser und Landflächen aufhellen.
+
+Die Statistik-Ansicht der Karte braucht nichts davon: Sie zeigt eine eigene Rasterkarte ohne Map ID in Grautönen, nur
+mit der Heatmap.
+
 ## Lokal mit Docker
 
 ```bash

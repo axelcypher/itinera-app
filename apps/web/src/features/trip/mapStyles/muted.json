@@ -1,0 +1,23 @@
+[
+  { "elementType": "geometry", "stylers": [{ "color": "#f3f2ef" }] },
+  { "elementType": "labels.text.fill", "stylers": [{ "color": "#7d7d7d" }] },
+  { "elementType": "labels.text.stroke", "stylers": [{ "color": "#f8f8f6" }] },
+  { "elementType": "labels.icon", "stylers": [{ "saturation": -70 }, { "lightness": 25 }] },
+  { "featureType": "administrative", "elementType": "geometry.stroke", "stylers": [{ "color": "#cfcdc8" }] },
+  { "featureType": "administrative.land_parcel", "stylers": [{ "visibility": "off" }] },
+  { "featureType": "administrative.locality", "elementType": "labels.text.fill", "stylers": [{ "color": "#666666" }] },
+  { "featureType": "poi.business", "stylers": [{ "visibility": "off" }] },
+  { "featureType": "poi.government", "stylers": [{ "visibility": "off" }] },
+  { "featureType": "poi.medical", "stylers": [{ "visibility": "off" }] },
+  { "featureType": "poi.school", "stylers": [{ "visibility": "off" }] },
+  { "featureType": "poi.sports_complex", "stylers": [{ "visibility": "off" }] },
+  { "featureType": "poi", "elementType": "labels.text.fill", "stylers": [{ "color": "#8f8f8f" }] },
+  { "featureType": "poi.park", "elementType": "geometry", "stylers": [{ "color": "#e3e8dd" }] },
+  { "featureType": "road", "elementType": "geometry", "stylers": [{ "color": "#ffffff" }] },
+  { "featureType": "road", "elementType": "labels.text.fill", "stylers": [{ "color": "#a3a3a3" }] },
+  { "featureType": "road.highway", "elementType": "geometry", "stylers": [{ "color": "#ebe7df" }] },
+  { "featureType": "road.highway", "elementType": "geometry.stroke", "stylers": [{ "color": "#dfdad1" }] },
+  { "featureType": "transit.line", "elementType": "geometry", "stylers": [{ "color": "#e2e0dc" }] },
+  { "featureType": "water", "elementType": "geometry", "stylers": [{ "color": "#d6e2ea" }] },
+  { "featureType": "water", "elementType": "labels.text.fill", "stylers": [{ "color": "#9fadb6" }] }
+]
