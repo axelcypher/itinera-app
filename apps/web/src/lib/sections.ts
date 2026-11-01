@@ -39,3 +39,21 @@ export function placeIdsInTrip(trip: TripDetail): Set<string> {
   for (const section of trip.sections) for (const item of section.items) if (item.place?.placeId) ids.add(item.place.placeId);
   return ids;
 }
+
+/** Today as a local calendar date, matching how trip dates are entered. */
+export function today(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+/** A trip whose last day is over: planning aids (Entdecken, Merkliste, empty lists of places to visit) are of no use any more. */
+export const isPastTrip = (trip: Pick<TripDetail, 'endDate'>, on = today()) => trip.endDate < on;
+
+/**
+ * The sections before the days that a trip still shows: in a past trip, lists without entries go (a list that
+ * still holds places or notes stays, so nothing in it gets out of reach); checklists always stay.
+ */
+export function shownLists(trip: Pick<TripDetail, 'sections' | 'endDate'>, on = today()): Section[] {
+  const past = isPastTrip(trip, on);
+  return trip.sections.filter((s) => s.type !== 'day' && !(past && s.type === 'list' && s.items.length === 0));
+}

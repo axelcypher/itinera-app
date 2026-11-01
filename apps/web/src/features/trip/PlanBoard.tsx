@@ -20,7 +20,7 @@ import type { Item, Reservation, TripDetail } from '@itinera/shared';
 import { Button } from '../../components/ui/Button';
 import { api } from '../../lib/api';
 import { formatDateRange } from '../../lib/format';
-import { sectionColor, sectionLabel } from '../../lib/sections';
+import { sectionColor, sectionLabel, shownLists } from '../../lib/sections';
 import { Marker } from './ItemCards';
 import { containerOf, DROP_PREFIX, moveAcross, moveWithin, type Containers } from './order';
 import { SectionBlock } from './SectionBlock';
@@ -126,7 +126,7 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
 
   const activeItem = activeId ? itemsById.get(activeId) : undefined;
   const activeSection = activeItem ? sectionsById.get(activeItem.sectionId) : undefined;
-  const lists = trip.sections.filter((s) => s.type !== 'day');
+  const lists = shownLists(trip);
   const days = trip.sections.filter((s) => s.type === 'day');
 
   return (

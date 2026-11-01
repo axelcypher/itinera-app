@@ -12,12 +12,7 @@ import { useToast } from '../components/ui/Toast';
 import { api, coverUrl, errorMessage } from '../lib/api';
 import { formatDateRange } from '../lib/format';
 import { keys } from '../lib/queries';
-
-/** Today as a local calendar date, matching how trip dates are entered. */
-const today = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-};
+import { today } from '../lib/sections';
 
 function TripCard({ trip, onDelete }: { trip: TripSummary; onDelete: () => void }) {
   return (

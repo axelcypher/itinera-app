@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -100,6 +100,28 @@ describe('TripPage', () => {
     // The plan scrolls on its own and holds its absolutely positioned bits (the legs' sr-only status texts):
     // unpositioned, they hung off the page at their place in the list and made the whole page scroll.
     expect(screen.getByRole('main')).toHaveClass('relative', 'overflow-y-auto');
+  });
+
+  it('drops the planning aids once the trip is over: Entdecken, Merkliste and empty lists', async () => {
+    const upcoming = buildTrip();
+    renderTrip(upcoming, () => json(upcoming));
+    expect(screen.getByRole('heading', { name: 'Entdecken' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Orte zum Besuchen' })).toBeInTheDocument();
+    cleanup();
+
+    // The day after the last one.
+    vi.setSystemTime(new Date('2026-05-02T08:00:00'));
+    const past = buildTrip();
+    const ideas = section({ type: 'list', title: 'Noch offen' });
+    ideas.items = [item(ideas.id, { place: place('Sintra', 38.8, -9.39) })];
+    past.sections = [past.sections[0]!, ideas, ...past.sections.slice(1)];
+    renderTrip(past, () => json(past));
+    expect(screen.getByRole('heading', { name: 'Reservierungen und Anhänge' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Entdecken' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Aus deiner Merkliste' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Orte zum Besuchen' })).not.toBeInTheDocument();
+    // A list that still holds something stays reachable.
+    expect(screen.getByRole('region', { name: 'Noch offen' })).toBeInTheDocument();
   });
 
   it('shows day totals only for legs that still exist', async () => {

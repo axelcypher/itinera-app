@@ -8,6 +8,7 @@ import { Logo } from '../components/Logo';
 import { UserMenu } from '../components/UserMenu';
 import { ApiError } from '../lib/api';
 import { useConfig, useTrip } from '../lib/queries';
+import { isPastTrip } from '../lib/sections';
 import { BudgetView } from '../features/trip/BudgetView';
 import { ExpenseDialog } from '../features/trip/ExpenseDialog';
 import { ExploreSection } from '../features/trip/ExploreSection';
@@ -48,6 +49,7 @@ function TripLayout({ trip }: { trip: TripDetail }) {
   const ui = useTripUi();
   const actions = useTripActions(trip.id);
   const library = useConfig().data?.photos;
+  const past = isPastTrip(trip);
   const [datesOpen, setDatesOpen] = useState(false);
   const [photosOpen, setPhotosOpen] = useState(false);
   const [reservationEdit, setReservationEdit] = useState<ReservationEdit | null>(null);
@@ -146,8 +148,9 @@ function TripLayout({ trip }: { trip: TripDetail }) {
                   onOpen={(reservation, type) => setReservationEdit({ reservation, type })}
                 />
                 <NotesSection trip={trip} actions={actions} />
-                <ExploreSection trip={trip} actions={actions} />
-                <SavedPlacesSection trip={trip} actions={actions} />
+                {/* Planning aids: of no use once the trip is over. */}
+                {!past && <ExploreSection trip={trip} actions={actions} />}
+                {!past && <SavedPlacesSection trip={trip} actions={actions} />}
                 <PlanBoard
                   trip={trip}
                   actions={actions}

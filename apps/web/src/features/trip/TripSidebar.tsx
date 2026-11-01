@@ -3,7 +3,7 @@ import { CalendarRange, LayoutList, Wallet } from 'lucide-react';
 import clsx from 'clsx';
 import type { TripDetail } from '@itinera/shared';
 import { formatDayShort } from '../../lib/format';
-import { sectionColor } from '../../lib/sections';
+import { isPastTrip, sectionColor, shownLists } from '../../lib/sections';
 import { anchorId, useTripUi } from './TripUi';
 
 function NavGroup({
@@ -56,7 +56,8 @@ export function TripSidebar({ trip }: { trip: TripDetail }) {
     ui.setView('plan');
     ui.scrollToAnchor(id);
   };
-  const lists = trip.sections.filter((s) => s.type !== 'day');
+  const lists = shownLists(trip);
+  const past = isPastTrip(trip);
   const days = trip.sections.filter((s) => s.type === 'day');
 
   return (
@@ -72,8 +73,8 @@ export function TripSidebar({ trip }: { trip: TripDetail }) {
       >
         <NavLink onClick={() => go('block-reservations')}>Reservierungen</NavLink>
         <NavLink onClick={() => go('block-notes')}>Notizen</NavLink>
-        <NavLink onClick={() => go('block-explore')}>Entdecken</NavLink>
-        <NavLink onClick={() => go('block-saved')}>Merkliste</NavLink>
+        {!past && <NavLink onClick={() => go('block-explore')}>Entdecken</NavLink>}
+        {!past && <NavLink onClick={() => go('block-saved')}>Merkliste</NavLink>}
         {lists.map((s) => (
           <NavLink key={s.id} onClick={() => go(anchorId('section', s.id))} color={sectionColor(trip, s)}>
             {s.title}
