@@ -166,6 +166,17 @@ describe('public plan', () => {
     expect(urls).toEqual([`/api/public/${TOKEN}`]);
   });
 
+  it('heads the days of a stage with its name', async () => {
+    const trip = publicTrip();
+    trip.sections = trip.sections.map((s) => (s.date === '2026-05-01' ? { ...s, stageTitle: 'Lissabon' } : s));
+    renderShare(undefined, '', trip);
+    const stage = await screen.findByRole('heading', { name: 'Lissabon', level: 2 });
+    expect(stage.nextSibling).toHaveTextContent('1.–2. Mai · 2 Tage · 2 Orte');
+    // Before its first day.
+    const day = screen.getByRole('region', { name: /^Tag 1/ });
+    expect(stage.compareDocumentPosition(day) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('says once that a trip has no places yet, not for every day', async () => {
     const trip = publicTrip();
     trip.sections = trip.sections.map((s) => ({ ...s, items: [] }));

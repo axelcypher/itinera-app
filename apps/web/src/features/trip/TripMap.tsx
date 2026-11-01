@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import {
   AdvancedMarker,
@@ -8,9 +8,10 @@ import {
   useMap,
   type MapMouseEvent,
 } from '@vis.gl/react-google-maps';
-import { BedDouble, Loader2, MapPinOff, Plus, Scan, Star, X } from 'lucide-react';
+import { BedDouble, Flag, Loader2, MapPinOff, Plus, Scan, Star, X } from 'lucide-react';
 import clsx from 'clsx';
 import {
+  dayGroups,
   decodePolyline,
   sectionAccepts,
   type LatLng,
@@ -29,6 +30,7 @@ import { formatRating } from '../../lib/format';
 import { routeQueryOptions, useConfig, usePlaceDetails } from '../../lib/queries';
 import { dayIndex, placeIdsInTrip, sectionColor, sectionLabel } from '../../lib/sections';
 import { dayLegs } from './dayLegs';
+import { inScope, mapScope } from './mapScope';
 import { MONOCHROME_STYLE } from './mapStyles/monochrome';
 import { StatsPanel, StatsToggle, TripHeatmap, useMapStats } from './stats/MapStats';
 import { fallbackLabel } from './travel';
@@ -383,8 +385,9 @@ function PoiCard({
 function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps & { mapId: string }) {
   const ui = useTripUi();
   const [poiPlaceId, setPoiPlaceId] = useState<string | null>(null);
-  const stats = useMapStats(trip);
   const days = trip.sections.filter((s) => s.type === 'day');
+  const scope = useMemo(() => mapScope(trip, ui.mapFilter), [trip, ui.mapFilter]);
+  const stats = useMapStats(trip, scope);
 
   // The statistics get a map of their own: a raster map in greys (JSON styles do not apply to the
   // planner's vector map, whose look comes from the map ID's cloud style). Each map is created the
@@ -422,7 +425,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   const places = useMemo(() => {
     const result: MapPlace[] = [];
     for (const section of trip.sections) {
-      if (ui.mapSectionId && section.id !== ui.mapSectionId) continue;
+      if (!inScope(scope, section.id)) continue;
       let n = 0;
       for (const item of section.items) {
         if (!item.place) continue;
@@ -439,7 +442,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
       }
     }
     return result;
-  }, [trip, ui.mapSectionId]);
+  }, [trip, scope]);
   const points = useMemo(() => places.map((p) => ({ lat: p.place.lat, lng: p.place.lng })), [places]);
   const [fitRequest, setFitRequest] = useState(0);
   // Hiding (or showing) a place is about what the map should cover: fit again when that is what
@@ -449,10 +452,10 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     () =>
       new Map(
         trip.sections
-          .filter((s) => !ui.mapSectionId || s.id === ui.mapSectionId)
+          .filter((s) => inScope(scope, s.id))
           .flatMap((s) => s.items.filter((i) => i.place).map((i) => [i.id, i.hiddenOnMap] as const)),
       ),
-    [trip.sections, ui.mapSectionId],
+    [trip.sections, scope],
   );
   const [seenHidden, setSeenHidden] = useState(hiddenStates);
   if (seenHidden !== hiddenStates) {
@@ -464,7 +467,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   }
 
   const lodging = trip.reservations.filter((r) => r.type === 'lodging' && r.place);
-  const visibleDays = days.filter((d) => !ui.mapSectionId || d.id === ui.mapSectionId);
+  const visibleDays = days.filter((d) => inScope(scope, d.id));
   const selected = places.find((p) => p.itemId === ui.selectedItemId) ?? null;
   const fallback = useMemo(
     () => ({ lat: trip.destination.lat, lng: trip.destination.lng }),
@@ -536,7 +539,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     <FitBounds
       points={points}
       fallback={fallback}
-      fitKey={`${ui.mapSectionId ?? 'all'}|${fitRequest}`}
+      fitKey={`${scope?.key ?? 'all'}|${fitRequest}`}
       shown={ui.mobileMap}
       state={fitState}
     />
@@ -657,15 +660,28 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
           role="group"
           aria-label="Tag auf der Karte"
         >
-          <DayChip label="Alle" active={!ui.mapSectionId} onClick={() => ui.setMapSectionId(null)} />
-          {days.map((d) => (
-            <DayChip
-              key={d.id}
-              label={`Tag ${dayIndex(trip, d) + 1}`}
-              color={sectionColor(trip, d)}
-              active={ui.mapSectionId === d.id}
-              onClick={() => ui.setMapSectionId(ui.mapSectionId === d.id ? null : d.id)}
-            />
+          <DayChip label="Alle" active={!scope} onClick={() => ui.setMapFilter(null)} />
+          {/* Each stage before its days: the stage shows all of them at once. */}
+          {dayGroups(trip.sections).map(({ stage, days: groupDays }) => (
+            <Fragment key={stage?.id ?? 'before'}>
+              {stage && (
+                <DayChip
+                  label={stage.title}
+                  stage
+                  active={scope?.kind === 'stage' && scope.stage?.id === stage.id}
+                  onClick={() => ui.setMapFilter(scope?.key === `stage:${stage.id}` ? null : { kind: 'stage', id: stage.id })}
+                />
+              )}
+              {groupDays.map((d) => (
+                <DayChip
+                  key={d.id}
+                  label={`Tag ${dayIndex(trip, d) + 1}`}
+                  color={sectionColor(trip, d)}
+                  active={ui.mapSectionId === d.id}
+                  onClick={() => ui.setMapSectionId(ui.mapSectionId === d.id ? null : d.id)}
+                />
+              ))}
+            </Fragment>
           ))}
         </div>
       )}
@@ -721,18 +737,34 @@ function LineSample({ pattern }: { pattern: 'dots' | 'dashes' }) {
   );
 }
 
-function DayChip({ label, color, active, onClick }: { label: string; color?: string; active: boolean; onClick: () => void }) {
+/** A filter of the map: everything, a day (with its colour) or a stage (its name, set apart from the days). */
+function DayChip({
+  label,
+  color,
+  stage,
+  active,
+  onClick,
+}: {
+  label: string;
+  color?: string;
+  stage?: boolean;
+  active: boolean;
+  onClick: () => void;
+}) {
   return (
     <button
       onClick={onClick}
       aria-pressed={active}
+      aria-label={stage ? `Etappe ${label}` : undefined}
       className={clsx(
         'flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold shadow-card transition-colors',
+        stage && 'ml-1.5 max-w-[10rem] uppercase tracking-wide',
         active ? 'bg-ink text-white' : 'bg-white text-ink hover:bg-gray-50',
       )}
     >
       {color && <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} aria-hidden />}
-      {label}
+      {stage && <Flag className="h-3 w-3 shrink-0" aria-hidden />}
+      <span className="truncate">{label}</span>
     </button>
   );
 }

@@ -43,6 +43,7 @@ export const section = (overrides: Partial<Section> = {}): Section => ({
   title: 'Orte zum Besuchen',
   subtitle: '',
   date: null,
+  stageTitle: null,
   position: 0,
   travelMode: 'DRIVE',
   items: [],

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createContext, useContext, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -78,13 +78,19 @@ class FakeBounds {
 }
 const polylineOptions: google.maps.PolylineOptions[] = [];
 const polylineMaps: string[] = [];
+/** The lines on a map now, with their last options. */
+const livePolylines = new Map<FakePolyline, google.maps.PolylineOptions | null>();
 class FakePolyline {
   constructor({ map }: { map: FakeMap }) {
     polylineMaps.push(mapName(map) ?? '?');
+    livePolylines.set(this, null);
   }
-  setMap() {}
+  setMap(map: unknown) {
+    if (!map) livePolylines.delete(this);
+  }
   setOptions(options: google.maps.PolylineOptions) {
     polylineOptions.push(options);
+    livePolylines.set(this, options);
   }
 }
 
@@ -163,6 +169,7 @@ describe('TripMap', () => {
     showMap(true);
     polylineOptions.length = 0;
     polylineMaps.length = 0;
+    livePolylines.clear();
     mapProps.clear();
     createHeatmap.mockClear();
     heatmap.setPoints.mockClear();
@@ -340,6 +347,77 @@ describe('TripMap', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Ansicht anpassen' }));
     expect(fakeMap.fitBounds).toHaveBeenCalledTimes(3);
     fakeMap.getBounds.mockReturnValue({ contains: () => true });
+  });
+
+  it('shows a stage alone: its days’ markers and lines, fitted to them; a stage that goes shows everything again', async () => {
+    const trip = buildTrip();
+    const day1 = trip.sections[1]!;
+    const day2 = section({ type: 'day', date: '2026-05-02', title: '', stageTitle: 'Sintra' });
+    day2.items = [
+      item(day2.id, { place: place('Pena', 38.787, -9.39) }),
+      item(day2.id, { place: place('Regaleira', 38.796, -9.396) }),
+    ];
+    const day3 = section({ type: 'day', date: '2026-05-03', title: '' });
+    day3.items = [item(day3.id, { place: place('Cabo da Roca', 38.78, -9.5) })];
+    trip.sections.push(day2, day3);
+    // One leg on each of the first two days.
+    const legOf = (day: typeof day1) => ({
+      fromItemId: day.items[0]!.id,
+      toItemId: day.items[1]!.id,
+      mode: 'DRIVE',
+      durationSeconds: 600,
+      distanceMeters: 4000,
+      polyline: '_p~iF~ps|U_ulLnnqC',
+      estimated: false,
+      fallbackMode: null,
+      manual: false,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const day = [day1, day2].find((d) => url.includes(`/sections/${d.id}/route`));
+        return json({ sectionId: '', mode: 'DRIVE', segments: day ? [legOf(day)] : [] });
+      }),
+    );
+    const { rerender } = renderMap(trip);
+    await waitFor(() => expect(livePolylines.size).toBe(2));
+    await waitFor(() => expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1));
+    // The stage's chip comes before its days.
+    const chips = within(screen.getByRole('group', { name: 'Tag auf der Karte' }))
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    expect(chips).toEqual(['Alle', 'Tag 1', 'Sintra', 'Tag 2', 'Tag 3']);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Etappe Sintra' }));
+    expect(ui.mapFilter).toEqual({ kind: 'stage', id: day2.id });
+    expect(screen.getByRole('button', { name: 'Etappe Sintra' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: 'Marker Castelo' })).not.toBeInTheDocument();
+    for (const name of ['Pena', 'Regaleira', 'Cabo da Roca']) {
+      expect(screen.getByRole('button', { name: `Marker ${name}` })).toBeInTheDocument();
+    }
+    // Only the stage's leg is drawn, in its day's colour.
+    expect(livePolylines.size).toBe(1);
+    expect([...livePolylines.values()][0]?.strokeColor).toBe('#2f80ed');
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
+
+    // A day chip takes over from the stage.
+    await user.click(screen.getByRole('button', { name: 'Tag 3' }));
+    expect(ui.mapFilter).toEqual({ kind: 'day', id: day3.id });
+    expect(screen.getByRole('button', { name: 'Etappe Sintra' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('button', { name: 'Marker Pena' })).not.toBeInTheDocument();
+    // One place: centred on it.
+    expect(fakeMap.setCenter).toHaveBeenLastCalledWith({ lat: 38.78, lng: -9.5 });
+
+    // The stage removed while the map shows it: everything again, fitted to all of it.
+    await user.click(screen.getByRole('button', { name: 'Etappe Sintra' }));
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(3);
+    act(() => rerender({ ...trip, sections: trip.sections.map((s) => (s.id === day2.id ? { ...s, stageTitle: null } : s)) }));
+    expect(screen.queryByRole('button', { name: 'Etappe Sintra' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Alle' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Marker Castelo' })).toBeInTheDocument();
+    expect(livePolylines.size).toBe(2);
+    expect(fakeMap.fitBounds).toHaveBeenCalledTimes(4);
   });
 
   it('leaves places hidden on the map out: no marker, no route line, not in the fitted view', async () => {

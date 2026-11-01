@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { CalendarRange, LayoutList, Wallet } from 'lucide-react';
+import { CalendarRange, Flag, LayoutList, Wallet } from 'lucide-react';
 import clsx from 'clsx';
-import type { TripDetail } from '@itinera/shared';
+import { dayGroups, type TripDetail } from '@itinera/shared';
 import { formatDayShort } from '../../lib/format';
 import { isPastTrip, sectionColor, shownLists } from '../../lib/sections';
 import { anchorId, useTripUi } from './TripUi';
@@ -49,7 +49,7 @@ function NavLink({ children, onClick, color }: { children: ReactNode; onClick: (
   );
 }
 
-/** Wanderlog's left rail: overview anchors, one entry per day, and the budget. */
+/** Wanderlog's left rail: overview anchors, one entry per day (grouped under their stages), and the budget. */
 export function TripSidebar({ trip }: { trip: TripDetail }) {
   const ui = useTripUi();
   const go = (id: string) => {
@@ -58,7 +58,6 @@ export function TripSidebar({ trip }: { trip: TripDetail }) {
   };
   const lists = shownLists(trip);
   const past = isPastTrip(trip);
-  const days = trip.sections.filter((s) => s.type === 'day');
 
   return (
     <nav
@@ -87,12 +86,27 @@ export function TripSidebar({ trip }: { trip: TripDetail }) {
         active={ui.view === 'plan' && ui.planBlock === 'itinerary'}
         onClick={() => go('block-itinerary')}
       >
-        {days.map((s) => (
-          <NavLink key={s.id} onClick={() => go(anchorId('section', s.id))} color={sectionColor(trip, s)}>
-            {formatDayShort(s.date!)}
-            {s.subtitle && <span className="text-ink-soft"> · {s.subtitle}</span>}
-          </NavLink>
-        ))}
+        {dayGroups(trip.sections).map(({ stage, days }) => {
+          const links = days.map((s) => (
+            <NavLink key={s.id} onClick={() => go(anchorId('section', s.id))} color={sectionColor(trip, s)}>
+              {formatDayShort(s.date!)}
+              {s.subtitle && <span className="text-ink-soft"> · {s.subtitle}</span>}
+            </NavLink>
+          ));
+          if (!stage) return links;
+          return (
+            <div key={stage.id} role="group" aria-label={`Etappe ${stage.title}`} className="pt-1.5">
+              <button
+                onClick={() => go(anchorId('stage', stage.id))}
+                className="flex w-full items-center gap-1.5 truncate rounded-md px-2 py-1 text-left text-xs font-bold uppercase tracking-wide text-ink hover:bg-gray-100"
+              >
+                <Flag className="h-3 w-3 shrink-0 text-ink-muted" aria-hidden />
+                <span className="truncate">{stage.title}</span>
+              </button>
+              <div className="space-y-0.5 pl-2">{links}</div>
+            </div>
+          );
+        })}
       </NavGroup>
       <NavGroup
         icon={<Wallet className="h-4 w-4" />}

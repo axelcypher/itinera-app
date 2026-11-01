@@ -9,6 +9,7 @@ import {
   type SectionRoute,
   type TravelMode,
   type TripDetail,
+  type TripStage,
   type TripStats,
 } from '@itinera/shared';
 import { formatDateRange, formatDateShort, formatDistance, formatDuration, formatMoney } from '../../../lib/format';
@@ -31,7 +32,19 @@ export interface StatInput {
   stats: TripStats | undefined;
   /** Each day's legs by section id, as the map has them; undefined (or missing) while still loading. */
   routes: Map<string, SectionRoute | undefined>;
+  /** The stage the map shows alone: the cards count its days only (expenses by their date). */
+  stage?: TripStage | null;
 }
+
+/** The days the cards count, from the first to the last date. */
+interface Span {
+  days: Section[];
+  startDate: string;
+  endDate: string;
+  stage: TripStage | null;
+}
+
+const within = (span: Span, date: string) => date >= span.startDate && date <= span.endDate;
 
 const count = (n: number) => n.toLocaleString('de-DE');
 const placesOf = (section: Section) => section.items.filter(hasPlace);
@@ -52,9 +65,13 @@ function plannedPlaces(days: Section[], trip: TripDetail): StatCard | null {
   return { ...card, detail: `${count(visited.size)} mit Fotos · ${count(planned.size - visited.size)} ohne` };
 }
 
-/** The place with the most photos assigned (hidden ones too: they were taken there all the same). */
-function topPlace(trip: TripDetail): StatCard | null {
-  const items = new Map(trip.sections.flatMap((s) => placesOf(s).map((i) => [i.id, i] as const)));
+/**
+ * The place with the most photos assigned (hidden ones too: they were taken there all the same); in a
+ * stage, among its days' places.
+ */
+function topPlace(trip: TripDetail, span: Span): StatCard | null {
+  const sections = span.stage ? span.days : trip.sections;
+  const items = new Map(sections.flatMap((s) => placesOf(s).map((i) => [i.id, i] as const)));
   const byPlace = new Map<string, { name: string; photos: number }>();
   for (const photo of trip.photos) {
     const item = items.get(photo.itemId);
@@ -71,26 +88,29 @@ function topPlace(trip: TripDetail): StatCard | null {
   return top ? { id: 'top-place', value: count(top.photos), label: 'Fotos am meistfotografierten Ort', detail: top.name } : null;
 }
 
-/** Photos taken during the trip: an album often holds the flight out and a few days around it. */
-function photoCards(stats: TripStats | undefined, trip: TripDetail, days: Section[]): StatCard[] {
+/**
+ * Photos taken during the trip: an album often holds the flight out and a few days around it. In a
+ * stage, the photos taken on its days.
+ */
+function photoCards(stats: TripStats | undefined, trip: TripDetail, span: Span): StatCard[] {
   const photos = stats?.photos;
   if (!photos || photos.total === 0) return [];
-  const during = photos.byDate.filter((d) => d.date >= trip.startDate && d.date <= trip.endDate);
+  const { days } = span;
+  const during = photos.byDate.filter((d) => within(span, d.date));
   const taken = during.reduce((total, day) => total + day.count, 0);
+  const average = days.length > 0 && taken > 0 ? `Ø ${count(Math.round(taken / days.length))} pro Reisetag` : undefined;
   const cards: StatCard[] = [
-    {
-      id: 'photos',
-      value: count(photos.total),
-      label: 'Fotos im Album',
-      detail: days.length > 0 && taken > 0 ? `Ø ${count(Math.round(taken / days.length))} pro Reisetag` : undefined,
-    },
+    span.stage
+      ? { id: 'photos', value: count(taken), label: 'Fotos in dieser Etappe', detail: average }
+      : { id: 'photos', value: count(photos.total), label: 'Fotos im Album', detail: average },
   ];
   const busiest = during.reduce<(typeof during)[number] | null>(
     (best, day) => (!best || day.count > best.count ? day : best),
     null,
   );
   if (busiest) {
-    const index = days.findIndex((d) => d.date === busiest.date);
+    // Numbered as in the plan, also within a stage.
+    const index = trip.sections.filter((s) => s.type === 'day').findIndex((d) => d.date === busiest.date);
     const date = formatDateShort(busiest.date);
     cards.push({
       id: 'busiest-day',
@@ -99,7 +119,7 @@ function photoCards(stats: TripStats | undefined, trip: TripDetail, days: Sectio
       detail: index >= 0 ? `Tag ${index + 1} · ${date}` : date,
     });
   }
-  const top = topPlace(trip);
+  const top = topPlace(trip, span);
   if (top) cards.push(top);
   return cards;
 }
@@ -172,9 +192,27 @@ function travelCards(trip: TripDetail, days: Section[], routes: StatInput['route
   return cards;
 }
 
-function budgetCard(trip: TripDetail): StatCard | null {
-  const spent = sum(budgetLines(trip));
+/**
+ * What was spent, against the budget. In a stage, the expenses dated on its days and the bookings
+ * starting on them (a lodging by its check-in); the budget is the whole trip's, so it is left out, and
+ * the card says what it could not count.
+ */
+function budgetCard(trip: TripDetail, span: Span): StatCard | null {
+  const lines = budgetLines(trip);
+  const spent = sum(lines);
   if (trip.budget === null && spent === 0) return null;
+  if (span.stage) {
+    const undated = lines.filter((line) => line.date === null).length;
+    return {
+      id: 'budget',
+      value: formatMoney(sum(lines.filter((line) => line.date !== null && within(span, line.date))), trip.currency),
+      label: 'Ausgaben in dieser Etappe',
+      detail:
+        undated > 0
+          ? `nach Datum; ${count(undated)} ohne Datum nicht mitgezählt`
+          : 'nach Datum der Ausgabe oder Buchung (Unterkunft: Check-in)',
+    };
+  }
   const card: StatCard = { id: 'budget', value: formatMoney(spent, trip.currency), label: 'Ausgaben' };
   if (trip.budget === null || trip.budget <= 0) return card;
   const detail =
@@ -185,21 +223,25 @@ function budgetCard(trip: TripDetail): StatCard | null {
 }
 
 /** The cards the data supports, in a fixed order; a card the data cannot back is left out. */
-export function statCards({ trip, stats, routes }: StatInput): StatCard[] {
-  const days = trip.sections.filter((s) => s.type === 'day');
+export function statCards({ trip, stats, routes, stage = null }: StatInput): StatCard[] {
+  const span: Span = stage
+    ? { days: stage.days, startDate: stage.startDate, endDate: stage.endDate, stage }
+    : { days: trip.sections.filter((s) => s.type === 'day'), startDate: trip.startDate, endDate: trip.endDate, stage };
+  const { days } = span;
+  const range = formatDateRange(span.startDate, span.endDate);
   const cards: (StatCard | null)[] = [
     days.length > 0
       ? {
           id: 'days',
           value: count(days.length),
           label: days.length === 1 ? 'Reisetag' : 'Reisetage',
-          detail: formatDateRange(trip.startDate, trip.endDate),
+          detail: stage ? `Etappe ${stage.title} · ${range}` : range,
         }
       : null,
     plannedPlaces(days, trip),
-    ...photoCards(stats, trip, days),
+    ...photoCards(stats, trip, span),
     ...travelCards(trip, days, routes),
-    budgetCard(trip),
+    budgetCard(trip, span),
   ];
   return cards.filter((card): card is StatCard => card !== null);
 }
@@ -217,15 +259,17 @@ export interface CaptionInput {
   /** The points drawn: all days, or the day the map shows. */
   points: { weight: number }[];
   dayFiltered: boolean;
+  /** The title of the stage the map shows alone. */
+  stage?: string;
   photosError: string | null;
   /** The heatmap code could not be loaded. */
   failed: boolean;
 }
 
 /** The line above the cards that says what the heatmap shows (or why it does not). */
-export function heatCaption({ source, points, dayFiltered, photosError, failed }: CaptionInput): string {
+export function heatCaption({ source, points, dayFiltered, stage, photosError, failed }: CaptionInput): string {
   if (failed) return 'Die Heatmap konnte nicht geladen werden';
-  const day = dayFiltered ? ' an diesem Tag' : '';
+  const day = dayFiltered ? ' an diesem Tag' : stage ? ` in der Etappe „${stage}“` : '';
   let text: string;
   if (source === 'photos') {
     // A photo weighs 1, so the weights add up to the photos drawn.
@@ -234,7 +278,7 @@ export function heatCaption({ source, points, dayFiltered, photosError, failed }
   } else if (points.length > 0) {
     text = `Heatmap aus geplanten Orten${day}`;
   } else {
-    text = dayFiltered ? 'Keine geplanten Orte an diesem Tag' : 'Noch keine Orte für die Heatmap';
+    text = day ? `Keine geplanten Orte${day}` : 'Noch keine Orte für die Heatmap';
   }
   return photosError ? `${text} – ${photosError}` : text;
 }

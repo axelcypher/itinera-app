@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { ItemPhoto, PlaceSnapshot, Reservation, RouteSegment, SectionRoute, TripStats } from '@itinera/shared';
+import {
+  tripStages,
+  type ItemPhoto,
+  type PlaceSnapshot,
+  type Reservation,
+  type RouteSegment,
+  type SectionRoute,
+  type TripStats,
+} from '@itinera/shared';
 import { item, place, section, trip as makeTrip } from '../../../test/fixtures';
 import { heatCaption, statCards, tripHeat, type StatCard } from './tripStats';
 
@@ -197,6 +205,71 @@ describe('stat cards', () => {
     const { trip, day1, castle, alfama } = buildTrip();
     const routes = new Map([[day1.id, route([leg(castle.id, alfama.id)])]]);
     expect(statCards({ trip, stats: undefined, routes }).map((c) => c.id)).not.toContain('distance');
+  });
+
+  it('counts a stage’s days only: its places, its legs with those to and from the lodging, its photos', () => {
+    const { trip, day1, day2, castle, alfama, castleAgain } = buildTrip();
+    day1.items = [castle, alfama];
+    day2.items = [castleAgain, item(day2.id, { place: place('Belém', 38.69, -9.21) })];
+    const [, belem] = day2.items;
+    day2.stageTitle = 'Belém';
+    trip.reservations = [lodging('hotel', '2026-04-30T15:00', '2026-05-03T11:00', place('Hotel', 38.7105, -9.1376))];
+    // The first day's legs would be waited for if they counted: they are not there, and need not be.
+    const routes = new Map([
+      [
+        day2.id,
+        route([leg(castleAgain.id, belem!.id, { distanceMeters: 7000, durationSeconds: 1200, mode: 'DRIVE' })], {
+          start: { ...leg('', ''), from: { type: 'lodging', id: 'hotel' }, to: { type: 'place', id: castleAgain.id } },
+          end: {
+            ...leg('', ''),
+            from: { type: 'place', id: belem!.id },
+            to: { type: 'lodging', id: 'hotel' },
+            distanceMeters: 7200,
+          },
+        }),
+      ],
+    ]);
+    trip.photos = [photo(castle.id, 1), photo(belem!.id, 2)];
+    const [stage] = tripStages(trip.sections);
+    const cards = byId(statCards({ trip, stats: STATS, routes, stage }));
+    expect(cards.days).toMatchObject({ value: '1', label: 'Reisetag', detail: 'Etappe Belém · 2. Mai 2026' });
+    expect(cards.places).toMatchObject({ value: '2', detail: '1 mit Fotos · 1 ohne' });
+    expect(cards.distance).toMatchObject({ value: '15 km' });
+    expect(cards['travel-time']).toMatchObject({ value: '40 Min.' });
+    // The photos taken on its days, not the album's.
+    expect(cards.photos).toMatchObject({ value: '50', label: 'Fotos in dieser Etappe', detail: 'Ø 50 pro Reisetag' });
+    expect(cards['busiest-day']).toMatchObject({ value: '50', detail: 'Tag 2 · Sa., 2. Mai' });
+    expect(cards['top-place']).toMatchObject({ detail: 'Belém' });
+  });
+
+  it('counts a stage’s expenses by their date, without the budget, saying what it left out', () => {
+    const { trip, day2 } = buildTrip();
+    day2.stageTitle = 'Belém';
+    trip.budget = 1000;
+    trip.expenses = [
+      { id: 'e1', title: 'Fado', amount: 40, category: 'food', date: '2026-05-02', itemId: null, notes: '', createdAt: '' },
+      { id: 'e2', title: 'Tram', amount: 3, category: 'transport', date: '2026-05-01', itemId: null, notes: '', createdAt: '' },
+    ];
+    trip.reservations = [{ ...lodging('hotel', '2026-05-02T15:00', '2026-05-03T11:00', place('Hotel')), cost: 120 }];
+    const [stage] = tripStages(trip.sections);
+    const budget = () => spaces(byId(statCards({ trip, stats: undefined, routes: new Map(), stage })).budget);
+    expect(budget()).toEqual({
+      id: 'budget',
+      value: '160 €',
+      label: 'Ausgaben in dieser Etappe',
+      detail: 'nach Datum der Ausgabe oder Buchung (Unterkunft: Check-in)',
+    });
+    trip.expenses.push({
+      id: 'e3',
+      title: 'SIM',
+      amount: 10,
+      category: 'other',
+      date: null,
+      itemId: null,
+      notes: '',
+      createdAt: '',
+    });
+    expect(budget()).toMatchObject({ value: '160 €', detail: 'nach Datum; 1 ohne Datum nicht mitgezählt' });
   });
 
   it('counts the legs to and from the lodgings, but not one to a hidden place, and waits for them too', () => {

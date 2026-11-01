@@ -186,6 +186,52 @@ describe('map statistics', () => {
     expect(within(panel()).getByText('Heatmap aus 3 Fotos mit Standort an diesem Tag')).toBeInTheDocument();
   });
 
+  it('follows a stage: its days’ heat, caption and cards', async () => {
+    const user = userEvent.setup();
+    const trip = buildTrip();
+    const day3 = section({ type: 'day', date: '2026-05-03', title: '' });
+    day3.items = [item(day3.id, { place: place('Belém', 38.69, -9.21) })];
+    // The stage runs from the second day to the end.
+    trip.sections = [trip.sections[0]!, { ...trip.sections[1]!, stageTitle: 'Altstadt' }, day3];
+    trip.endDate = '2026-05-03';
+    trip.expenses = [
+      { id: 'e1', title: 'Fado', amount: 40, category: 'food', date: '2026-05-02', itemId: null, notes: '', createdAt: '' },
+      { id: 'e2', title: 'Tram', amount: 3, category: 'transport', date: '2026-05-01', itemId: null, notes: '', createdAt: '' },
+      { id: 'e3', title: 'SIM', amount: 10, category: 'other', date: null, itemId: null, notes: '', createdAt: '' },
+    ];
+    stats = {
+      body: {
+        ...PHOTO_STATS,
+        photos: { ...PHOTO_STATS.photos!, byDate: [...PHOTO_STATS.photos!.byDate, { date: '2026-05-02', count: 30 }] },
+      },
+      status: 200,
+    };
+    renderMap(trip);
+    await user.click(toggle());
+    await waitFor(() => expect(heatmap.setPoints).toHaveBeenCalled());
+
+    await user.click(screen.getByRole('button', { name: 'Etappe Altstadt' }));
+    // The first day's photos stay off; the stage's days are summed per spot.
+    expect(heatmap.setPoints).toHaveBeenLastCalledWith([
+      { lat: 38.712, lng: -9.13, weight: 1 },
+      { lat: 38.714, lng: -9.134, weight: 2 },
+    ]);
+    expect(within(panel()).getByText('Heatmap aus 3 Fotos mit Standort in der Etappe „Altstadt“')).toBeInTheDocument();
+    expect(within(panel()).getByText('Reisetage').previousSibling).toHaveTextContent('2');
+    expect(within(panel()).getByText(/^Etappe Altstadt · /)).toBeInTheDocument();
+    expect(within(panel()).getByText('geplante Orte').previousSibling).toHaveTextContent('2');
+    expect(within(panel()).getByText('Fotos in dieser Etappe').previousSibling).toHaveTextContent('30');
+    // Expenses by their date, and said what was left out.
+    const budget = within(panel()).getByText('Ausgaben in dieser Etappe');
+    expect(budget.previousSibling?.textContent?.replace(/\s/g, ' ')).toBe('40 €');
+    expect(budget.nextSibling).toHaveTextContent('nach Datum; 1 ohne Datum nicht mitgezählt');
+
+    // Back to the whole trip.
+    await user.click(screen.getByRole('button', { name: 'Alle' }));
+    expect(within(panel()).getByText('Reisetage').previousSibling).toHaveTextContent('3');
+    expect(within(panel()).getByText('Ausgaben')).toBeInTheDocument();
+  });
+
   it('without an album: heat from the days’ places, said so, no photo cards and no request', async () => {
     const user = userEvent.setup();
     const view = renderMap(buildTrip(null));

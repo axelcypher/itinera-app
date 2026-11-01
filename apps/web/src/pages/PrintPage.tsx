@@ -1,9 +1,10 @@
-import { useEffect } from 'react';
+import { Fragment, useEffect } from 'react';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import {
   isFlightEstimate,
   reservationDetailLines,
+  tripStages,
   type Item,
   type PlaceSnapshot,
   type LegRoute,
@@ -15,6 +16,7 @@ import { Button } from '../components/ui/Button';
 import { ApiError } from '../lib/api';
 import { formatDateRange, formatDateTime, formatDayHeader, formatDistance, formatDuration, formatMoney } from '../lib/format';
 import { useSectionRoute, useTrip } from '../lib/queries';
+import { stageSummary } from '../lib/sections';
 import { budgetLines, CATEGORY_INFO, sum, totalsByCategory } from '../features/trip/budget';
 import { dayLegs, timelineLegs } from '../features/trip/dayLegs';
 import { dayReservations, dayTimeline, type DayReservation } from '../features/trip/dayReservations';
@@ -161,6 +163,7 @@ function PrintDocument({ trip }: { trip: TripDetail }) {
     };
   }, [trip.title]);
   const days = trip.sections.filter((s) => s.type === 'day');
+  const stages = tripStages(trip.sections);
   const lists = trip.sections.filter((s) => s.type === 'list' && s.items.length > 0);
   const checklists = trip.sections.filter((s) => s.type === 'checklist' && s.items.length > 0);
   const lines = budgetLines(trip);
@@ -228,9 +231,20 @@ function PrintDocument({ trip }: { trip: TripDetail }) {
           )}
 
           <div className="space-y-5">
-            {days.map((section, i) => (
-              <DayBlock key={section.id} trip={trip} section={section} number={i + 1} />
-            ))}
+            {days.map((section, i) => {
+              const stage = stages.find((s) => s.id === section.id);
+              return (
+                <Fragment key={section.id}>
+                  {stage && (
+                    <div className="print-keep-with-next border-b-2 border-ink pb-1 pt-3">
+                      <h2 className="text-2xl font-extrabold">Etappe {stage.title}</h2>
+                      <p className="text-sm text-ink-muted">{stageSummary(stage)}</p>
+                    </div>
+                  )}
+                  <DayBlock trip={trip} section={section} number={i + 1} />
+                </Fragment>
+              );
+            })}
           </div>
 
           {lists.map((section) => (

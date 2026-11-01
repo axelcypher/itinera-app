@@ -171,6 +171,15 @@ describe('presentation mode', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Lissabon im Mai' })).toBeInTheDocument();
   });
 
+  it('names the stage of a day’s chapter', async () => {
+    const user = userEvent.setup();
+    const { trip } = buildTrip();
+    trip.sections = trip.sections.map((s) => ({ ...s, stageTitle: 'Lissabon' }));
+    renderPresentation(trip);
+    await user.click(await screen.findByRole('button', { name: /Präsentation starten/ }));
+    expect(screen.getByRole('heading', { name: 'Tag 1' }).previousSibling).toHaveTextContent('Etappe Lissabon');
+  });
+
   it('leaves out the photos the owner hid', async () => {
     const user = userEvent.setup();
     const { trip } = buildTrip();

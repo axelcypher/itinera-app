@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   closestCorners,
   DndContext,
@@ -16,7 +16,7 @@ import {
 } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { CalendarDays, ListChecks, ListPlus, StickyNote } from 'lucide-react';
-import type { Item, Reservation, TripDetail } from '@itinera/shared';
+import { dayGroups, nextStageTitle, type Item, type Reservation, type TripDetail } from '@itinera/shared';
 import { Button } from '../../components/ui/Button';
 import { api } from '../../lib/api';
 import { formatDateRange } from '../../lib/format';
@@ -24,6 +24,7 @@ import { sectionColor, sectionLabel, shownLists } from '../../lib/sections';
 import { Marker } from './ItemCards';
 import { containerOf, DROP_PREFIX, moveAcross, moveWithin, type Containers } from './order';
 import { SectionBlock } from './SectionBlock';
+import { StageHeader } from './StageHeader';
 import { anchorId } from './TripUi';
 import { useDragOrder } from './useDragOrder';
 import type { TripActions } from './useTripActions';
@@ -51,6 +52,9 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
   const drag = useDragOrder(trip, actions.applyOrder);
   const { containers, activeId } = drag;
   const [creating, setCreating] = useState(false);
+  const [collapsedStages, setCollapsedStages] = useState<ReadonlySet<string>>(() => new Set());
+  const [focusStage, setFocusStage] = useState<string | null>(null);
+  const clearFocusStage = useCallback(() => setFocusStage(null), []);
 
   const itemsById = useMemo(() => new Map(trip.sections.flatMap((s) => s.items.map((i) => [i.id, i] as const))), [trip]);
   const sectionsById = useMemo(() => new Map(trip.sections.map((s) => [s.id, s])), [trip]);
@@ -107,6 +111,20 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
     setCreating(false);
   };
 
+  const groups = dayGroups(trip.sections);
+  const stages = groups.flatMap((g) => (g.stage ? [g.stage] : []));
+  /** A new stage from this day on, under a name to type over (its header takes the focus). */
+  const startStage = (sectionId: string) => {
+    setFocusStage(sectionId);
+    void actions.setStageTitle(sectionId, nextStageTitle(stages));
+  };
+  const toggleStage = (id: string) =>
+    setCollapsedStages((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
   const render = (sectionId: string) => {
     const section = sectionsById.get(sectionId)!;
     const items = (containers[sectionId] ?? []).flatMap((id) => itemsById.get(id) ?? []);
@@ -120,6 +138,7 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
         actions={actions}
         onAddExpense={onAddExpense}
         onOpenReservation={onOpenReservation}
+        onStartStage={section.type === 'day' && section.stageTitle === null ? startStage : undefined}
       />
     );
   };
@@ -127,7 +146,6 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
   const activeItem = activeId ? itemsById.get(activeId) : undefined;
   const activeSection = activeItem ? sectionsById.get(activeItem.sectionId) : undefined;
   const lists = shownLists(trip);
-  const days = trip.sections.filter((s) => s.type === 'day');
 
   return (
     <DndContext
@@ -165,7 +183,23 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
           {formatDateRange(trip.startDate, trip.endDate)}
         </button>
       </div>
-      {days.map((s) => render(s.id))}
+      {/* One flat list (no wrapper per stage), so starting or ending a stage never remounts a day. */}
+      {groups.flatMap(({ stage, days }) => {
+        if (!stage) return days.map((s) => render(s.id));
+        const collapsed = collapsedStages.has(stage.id);
+        return [
+          <StageHeader
+            key={`stage-${stage.id}`}
+            stage={stage}
+            actions={actions}
+            collapsed={collapsed}
+            onToggle={() => toggleStage(stage.id)}
+            focusTitle={focusStage === stage.id}
+            onFocused={clearFocusStage}
+          />,
+          ...(collapsed ? [] : days.map((s) => render(s.id))),
+        ];
+      })}
 
       <DragOverlay>
         {activeItem && activeSection && (

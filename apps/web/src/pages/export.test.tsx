@@ -264,6 +264,14 @@ describe('PrintPage', () => {
     expect(screen.getByText(/Ausgegeben 195 € von 800 €/)).toBeInTheDocument();
   });
 
+  it('heads the days of a stage with its name', async () => {
+    const trip = buildTrip();
+    trip.sections = trip.sections.map((s) => (s.type === 'day' ? { ...s, stageTitle: 'Altstadt & Belém' } : s));
+    renderAt(`/trips/${trip.id}/print`, trip);
+    const stage = screen.getByRole('heading', { name: 'Etappe Altstadt & Belém', level: 2 });
+    expect(stage.nextSibling).toHaveTextContent(/^1\. Mai · 1 Tag · 2 Orte$/);
+  });
+
   it('names the car route that stands in for a transit leg', async () => {
     const trip = buildTrip();
     const [a, b] = trip.sections[2]!.items;

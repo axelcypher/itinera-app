@@ -2,7 +2,7 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { ArrowDownWideNarrow, ChevronDown, Map as MapIcon, MoreHorizontal, Route, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowDownWideNarrow, ChevronDown, Flag, Map as MapIcon, MoreHorizontal, Route, Sparkles, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import {
   effectiveLegMinutes,
@@ -42,6 +42,8 @@ interface SectionBlockProps {
   actions: TripActions;
   onAddExpense: (item: Item) => void;
   onOpenReservation: (reservation: Reservation) => void;
+  /** Days that start no stage: a new stage starts here (the menu offers it). */
+  onStartStage?: (sectionId: string) => void;
 }
 
 function SortableItem({ id, children }: { id: string; children: (handle: HandleProps) => ReactNode }) {
@@ -78,7 +80,16 @@ function ReservationRow({ entry, onOpen }: { entry: DayReservation; onOpen: (r: 
   );
 }
 
-export function SectionBlock({ trip, section, items, dragging, actions, onAddExpense, onOpenReservation }: SectionBlockProps) {
+export function SectionBlock({
+  trip,
+  section,
+  items,
+  dragging,
+  actions,
+  onAddExpense,
+  onOpenReservation,
+  onStartStage,
+}: SectionBlockProps) {
   const ui = useTripUi();
   const toast = useToast();
   const [collapsed, setCollapsed] = useState(false);
@@ -271,6 +282,15 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
                       icon: <MapIcon className="h-4 w-4" />,
                       onSelect: () => ui.setMapSectionId(ui.mapSectionId === section.id ? null : section.id),
                     },
+                    ...(onStartStage
+                      ? [
+                          {
+                            label: 'Neue Etappe ab hier',
+                            icon: <Flag className="h-4 w-4" />,
+                            onSelect: () => onStartStage(section.id),
+                          },
+                        ]
+                      : []),
                   ]
                 : [
                     {
