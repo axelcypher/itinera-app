@@ -2,7 +2,7 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { ArrowDownWideNarrow, ChevronDown, Map as MapIcon, MoreHorizontal, Route, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowDownWideNarrow, ChevronDown, Flag, Map as MapIcon, MoreHorizontal, Route, Sparkles, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import {
   effectiveLegMinutes,
@@ -30,7 +30,7 @@ import { NoteCard, PlaceCard, TodoRow, type HandleProps } from './ItemCards';
 import { sectionDropId } from './order';
 import { RESERVATION_INFO } from './reservationTypes';
 import { routeTotals, TRAVEL_MODE_INFO, TravelLeg } from './travel';
-import { anchorId, useTripUi } from './TripUi';
+import { anchorId, FOLDED_STAGE_ATTRIBUTE, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
 
 interface SectionBlockProps {
@@ -42,10 +42,28 @@ interface SectionBlockProps {
   actions: TripActions;
   onAddExpense: (item: Item) => void;
   onOpenReservation: (reservation: Reservation) => void;
+  /** Days that start no stage: a new stage starts here (the menu offers it). */
+  onStartStage?: (sectionId: string) => void;
+  /** A day of a stage: headed below the stage's heading. */
+  inStage?: boolean;
+  /** The id of the folded stage the day is hidden in. */
+  foldedStage?: string;
 }
 
-function SortableItem({ id, children }: { id: string; children: (handle: HandleProps) => ReactNode }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
+/** `disabled`: in a folded stage, hidden: it can be neither picked up nor dropped onto. */
+function SortableItem({
+  id,
+  disabled,
+  children,
+}: {
+  id: string;
+  disabled: boolean;
+  children: (handle: HandleProps) => ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+    disabled,
+  });
   return (
     <div
       ref={setNodeRef}
@@ -78,11 +96,24 @@ function ReservationRow({ entry, onOpen }: { entry: DayReservation; onOpen: (r: 
   );
 }
 
-export function SectionBlock({ trip, section, items, dragging, actions, onAddExpense, onOpenReservation }: SectionBlockProps) {
+export function SectionBlock({
+  trip,
+  section,
+  items,
+  dragging,
+  actions,
+  onAddExpense,
+  onOpenReservation,
+  onStartStage,
+  inStage = false,
+  foldedStage,
+}: SectionBlockProps) {
+  const DayHeading = inStage ? 'h4' : 'h3';
   const ui = useTripUi();
   const toast = useToast();
   const [collapsed, setCollapsed] = useState(false);
-  const { setNodeRef, isOver } = useDroppable({ id: sectionDropId(section.id) });
+  // A day hidden in a folded stage takes no drops (the keyboard could otherwise move a place into it).
+  const { setNodeRef, isOver } = useDroppable({ id: sectionDropId(section.id), disabled: foldedStage !== undefined });
   const color = sectionColor(trip, section);
   const isDay = section.type === 'day';
   const route = useSectionRoute(trip, section);
@@ -145,6 +176,8 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
     <section
       ref={setNodeRef}
       id={anchorId('section', section.id)}
+      hidden={foldedStage !== undefined}
+      {...{ [FOLDED_STAGE_ATTRIBUTE]: foldedStage }}
       aria-label={isDay ? `Tag ${dayIndex(trip, section) + 1}, ${title}` : section.title}
       className={clsx(
         'scroll-mt-4 rounded-2xl border-b border-gray-100 py-5 transition-colors',
@@ -164,10 +197,10 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
         <div className="min-w-0 flex-1">
           {isDay ? (
             <>
-              <h3 className="flex items-center gap-2 text-xl font-extrabold">
+              <DayHeading className="flex items-center gap-2 text-xl font-extrabold">
                 <span className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} aria-hidden />
                 {title}
-              </h3>
+              </DayHeading>
               <InlineText
                 value={section.subtitle}
                 placeholder="Titel hinzufügen (z. B. Altstadt & Hafen)"
@@ -271,6 +304,15 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
                       icon: <MapIcon className="h-4 w-4" />,
                       onSelect: () => ui.setMapSectionId(ui.mapSectionId === section.id ? null : section.id),
                     },
+                    ...(onStartStage
+                      ? [
+                          {
+                            label: 'Neue Etappe ab hier',
+                            icon: <Flag className="h-4 w-4" />,
+                            onSelect: () => onStartStage(section.id),
+                          },
+                        ]
+                      : []),
                   ]
                 : [
                     {
@@ -316,7 +358,7 @@ export function SectionBlock({ trip, section, items, dragging, actions, onAddExp
                 const number = isDay && item.place ? ++placeNumber : null;
                 return (
                   <Fragment key={item.id}>
-                    <SortableItem id={item.id}>
+                    <SortableItem id={item.id} disabled={foldedStage !== undefined}>
                       {(handle) =>
                         item.type === 'place' && item.place ? (
                           <PlaceCard

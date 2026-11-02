@@ -264,6 +264,22 @@ describe('PrintPage', () => {
     expect(screen.getByText(/Ausgegeben 195 € von 800 €/)).toBeInTheDocument();
   });
 
+  it('heads the days of a stage with its name', async () => {
+    const trip = buildTrip();
+    // The stage starts on the first day and goes on through the second, which has no header of its own.
+    const second = section({ type: 'day', date: '2026-05-02', title: '' });
+    second.items = [item(second.id, { place: place('Belém') })];
+    trip.endDate = '2026-05-02';
+    trip.sections = [...trip.sections.map((s) => (s.type === 'day' ? { ...s, stageTitle: 'Altstadt & Belém' } : s)), second];
+    renderAt(`/trips/${trip.id}/print`, trip);
+    const stage = screen.getByRole('heading', { name: 'Etappe Altstadt & Belém', level: 2 });
+    expect(stage.nextSibling).toHaveTextContent(/^1\.–2\. Mai · 2 Tage · 3 Orte$/);
+    expect(screen.getAllByRole('heading', { name: /^Etappe / })).toHaveLength(1);
+    // Its days are headed below it.
+    expect(screen.getByRole('heading', { name: /^Tag 1 · / })).toHaveProperty('tagName', 'H3');
+    expect(screen.getByRole('heading', { name: /^Tag 2 · / })).toHaveProperty('tagName', 'H3');
+  });
+
   it('names the car route that stands in for a transit leg', async () => {
     const trip = buildTrip();
     const [a, b] = trip.sections[2]!.items;

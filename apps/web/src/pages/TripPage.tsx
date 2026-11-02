@@ -1,4 +1,4 @@
-import { useState, type UIEvent } from 'react';
+import { useEffect, useState, type UIEvent } from 'react';
 import { ArrowLeft, Images, List, Map as MapIcon, Presentation, Wallet } from 'lucide-react';
 import clsx from 'clsx';
 import { Link, useParams } from 'react-router-dom';
@@ -23,6 +23,7 @@ import { DatesDialog, TripHeader } from '../features/trip/TripHeader';
 import { TripMap } from '../features/trip/TripMap';
 import { TripSidebar } from '../features/trip/TripSidebar';
 import { TripUiProvider, useTripUi } from '../features/trip/TripUi';
+import { mapScope } from '../features/trip/mapScope';
 import { useTripActions } from '../features/trip/useTripActions';
 import { NotFoundPage } from './NotFoundPage';
 
@@ -54,6 +55,14 @@ function TripLayout({ trip }: { trip: TripDetail }) {
   const [photosOpen, setPhotosOpen] = useState(false);
   const [reservationEdit, setReservationEdit] = useState<ReservationEdit | null>(null);
   const [expenseEdit, setExpenseEdit] = useState<ExpenseEdit | null>(null);
+
+  // A map filter whose day or stage is gone (dates changed, stage dissolved) is dropped, so it cannot come back
+  // when a stage starts at that day again.
+  const { mapFilter, setMapFilter } = ui;
+  const staleFilter = mapFilter !== null && mapScope(trip, mapFilter) === null;
+  useEffect(() => {
+    if (staleFilter) setMapFilter(null);
+  }, [staleFilter, setMapFilter]);
 
   const openReservation = (reservation: Reservation) => setReservationEdit({ reservation, type: reservation.type });
   const openReservationById = (id: string) => {

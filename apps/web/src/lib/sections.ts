@@ -1,5 +1,5 @@
-import type { Section, TripDetail } from '@itinera/shared';
-import { formatDayHeader } from './format';
+import type { Section, TripDetail, TripStage } from '@itinera/shared';
+import { formatDayHeader, formatDayRange } from './format';
 
 // One colour per day, in the spirit of Wanderlog's map: distinct, readable on map tiles, white text on top.
 export const DAY_COLORS = [
@@ -32,6 +32,18 @@ export function dayIndex(trip: Pick<TripDetail, 'sections'>, section: Section): 
 export function sectionLabel(trip: TripDetail, section: Section): string {
   if (section.type !== 'day' || !section.date) return section.title || 'Liste';
   return `Tag ${dayIndex(trip, section) + 1} · ${formatDayHeader(section.date)}`;
+}
+
+/** A stage in one line, for its header: "28. Juni – 8. Juli · 11 Tage · 24 Orte". */
+export function stageSummary(stage: TripStage): string {
+  const places = stage.days.reduce((total, day) => total + day.items.filter((i) => i.place).length, 0);
+  return [
+    formatDayRange(stage.startDate, stage.endDate),
+    stage.days.length === 1 ? '1 Tag' : `${stage.days.length} Tage`,
+    places > 0 && (places === 1 ? '1 Ort' : `${places} Orte`),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export function placeIdsInTrip(trip: TripDetail): Set<string> {

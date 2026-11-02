@@ -8,3 +8,4 @@ export * from './lodging';
 export * from './zones';
 export * from './photos';
 export * from './stats';
+export * from './stages';

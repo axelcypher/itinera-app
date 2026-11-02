@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { MAX_TRIP_DAYS, isIsoDate, tripLength } from './dates';
 import { EXPENSE_CATEGORIES, RECOMMENDATION_CATEGORIES, RESERVATION_TYPES, RESERVATION_ZONE_KEYS, TRAVEL_MODES } from './types';
 import { MAX_LEG_MINUTES } from './legs';
+import { MAX_STAGE_TITLE } from './stages';
 import { canonicalTimeZone } from './zones';
 
 // Request bodies. The server validates with these; the client uses them for forms.
@@ -127,11 +128,11 @@ export const lodgingLegPatchSchema = z
   })
   .partial()
   .refine((v) => v.legMode !== undefined || v.legMinutes !== undefined, {
-    message: 'Verkehrsmittel oder Fahrzeit der Etappe angeben',
+    message: 'Verkehrsmittel oder Fahrzeit der Strecke angeben',
     path: ['legMode'],
   })
   .refine((v) => (!v.legMode && !v.legMinutes) || (!!v.from && !!v.to && v.from !== v.to), {
-    message: 'Etappe fehlt (von und nach)',
+    message: 'Strecke fehlt (von und nach)',
     path: ['from'],
   })
   .refine((v) => !v.legMinutes || !!v.legMinutesMode, { message: 'Verkehrsmittel der Fahrzeit fehlt', path: ['legMinutesMode'] })
@@ -150,6 +151,13 @@ export const updateSectionSchema = z
     startLeg: lodgingLegPatchSchema,
     /** Day sections: the leg to the lodging the day ends at. */
     endLeg: lodgingLegPatchSchema,
+    /** Day sections: a stage starts at this day under this name (new or renamed); null: none starts here. */
+    stageTitle: z
+      .string()
+      .trim()
+      .min(1, 'Name der Etappe fehlt')
+      .max(MAX_STAGE_TITLE, `Name der Etappe höchstens ${MAX_STAGE_TITLE} Zeichen`)
+      .nullable(),
   })
   .partial();
 export type UpdateSectionInput = z.infer<typeof updateSectionSchema>;
@@ -190,13 +198,13 @@ export const updateItemSchema = z
     hiddenOnMap: z.boolean(),
   })
   .partial()
-  .refine((v) => !v.legMode || !!v.legTo, { message: 'Zielort der Etappe fehlt', path: ['legTo'] })
+  .refine((v) => !v.legMode || !!v.legTo, { message: 'Zielort der Strecke fehlt', path: ['legTo'] })
   .refine((v) => v.legTo === undefined || v.legMode !== undefined, {
     message: 'Zielort nur zusammen mit dem Verkehrsmittel ändern',
     path: ['legTo'],
   })
   .refine((v) => !v.legMinutes || (!!v.legMinutesTo && !!v.legMinutesMode), {
-    message: 'Etappe der Fahrzeit fehlt (Zielort und Verkehrsmittel)',
+    message: 'Strecke der Fahrzeit fehlt (Zielort und Verkehrsmittel)',
     path: ['legMinutesTo'],
   })
   .refine((v) => !!v.legMinutes || (v.legMinutesTo === undefined && v.legMinutesMode === undefined), {

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 
 export type TripView = 'plan' | 'budget';
 
@@ -8,13 +9,24 @@ interface TripUiState {
   /** Item picked in the list or on the map; the map pans to it and the list scrolls to it. */
   selectedItemId: string | null;
   selectItem: (id: string | null, options?: { scroll?: boolean }) => void;
-  /** Day shown on the map; null shows everything. */
+  /** What the map shows: one day, one stage (its days), or (null) everything. */
+  mapFilter: MapFilter | null;
+  setMapFilter: (filter: MapFilter | null) => void;
+  /** The day the map shows (its filter, when that is a day); null shows a stage or everything. */
   mapSectionId: string | null;
+  /** Shows only this day on the map; null shows everything. */
   setMapSectionId: (id: string | null) => void;
   /** Small screens show either the plan or the map. */
   mobileMap: boolean;
   setMobileMap: (value: boolean) => void;
+  /** Scrolls to a part of the plan, unfolding the stage it lies in first. */
   scrollToAnchor: (anchorId: string) => void;
+  /**
+   * Stages whose days are folded away (by the id of the day each starts at). Folded days stay in the
+   * page, hidden and marked with FOLDED_STAGE_ATTRIBUTE, so going to one of them can unfold its stage.
+   */
+  collapsedStages: ReadonlySet<string>;
+  setStageCollapsed: (stageId: string, collapsed: boolean) => void;
   /** Which part of the plan is scrolled into view, for the left rail. */
   planBlock: PlanBlock;
   setPlanBlock: (block: PlanBlock) => void;
@@ -22,42 +34,89 @@ interface TripUiState {
 
 export type PlanBlock = 'overview' | 'itinerary';
 
+/** A day (its section id) or a stage (the id of the day it starts at) to show on the map alone. */
+export interface MapFilter {
+  kind: 'day' | 'stage';
+  id: string;
+}
+
 const TripUiContext = createContext<TripUiState | null>(null);
 // Hover changes on every pointer move. Kept apart so only the map re-renders, while list cards
 // only need the (stable) setter.
 const HoverValueContext = createContext<string | null>(null);
 const HoverSetContext = createContext<(id: string | null) => void>(() => undefined);
 
-export const anchorId = (kind: 'section' | 'item' | 'block', id: string) => `${kind}-${id}`;
+export const anchorId = (kind: 'section' | 'item' | 'block' | 'stage', id: string) => `${kind}-${id}`;
+
+/** Set on a day hidden in a folded stage: the stage's id. */
+export const FOLDED_STAGE_ATTRIBUTE = 'data-folded-stage';
 
 export function TripUiProvider({ children }: { children: ReactNode }) {
   const [view, setViewState] = useState<TripView>('plan');
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
   const [planBlock, setPlanBlock] = useState<PlanBlock>('overview');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [mapSectionId, setMapSectionId] = useState<string | null>(null);
+  const [mapFilter, setMapFilter] = useState<MapFilter | null>(null);
   const [mobileMap, setMobileMap] = useState(false);
+  const mapSectionId = mapFilter?.kind === 'day' ? mapFilter.id : null;
+  const setMapSectionId = useCallback((id: string | null) => setMapFilter(id ? { kind: 'day', id } : null), []);
 
-  const scrollToAnchor = useCallback((id: string) => {
-    // Wait a frame so a view switch has rendered the target first.
-    requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  }, []);
+  const [collapsedStages, setCollapsedStages] = useState<ReadonlySet<string>>(() => new Set());
+  const setStageCollapsed = useCallback(
+    (stageId: string, collapsed: boolean) =>
+      setCollapsedStages((current) => {
+        if (current.has(stageId) === collapsed) return current;
+        const next = new Set(current);
+        if (collapsed) next.add(stageId);
+        else next.delete(stageId);
+        return next;
+      }),
+    [],
+  );
+
+  /** Unfolds the stage the element is hidden in (if it is), then runs `then` once it shows again. */
+  const reveal = useCallback(
+    (element: HTMLElement | null, then: () => void) => {
+      const stage = element?.closest<HTMLElement>(`[${FOLDED_STAGE_ATTRIBUTE}]`)?.getAttribute(FOLDED_STAGE_ATTRIBUTE);
+      if (!stage) return then();
+      // Committed at once (the day loses `hidden`), so the scroll that follows finds it laid out; callers
+      // run this from a frame callback, never during a render.
+      flushSync(() => setStageCollapsed(stage, false));
+      then();
+    },
+    [setStageCollapsed],
+  );
+
+  const scrollToAnchor = useCallback(
+    (id: string) => {
+      // Wait a frame so a view switch has rendered the target first.
+      requestAnimationFrame(() => {
+        const target = document.getElementById(id);
+        reveal(target, () => target?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      });
+    },
+    [reveal],
+  );
 
   const setView = useCallback((next: TripView) => {
     setViewState(next);
     setMobileMap(false);
   }, []);
 
-  const selectItem = useCallback((id: string | null, options?: { scroll?: boolean }) => {
-    setSelectedItemId(id);
-    if (id && options?.scroll) {
-      setViewState('plan');
-      setMobileMap(false);
-      requestAnimationFrame(() =>
-        document.getElementById(anchorId('item', id))?.scrollIntoView({ behavior: 'smooth', block: 'center' }),
-      );
-    }
-  }, []);
+  const selectItem = useCallback(
+    (id: string | null, options?: { scroll?: boolean }) => {
+      setSelectedItemId(id);
+      if (id && options?.scroll) {
+        setViewState('plan');
+        setMobileMap(false);
+        requestAnimationFrame(() => {
+          const target = document.getElementById(anchorId('item', id));
+          reveal(target, () => target?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+        });
+      }
+    },
+    [reveal],
+  );
 
   const value = useMemo(
     () => ({
@@ -65,15 +124,32 @@ export function TripUiProvider({ children }: { children: ReactNode }) {
       setView,
       selectedItemId,
       selectItem,
+      mapFilter,
+      setMapFilter,
       mapSectionId,
       setMapSectionId,
       mobileMap,
       setMobileMap,
       scrollToAnchor,
+      collapsedStages,
+      setStageCollapsed,
       planBlock,
       setPlanBlock,
     }),
-    [view, setView, selectedItemId, selectItem, mapSectionId, mobileMap, scrollToAnchor, planBlock],
+    [
+      view,
+      setView,
+      selectedItemId,
+      selectItem,
+      mapFilter,
+      mapSectionId,
+      setMapSectionId,
+      mobileMap,
+      scrollToAnchor,
+      collapsedStages,
+      setStageCollapsed,
+      planBlock,
+    ],
   );
   return (
     <TripUiContext.Provider value={value}>

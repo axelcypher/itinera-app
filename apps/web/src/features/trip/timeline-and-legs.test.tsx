@@ -223,11 +223,11 @@ describe('TravelLeg', () => {
     const onChangeMode = vi.fn();
     render(leg({ onChangeMode }));
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: /Verkehrsmittel dieser Etappe/ }));
+    await user.click(screen.getByRole('button', { name: /Verkehrsmittel dieser Strecke/ }));
     expect(screen.getByRole('menuitemradio', { name: /Wie der Tag/ })).toHaveAttribute('aria-checked', 'true');
     await user.click(screen.getByRole('menuitemradio', { name: 'Zu Fuß' }));
     expect(onChangeMode).toHaveBeenCalledWith('WALK');
-    expect(screen.getByRole('button', { name: /Verkehrsmittel dieser Etappe/ })).toHaveFocus();
+    expect(screen.getByRole('button', { name: /Verkehrsmittel dieser Strecke/ })).toHaveFocus();
   });
 
   it('says when the car route stands in for a transit leg without a connection', () => {
@@ -249,7 +249,7 @@ describe('TravelLeg', () => {
     const from = { ...place('Tokio', 35.68, 139.77), placeId: 'ChIJtokyo' };
     const to = { ...place('Kyoto', 34.99, 135.76), placeId: 'ChIJkyoto' };
     const { rerender } = render(leg({ from, to, dayMode: 'TRANSIT', segment: { ...segment, mode: 'TRANSIT' } }));
-    const link = () => screen.getByRole('link', { name: 'Etappe Tokio → Kyoto in Google Maps öffnen' });
+    const link = () => screen.getByRole('link', { name: 'Strecke Tokio → Kyoto in Google Maps öffnen' });
     expect(link()).toHaveAttribute('target', '_blank');
     expect(link()).toHaveAttribute('rel', 'noopener noreferrer');
     const params = () => Object.fromEntries(new URL(link().getAttribute('href')!).searchParams);

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
+  carriedStageStarts,
   eachDate,
   sectionAccepts,
   type Destination,
@@ -203,7 +204,8 @@ export class TripStore {
    *   new dates get empty days.
    * - A range that does not overlap at all is a moved trip: the days keep their order and are re-dated
    *   from the new start, so "the same trip a month later" keeps its plan.
-   * Items of days that no longer exist go to the first list.
+   * Items of days that no longer exist go to the first list. A stage that started at a removed day
+   * starts at its first remaining day instead; one without remaining days is gone (carriedStageStarts).
    */
   private syncDays(tripId: string, startDate: string, endDate: string): void {
     const trip = this.db.prepare('SELECT start_date, end_date FROM trips WHERE id = ?').get(tripId) as {
@@ -235,6 +237,14 @@ export class TripStore {
     });
 
     if (removed.length > 0) {
+      const kept = new Set(assigned.values());
+      const carried = carriedStageStarts(
+        days.map((day) => ({ id: day.id, stageTitle: day.stage_title })),
+        kept,
+      );
+      const restage = this.db.prepare('UPDATE sections SET stage_title = ? WHERE id = ?');
+      for (const [id, title] of carried) restage.run(title, id);
+
       const target = this.firstListOrCreate(tripId);
       let position = this.nextItemPosition(target);
       const move = this.db.prepare('UPDATE items SET section_id = ?, position = ? WHERE id = ?');
@@ -421,6 +431,7 @@ export class TripStore {
       title: patch.title,
       subtitle: patch.subtitle,
       travel_mode: patch.travelMode,
+      stage_title: patch.stageTitle,
       ...legColumns('start_leg', patch.startLeg),
       ...legColumns('end_leg', patch.endLeg),
     });

@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
+import { Fragment, useEffect } from 'react';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import {
   isFlightEstimate,
   reservationDetailLines,
+  stageOfDay,
+  tripStages,
   type Item,
   type PlaceSnapshot,
   type LegRoute,
@@ -15,6 +17,7 @@ import { Button } from '../components/ui/Button';
 import { ApiError } from '../lib/api';
 import { formatDateRange, formatDateTime, formatDayHeader, formatDistance, formatDuration, formatMoney } from '../lib/format';
 import { useSectionRoute, useTrip } from '../lib/queries';
+import { stageSummary } from '../lib/sections';
 import { budgetLines, CATEGORY_INFO, sum, totalsByCategory } from '../features/trip/budget';
 import { dayLegs, timelineLegs } from '../features/trip/dayLegs';
 import { dayReservations, dayTimeline, type DayReservation } from '../features/trip/dayReservations';
@@ -82,7 +85,9 @@ function legLine(leg: LegRoute, from: PlaceSnapshot, to: PlaceSnapshot): string 
   return `${label}, ${leg.estimated ? 'ca. ' : ''}${formatDuration(leg.durationSeconds)} · ${distance}`;
 }
 
-function DayBlock({ trip, section, number }: { trip: TripDetail; section: Section; number: number }) {
+/** `inStage`: one of a stage's days, headed below the stage. */
+function DayBlock({ trip, section, number, inStage }: { trip: TripDetail; section: Section; number: number; inStage: boolean }) {
+  const Heading = inStage ? 'h3' : 'h2';
   const route = useSectionRoute(trip, section);
   const legs = dayLegs(trip, section, section.items, route.data);
   const totals = routeTotals(legs.all);
@@ -90,9 +95,9 @@ function DayBlock({ trip, section, number }: { trip: TripDetail; section: Sectio
   let placeNumber = 0;
   return (
     <section className="border-t border-gray-300 pt-4">
-      <h2 className="print-keep-with-next text-xl font-extrabold">
+      <Heading className="print-keep-with-next text-xl font-extrabold">
         Tag {number} · {section.date && formatDayHeader(section.date)}
-      </h2>
+      </Heading>
       {section.subtitle && <p className="text-sm font-semibold text-ink-muted">{section.subtitle}</p>}
       {legs.all.length > 0 && (
         <p className="mt-0.5 text-xs text-ink-muted">
@@ -161,6 +166,7 @@ function PrintDocument({ trip }: { trip: TripDetail }) {
     };
   }, [trip.title]);
   const days = trip.sections.filter((s) => s.type === 'day');
+  const stages = tripStages(trip.sections);
   const lists = trip.sections.filter((s) => s.type === 'list' && s.items.length > 0);
   const checklists = trip.sections.filter((s) => s.type === 'checklist' && s.items.length > 0);
   const lines = budgetLines(trip);
@@ -228,9 +234,20 @@ function PrintDocument({ trip }: { trip: TripDetail }) {
           )}
 
           <div className="space-y-5">
-            {days.map((section, i) => (
-              <DayBlock key={section.id} trip={trip} section={section} number={i + 1} />
-            ))}
+            {days.map((section, i) => {
+              const stage = stages.find((s) => s.id === section.id);
+              return (
+                <Fragment key={section.id}>
+                  {stage && (
+                    <div className="print-keep-with-next border-b-2 border-ink pb-1 pt-3">
+                      <h2 className="text-2xl font-extrabold">Etappe {stage.title}</h2>
+                      <p className="text-sm text-ink-muted">{stageSummary(stage)}</p>
+                    </div>
+                  )}
+                  <DayBlock trip={trip} section={section} number={i + 1} inStage={!!stageOfDay(stages, section.id)} />
+                </Fragment>
+              );
+            })}
           </div>
 
           {lists.map((section) => (

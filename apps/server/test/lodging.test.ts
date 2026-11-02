@@ -297,9 +297,9 @@ describe('legs to and from the lodgings', () => {
         expect(response.statusCode, JSON.stringify(body)).toBe(400);
         return response.json().message as string;
       };
-      const fromLodging = 'Die Etappe von der Unterkunft führt von einer Unterkunft mit Ort zu einem Ort dieser Reise';
+      const fromLodging = 'Die Strecke von der Unterkunft führt von einer Unterkunft mit Ort zu einem Ort dieser Reise';
       const toLodging =
-        'Die Etappe zur Unterkunft führt von einem Ort oder einer Unterkunft dieser Reise zu einer Unterkunft mit Ort';
+        'Die Strecke zur Unterkunft führt von einem Ort oder einer Unterkunft dieser Reise zu einer Unterkunft mit Ort';
       for (const startLeg of [
         { from: castle, to: alfama, legMode: 'WALK' },
         { from: hotel, to: noPlace, legMode: 'WALK' },
@@ -311,8 +311,8 @@ describe('legs to and from the lodgings', () => {
       }
       expect(await refused({ endLeg: { from: hotel, to: castle, legMode: 'WALK' } })).toBe(toLodging);
       // The leg, a time's mode, and times from 1 to 5999 minutes.
-      expect(await refused({ startLeg: { legMode: 'WALK' } })).toMatch(/Etappe fehlt/);
-      expect(await refused({ startLeg: { from: hotel, to: hotel, legMode: 'WALK' } })).toMatch(/Etappe fehlt/);
+      expect(await refused({ startLeg: { legMode: 'WALK' } })).toMatch(/Strecke fehlt/);
+      expect(await refused({ startLeg: { from: hotel, to: hotel, legMode: 'WALK' } })).toMatch(/Strecke fehlt/);
       expect(await refused({ startLeg: { from: hotel, to: castle, legMinutes: 20 } })).toMatch(/Verkehrsmittel der Fahrzeit/);
       expect(await refused({ startLeg: { from: hotel, to: castle } })).toMatch(/Verkehrsmittel oder Fahrzeit/);
       for (const legMinutes of [0, 6000, 2.5])
@@ -322,7 +322,7 @@ describe('legs to and from the lodgings', () => {
       // Lists have no lodgings.
       const list = trip.sections.find((s: Section) => s.type === 'list')!;
       const onList = await client.patch(`/api/trips/${trip.id}/sections/${list.id}`, { startLeg: { legMode: null } });
-      expect(onList.json().message).toBe('Etappen zu Unterkünften gibt es nur an Tagen');
+      expect(onList.json().message).toBe('Strecken zu Unterkünften gibt es nur an Tagen');
       // Clearing is always fine; a leg from a lodging to another works for days without places.
       expect((await patchDay('2026-05-02', { startLeg: { legMode: null, legMinutes: null } })).statusCode).toBe(200);
       expect((await patchDay('2026-05-02', { endLeg: { from: hotel, to: noPlace, legMode: 'WALK' } })).statusCode).toBe(400);

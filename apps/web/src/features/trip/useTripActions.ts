@@ -58,6 +58,11 @@ export function useTripActions(tripId: string) {
       mutate,
       updateTrip: (patch: UpdateTripInput) => mutate(() => api.updateTrip(tripId, patch)),
       updateSection: (sectionId: string, patch: UpdateSectionInput) => mutate(() => api.updateSection(tripId, sectionId, patch)),
+      /** Starts or renames (null: ends) the stage at a day, shown at once: its header appears or goes with it. */
+      setStageTitle: (sectionId: string, stageTitle: string | null) => {
+        optimistic((t) => ({ ...t, sections: t.sections.map((s) => (s.id === sectionId ? { ...s, stageTitle } : s)) }));
+        return mutate(() => api.updateSection(tripId, sectionId, { stageTitle }));
+      },
       deleteSection: (sectionId: string) => mutate(() => api.deleteSection(tripId, sectionId)),
       addItem: (sectionId: string, input: CreateItemInput) => mutate(() => api.createItem(tripId, sectionId, input)),
       updateItem: (itemId: string, patch: UpdateItemInput) => {

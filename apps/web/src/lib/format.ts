@@ -27,6 +27,15 @@ export function formatDateRange(start: string, end: string): string {
   return `${f(a, 'd.')}–${f(b, 'd. MMMM yyyy')}`;
 }
 
+/** Days within a trip, without the year: "28. Juni – 8. Juli", "8.–12. Juli", "8. Juli". */
+export function formatDayRange(start: string, end: string): string {
+  const a = parseIsoDate(start);
+  const b = parseIsoDate(end);
+  if (start === end) return f(a, 'd. MMMM');
+  if (a.getMonth() !== b.getMonth() || a.getFullYear() !== b.getFullYear()) return `${f(a, 'd. MMMM')} – ${f(b, 'd. MMMM')}`;
+  return `${f(a, 'd.')}–${f(b, 'd. MMMM')}`;
+}
+
 export const formatDayHeader = (date: string) => f(parseIsoDate(date), 'EEEE, d. MMMM');
 export const formatDayShort = (date: string) => f(parseIsoDate(date), 'EEE d.M.');
 export const formatDateShort = (date: string) => f(parseIsoDate(date), 'EEE, d. MMM');

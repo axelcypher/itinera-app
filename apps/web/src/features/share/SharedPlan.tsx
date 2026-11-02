@@ -1,12 +1,20 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import { Fragment, useEffect, useState, type MouseEvent } from 'react';
 import { CalendarDays, ExternalLink, Images, MapPin, Play, Star, StickyNote } from 'lucide-react';
 import clsx from 'clsx';
 import { Link } from 'react-router-dom';
-import { shownPhotos, type Item, type PresentedPhoto, type PresentedTrip, type Section } from '@itinera/shared';
+import {
+  shownPhotos,
+  stageOfDay,
+  tripStages,
+  type Item,
+  type PresentedPhoto,
+  type PresentedTrip,
+  type Section,
+} from '@itinera/shared';
 import { CoverCredit, CoverImage } from '../../components/ui/CoverImage';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { formatCount, formatDateRange, formatDayHeader, formatDayShort, formatRating } from '../../lib/format';
-import { dayIndex, sectionColor } from '../../lib/sections';
+import { dayIndex, sectionColor, stageSummary } from '../../lib/sections';
 import { useMedia } from '../present/media';
 
 /** Own photos on a card; the last one leads to the rest. */
@@ -211,6 +219,7 @@ export function SharedPlan({
   const photosByItem = new Map<string, PresentedPhoto[]>();
   for (const photo of photos) photosByItem.set(photo.itemId, [...(photosByItem.get(photo.itemId) ?? []), photo]);
   const days = trip.sections.filter((s) => s.type === 'day');
+  const stages = tripStages(trip.sections);
   const lists = trip.sections.filter((s) => s.type === 'list' && s.items.some((i) => i.place));
   const placeCount = trip.sections.reduce((n, s) => n + s.items.filter((i) => i.place).length, 0);
   const hasPictures = photos.length > 0 || !!trip.cover || trip.sections.some((s) => s.items.some((i) => i.place?.photoName));
@@ -335,18 +344,34 @@ export function SharedPlan({
         {days.length > 1 && placeCount > 0 && (
           <nav aria-label="Tage" className="mt-5 px-4 sm:px-6">
             <ul className="scrollbar-thin -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
-              {days.map((day) => (
-                <li key={day.id} className="shrink-0">
-                  <a
-                    href={`#${dayAnchor(day)}`}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold shadow-card hover:bg-gray-50"
-                  >
-                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: sectionColor(trip, day) }} aria-hidden />
-                    Tag {dayIndex(trip, day) + 1}
-                    {day.date && <span className="font-normal text-ink-muted">{formatDayShort(day.date)}</span>}
-                  </a>
-                </li>
-              ))}
+              {days.map((day) => {
+                const stage = stages.find((s) => s.id === day.id);
+                return (
+                  <Fragment key={day.id}>
+                    {/* Each stage's name before its days. */}
+                    {stage && (
+                      <li className="flex shrink-0 items-center pl-1.5">
+                        <a
+                          href={`#etappe-${stage.id}`}
+                          className="max-w-[10rem] truncate text-[11px] font-bold uppercase tracking-wide text-ink-muted hover:text-ink"
+                        >
+                          {stage.title}
+                        </a>
+                      </li>
+                    )}
+                    <li className="shrink-0">
+                      <a
+                        href={`#${dayAnchor(day)}`}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-semibold shadow-card hover:bg-gray-50"
+                      >
+                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: sectionColor(trip, day) }} aria-hidden />
+                        Tag {dayIndex(trip, day) + 1}
+                        {day.date && <span className="font-normal text-ink-muted">{formatDayShort(day.date)}</span>}
+                      </a>
+                    </li>
+                  </Fragment>
+                );
+              })}
             </ul>
           </nav>
         )}
@@ -359,26 +384,38 @@ export function SharedPlan({
             {days.map((day) => {
               const n = dayIndex(trip, day) + 1;
               const headingId = `${dayAnchor(day)}-titel`;
+              const stage = stages.find((s) => s.id === day.id);
+              // The days of a stage are headed below it.
+              const DayHeading = stageOfDay(stages, day.id) ? 'h3' : 'h2';
               return (
-                <section key={day.id} id={dayAnchor(day)} aria-labelledby={headingId} className="scroll-mt-20">
-                  <h2 id={headingId} className="flex items-center gap-2 text-xl font-extrabold">
-                    <span
-                      className="h-3 w-3 shrink-0 rounded-full"
-                      style={{ backgroundColor: sectionColor(trip, day) }}
-                      aria-hidden
-                    />
-                    <span>
-                      Tag {n}
-                      {day.date && <span className="font-semibold text-ink-muted"> · {formatDayHeader(day.date)}</span>}
-                    </span>
-                  </h2>
-                  {day.subtitle && <p className="mt-0.5 pl-5 text-sm font-semibold text-ink-muted">{day.subtitle}</p>}
-                  {day.items.some((i) => i.place) ? (
-                    places(day, true)
-                  ) : (
-                    <p className="mt-2 pl-5 text-sm text-ink-muted">Keine Orte geplant.</p>
+                <Fragment key={day.id}>
+                  {stage && (
+                    <div id={`etappe-${stage.id}`} className="scroll-mt-20 border-b-2 border-ink pb-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-ink-soft">Etappe</p>
+                      <h2 className="text-2xl font-extrabold">{stage.title}</h2>
+                      <p className="mt-0.5 text-sm text-ink-muted">{stageSummary(stage)}</p>
+                    </div>
                   )}
-                </section>
+                  <section id={dayAnchor(day)} aria-labelledby={headingId} className="scroll-mt-20">
+                    <DayHeading id={headingId} className="flex items-center gap-2 text-xl font-extrabold">
+                      <span
+                        className="h-3 w-3 shrink-0 rounded-full"
+                        style={{ backgroundColor: sectionColor(trip, day) }}
+                        aria-hidden
+                      />
+                      <span>
+                        Tag {n}
+                        {day.date && <span className="font-semibold text-ink-muted"> · {formatDayHeader(day.date)}</span>}
+                      </span>
+                    </DayHeading>
+                    {day.subtitle && <p className="mt-0.5 pl-5 text-sm font-semibold text-ink-muted">{day.subtitle}</p>}
+                    {day.items.some((i) => i.place) ? (
+                      places(day, true)
+                    ) : (
+                      <p className="mt-2 pl-5 text-sm text-ink-muted">Keine Orte geplant.</p>
+                    )}
+                  </section>
+                </Fragment>
               );
             })}
 

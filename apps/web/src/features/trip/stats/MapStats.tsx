@@ -3,11 +3,11 @@ import { useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query
 import { useMap } from '@vis.gl/react-google-maps';
 import { ChartColumn, Loader2 } from 'lucide-react';
 import clsx from 'clsx';
-import { heatForDay, type TripDetail, type TripStats } from '@itinera/shared';
+import { heatForDates, type TripDetail, type TripStage, type TripStats } from '@itinera/shared';
 import { api, errorMessage } from '../../../lib/api';
 import { readSetting, writeSetting } from '../../../lib/browser';
 import { keys, routeQueryOptions, useConfig } from '../../../lib/queries';
-import { useTripUi } from '../TripUi';
+import type { MapScope } from '../mapScope';
 import type { Heatmap, HeatPoint } from './deckHeatmap';
 import { heatCaption, statCards, tripHeat, type HeatSource, type StatCard } from './tripStats';
 
@@ -20,6 +20,8 @@ export interface MapStats {
   points: HeatPoint[] | null;
   source: HeatSource;
   dayFiltered: boolean;
+  /** The stage the map shows alone: the cards count only its days. */
+  stage: TripStage | null;
   /** The album's numbers; only asked for while open, for a trip with an album the user may read. */
   stats: UseQueryResult<TripStats>;
   /** The heatmap code could not be loaded (the last attempt failed). */
@@ -29,10 +31,10 @@ export interface MapStats {
 
 /**
  * State of the map's statistics: open or not (remembered in this browser), the album's photo numbers
- * and the heat to draw for the map's day filter. Without located photos the heat comes from the days'
- * places, which the trip already has, so editing the plan never asks the server (or Immich) again.
+ * and the heat to draw for the map's filter (a day or a stage). Without located photos the heat comes from
+ * the days' places, which the trip already has, so editing the plan never asks the server (or Immich) again.
  */
-export function useMapStats(trip: TripDetail): MapStats {
+export function useMapStats(trip: TripDetail, scope: MapScope | null): MapStats {
   const [open, setOpen] = useState(() => readSetting(STATS_SETTING) === '1');
   const toggle = useCallback(() => {
     writeSetting(STATS_SETTING, open ? '0' : '1');
@@ -49,18 +51,18 @@ export function useMapStats(trip: TripDetail): MapStats {
     // The server keeps the album's numbers for a while too; a new album id is a new key.
     staleTime: 5 * 60 * 1000,
   });
-  const { mapSectionId } = useTripUi();
-  // The map's day filter shows that day's heat: photos by the day their camera recorded.
-  const date = trip.sections.find((s) => s.id === mapSectionId)?.date ?? null;
+  // The map's filter shows the heat of its day or stage: photos by the day their camera recorded.
+  const dates = scope?.dates ?? null;
   const heat = useMemo(() => tripHeat(trip.sections, stats.data), [trip.sections, stats.data]);
-  const points = useMemo(() => heatForDay(heat.cells, date), [heat.cells, date]);
+  const points = useMemo(() => heatForDates(heat.cells, dates), [heat.cells, dates]);
   const loading = albumId !== null && stats.isPending;
   return {
     open,
     toggle,
     points: open && !loading ? points : null,
     source: heat.source,
-    dayFiltered: date !== null,
+    dayFiltered: scope?.kind === 'day',
+    stage: scope?.stage ?? null,
     stats,
     heatFailed,
     onHeatStatus,
@@ -153,7 +155,7 @@ export function StatsPanel({ trip, stats }: { trip: TripDetail; stats: MapStats 
   // The same queries the map draws its lines from: answered from the cache, no extra route requests.
   const routes = useQueries({ queries: days.map((section) => routeQueryOptions(trip, section)) });
   const legs = new Map(days.map((d, i) => [d.id, routes[i]?.isPlaceholderData ? undefined : routes[i]?.data]));
-  const cards = statCards({ trip, stats: stats.stats.data, routes: legs });
+  const cards = statCards({ trip, stats: stats.stats.data, routes: legs, stage: stats.stage });
   const photosError = stats.stats.isError ? errorMessage(stats.stats.error) : (stats.stats.data?.photosError ?? null);
 
   return (
@@ -173,6 +175,7 @@ export function StatsPanel({ trip, stats }: { trip: TripDetail; stats: MapStats 
               source: stats.source,
               points: stats.points ?? [],
               dayFiltered: stats.dayFiltered,
+              stage: stats.stage?.title,
               photosError,
               failed: stats.heatFailed,
             })

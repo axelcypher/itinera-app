@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import type { ItemPhoto, PlaceSnapshot, Reservation, RouteSegment, SectionRoute, TripStats } from '@itinera/shared';
+import {
+  tripStages,
+  type Expense,
+  type ItemPhoto,
+  type PlaceSnapshot,
+  type Reservation,
+  type RouteSegment,
+  type SectionRoute,
+  type TripStats,
+} from '@itinera/shared';
 import { item, place, section, trip as makeTrip } from '../../../test/fixtures';
 import { heatCaption, statCards, tripHeat, type StatCard } from './tripStats';
 
@@ -143,14 +152,14 @@ describe('stat cards', () => {
     expect(cards.distance).toEqual({
       id: 'distance',
       value: 'ca. 4,8 km',
-      label: 'Strecke zwischen den Orten',
-      detail: '1 Etappe ohne Route nicht mitgezählt',
+      label: 'Entfernung zwischen den Orten',
+      detail: '1 Strecke ohne Route nicht mitgezählt',
     });
     expect(cards['travel-time']).toEqual({
       id: 'travel-time',
       value: 'ca. 25 Min.',
       label: 'unterwegs',
-      detail: '1 Etappe ohne Route nicht mitgezählt',
+      detail: '1 Strecke ohne Route nicht mitgezählt',
       breakdown: [
         { label: 'ÖPNV', value: 'ca. 15 Min.' },
         { label: 'Zu Fuß', value: '10 Min.' },
@@ -162,7 +171,7 @@ describe('stat cards', () => {
     const ids = buildTrip();
     const routes = dayLegs(ids, { durationSeconds: 3600, manual: true } as Partial<RouteSegment>);
     const cards = byId(statCards({ trip: ids.trip, stats: undefined, routes }));
-    expect(cards.distance).toMatchObject({ value: 'ca. 4,8 km', detail: '1 Etappe ohne Route nicht mitgezählt' });
+    expect(cards.distance).toMatchObject({ value: 'ca. 4,8 km', detail: '1 Strecke ohne Route nicht mitgezählt' });
     expect(cards['travel-time']).toEqual({
       id: 'travel-time',
       value: 'ca. 1 Std. 25 Min.',
@@ -181,7 +190,7 @@ describe('stat cards', () => {
     day2.items = [];
     const routes = new Map([[day1.id, route([leg(castle.id, alfama.id, { estimated: true, polyline: null })])]]);
     const cards = byId(statCards({ trip, stats: undefined, routes }));
-    const note = '1 Etappe ohne Route nicht mitgezählt';
+    const note = '1 Strecke ohne Route nicht mitgezählt';
     expect(cards.distance).toMatchObject({ value: '–', detail: note });
     expect(cards['travel-time']).toMatchObject({ value: '–', detail: note, breakdown: [] });
   });
@@ -197,6 +206,88 @@ describe('stat cards', () => {
     const { trip, day1, castle, alfama } = buildTrip();
     const routes = new Map([[day1.id, route([leg(castle.id, alfama.id)])]]);
     expect(statCards({ trip, stats: undefined, routes }).map((c) => c.id)).not.toContain('distance');
+  });
+
+  it('counts a stage’s days only: its places, its legs with those to and from the lodging, its photos', () => {
+    const { trip, day1, day2, castle, alfama, castleAgain } = buildTrip();
+    day1.items = [castle, alfama];
+    day2.items = [castleAgain, item(day2.id, { place: place('Belém', 38.69, -9.21) })];
+    const [, belem] = day2.items;
+    day2.stageTitle = 'Belém';
+    trip.reservations = [lodging('hotel', '2026-04-30T15:00', '2026-05-03T11:00', place('Hotel', 38.7105, -9.1376))];
+    // The first day's legs would be waited for if they counted: they are not there, and need not be.
+    const routes = new Map([
+      [
+        day2.id,
+        route([leg(castleAgain.id, belem!.id, { distanceMeters: 7000, durationSeconds: 1200, mode: 'DRIVE' })], {
+          start: { ...leg('', ''), from: { type: 'lodging', id: 'hotel' }, to: { type: 'place', id: castleAgain.id } },
+          end: {
+            ...leg('', ''),
+            from: { type: 'place', id: belem!.id },
+            to: { type: 'lodging', id: 'hotel' },
+            distanceMeters: 7200,
+          },
+        }),
+      ],
+    ]);
+    trip.photos = [photo(castle.id, 1), photo(belem!.id, 2)];
+    const [stage] = tripStages(trip.sections);
+    const cards = byId(statCards({ trip, stats: STATS, routes, stage }));
+    expect(cards.days).toMatchObject({ value: '1', label: 'Reisetag', detail: 'Etappe Belém · 2. Mai 2026' });
+    expect(cards.places).toMatchObject({ value: '2', detail: '1 mit Fotos · 1 ohne' });
+    expect(cards.distance).toMatchObject({ value: '15 km' });
+    expect(cards['travel-time']).toMatchObject({ value: '40 Min.' });
+    // The photos taken on its days, not the album's.
+    expect(cards.photos).toMatchObject({ value: '50', label: 'Fotos in dieser Etappe', detail: 'Ø 50 pro Reisetag' });
+    expect(cards['busiest-day']).toMatchObject({ value: '50', detail: 'Tag 2 · Sa., 2. Mai' });
+    expect(cards['top-place']).toMatchObject({ detail: 'Belém' });
+  });
+
+  it('counts a stage’s expenses by their date and a lodging per night, without the budget, saying how', () => {
+    const { trip, day2 } = buildTrip();
+    day2.stageTitle = 'Belém';
+    trip.budget = 1000;
+    const expense = (id: string, amount: number, date: string | null): Expense => ({
+      id,
+      title: id,
+      amount,
+      category: 'other',
+      date,
+      itemId: null,
+      notes: '',
+      createdAt: '',
+    });
+    trip.expenses = [expense('Fado', 40, '2026-05-02'), expense('Tram', 3, '2026-05-01')];
+    // Two nights (1 and 2 May) at 100 € each: the stage's one night counts.
+    trip.reservations = [{ ...lodging('hotel', '2026-05-01T15:00', '2026-05-03T11:00', place('Hotel')), cost: 200 }];
+    const [stage] = tripStages(trip.sections);
+    const budget = () => spaces(byId(statCards({ trip, stats: undefined, routes: new Map(), stage })).budget);
+    expect(budget()).toEqual({
+      id: 'budget',
+      value: '140 €',
+      label: 'Ausgaben in dieser Etappe',
+      detail: 'nach Datum, Unterkünfte je Nacht',
+    });
+    // Undated, and dated before the trip (a deposit in April): said so.
+    trip.expenses.push(expense('SIM', 10, null), expense('Anzahlung', 50, '2026-04-02'));
+    expect(budget()).toMatchObject({
+      value: '140 €',
+      detail: 'nach Datum, Unterkünfte je Nacht · nicht mitgezählt: 1 ohne Datum, 1 außerhalb der Reise datiert',
+    });
+  });
+
+  it('splits a lodging’s cost to the cent over its nights, and names nights outside the trip', () => {
+    const { trip, day1, day2 } = buildTrip();
+    day1.stageTitle = 'Alfama';
+    day2.stageTitle = 'Belém';
+    // Three nights for 100 €, the first one (30 April) before the trip.
+    trip.reservations = [{ ...lodging('hotel', '2026-04-30T15:00', '2026-05-03T11:00', place('Hotel')), cost: 100 }];
+    const [alfama, belem] = tripStages(trip.sections);
+    const budget = (stage: typeof alfama) => spaces(byId(statCards({ trip, stats: undefined, routes: new Map(), stage })).budget);
+    const note = 'nach Datum, Unterkünfte je Nacht · nicht mitgezählt: 1 außerhalb der Reise datiert';
+    expect(budget(alfama)).toMatchObject({ value: '33,33 €', detail: note });
+    // The remaining cent goes to the last night: with the night before the trip, the shares add up to 100 €.
+    expect(budget(belem)).toMatchObject({ value: '33,34 €', detail: note });
   });
 
   it('counts the legs to and from the lodgings, but not one to a hidden place, and waits for them too', () => {

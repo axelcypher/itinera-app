@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Clock, ExternalLink, Globe, Images, MapPin, Phone, Play, Star, StickyNote } from 'lucide-react';
 import clsx from 'clsx';
-import type { PlaceDetails, PlacePhoto, PresentedTrip } from '@itinera/shared';
+import { stageOfDay, tripStages, type PlaceDetails, type PlacePhoto, type PresentedTrip } from '@itinera/shared';
 import { formatCount, formatDateRange, formatDateTime, formatDayHeader, formatRating, parseIsoDate } from '../../lib/format';
 import { CoverCredit } from '../../components/ui/CoverImage';
 import { useMedia, useStationDetails, type PresentationMedia } from './media';
@@ -206,6 +206,7 @@ export function DaySlide({
     return [{ id: station.item.id, src }];
   });
   const shown = covers.slice(0, 4);
+  const stage = slide.day ? stageOfDay(tripStages(trip.sections), slide.day.id) : undefined;
   return (
     <div
       className={clsx(
@@ -218,6 +219,9 @@ export function DaySlide({
           className="slide-in inline-block h-1.5 w-16 shrink-0 rounded-full"
           style={{ backgroundColor: stations[0]!.color }}
         />
+        {stage && (
+          <p className="slide-in mt-5 text-sm font-bold uppercase tracking-[0.2em] text-white/70">Etappe {stage.title}</p>
+        )}
         <h2 className="slide-in mt-5 font-display text-6xl font-semibold sm:text-7xl xl:text-8xl">
           {chapterLabel(trip, slide.day)}
         </h2>

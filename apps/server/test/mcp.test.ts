@@ -221,7 +221,7 @@ describe('MCP endpoint', () => {
     expect((await call('update_item', { tripId: trip.id, itemId: alfama.id, legMinutes: 0 })).isError).toBe(true);
     const note = (await call('add_note', { tripId: trip.id, sectionId: day.id, text: 'Pause' })).data.item.id as string;
     expect((await call('update_item', { tripId: trip.id, itemId: note, legMinutes: 10 })).content[0]!.text).toBe(
-      'Fahrzeiten gibt es nur für Etappen zwischen zwei Orten dieser Reise',
+      'Fahrzeiten gibt es nur für Strecken zwischen zwei Orten dieser Reise',
     );
   });
 
@@ -275,11 +275,11 @@ describe('MCP endpoint', () => {
       subtitle: 'Abreise',
       endLegMinutes: 30,
     });
-    expect(noLeg.content[0]!.text).toMatch(/^Dieser Tag hat keine Etappe zu einer Unterkunft/);
+    expect(noLeg.content[0]!.text).toMatch(/^Dieser Tag hat keine Strecke zu einer Unterkunft/);
     expect((await fetchTrip(trip.id)).sections.find((s) => s.id === lastDay.id)!.subtitle).toBe('');
     const list = trip.sections.find((s) => s.type === 'list')!;
     expect((await call('update_section', { tripId: trip.id, sectionId: list.id, startLegMode: 'WALK' })).content[0]!.text).toBe(
-      'Etappen zu Unterkünften gibt es nur an Tagen',
+      'Strecken zu Unterkünften gibt es nur an Tagen',
     );
     const cleared = await call('update_section', {
       tripId: trip.id,
@@ -448,7 +448,10 @@ describe('MCP endpoint', () => {
 
     const note = (await call('add_note', { tripId: trip.id, sectionId: day.id, text: 'Original' })).data.item.id as string;
     const noteLeg = await call('update_item', { tripId: trip.id, itemId: note, text: 'Geändert', legModeToNext: 'WALK' });
-    expect(noteLeg).toMatchObject({ isError: true, content: [{ text: 'Etappen gibt es nur zwischen zwei Orten dieser Reise' }] });
+    expect(noteLeg).toMatchObject({
+      isError: true,
+      content: [{ text: 'Strecken gibt es nur zwischen zwei Orten dieser Reise' }],
+    });
 
     const places = (await dayItems()).filter((i) => i.place);
     const last = places[places.length - 1]!;

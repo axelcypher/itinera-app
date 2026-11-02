@@ -56,6 +56,7 @@ export interface SectionRow {
   title: string;
   subtitle: string;
   date: string | null;
+  stage_title: string | null;
   position: number;
   travel_mode: TravelMode;
   start_leg_mode: TravelMode | null;
@@ -216,6 +217,7 @@ export const toSection = (row: SectionRow, items: Item[]): Section => ({
   title: row.title,
   subtitle: row.subtitle,
   date: row.date,
+  stageTitle: row.stage_title,
   position: row.position,
   travelMode: row.travel_mode,
   items,

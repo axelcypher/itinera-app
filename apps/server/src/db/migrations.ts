@@ -332,4 +332,14 @@ export const migrations: Migration[] = [
       ALTER TABLE sections ADD COLUMN end_leg_minutes_mode TEXT CHECK (end_leg_minutes_mode IN ('DRIVE', 'WALK', 'BICYCLE', 'TRANSIT'));
     `,
   },
+  {
+    id: 16,
+    name: 'stages of a trip',
+    sql: `
+      -- A stage ("Etappe", e.g. Tokio) starts at the day that carries its name and runs until the next day
+      -- that carries one, or to the trip's end; days are always in date order, so nothing else is needed.
+      -- Only day sections have one; NULL: the day continues the stage before it (or belongs to none).
+      ALTER TABLE sections ADD COLUMN stage_title TEXT CHECK (stage_title IS NULL OR (type = 'day' AND length(stage_title) BETWEEN 1 AND 80));
+    `,
+  },
 ];
