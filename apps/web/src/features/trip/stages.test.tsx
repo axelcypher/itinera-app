@@ -177,6 +177,24 @@ describe('stages in the planner', () => {
     expect(within(day(3)).getByRole('button', { name: 'Aufklappen' })).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('takes no drag and drop in the hidden days of a folded stage', async () => {
+    const trip = buildTrip();
+    renderTrip(trip);
+    const user = userEvent.setup();
+    const handle = () =>
+      within(document.getElementById(anchorId('section', trip.sections[2]!.id))!).getByRole('button', {
+        name: 'Pena verschieben',
+        hidden: true,
+      });
+    expect(handle()).toHaveAttribute('aria-disabled', 'false');
+    await user.click(screen.getByRole('button', { name: 'Etappe Sintra zuklappen' }));
+    expect(handle()).toHaveAttribute('aria-disabled', 'true');
+    // A place of a shown day still moves.
+    expect(within(day(1)).getByRole('button', { name: 'Castelo verschieben' })).toHaveAttribute('aria-disabled', 'false');
+    await user.click(screen.getByRole('button', { name: 'Etappe Sintra aufklappen' }));
+    expect(handle()).toHaveAttribute('aria-disabled', 'false');
+  });
+
   it('unfolds a stage to go to one of its days from the navigation', async () => {
     renderTrip(buildTrip());
     const user = userEvent.setup();

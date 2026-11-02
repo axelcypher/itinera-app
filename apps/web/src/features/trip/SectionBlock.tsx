@@ -50,8 +50,20 @@ interface SectionBlockProps {
   foldedStage?: string;
 }
 
-function SortableItem({ id, children }: { id: string; children: (handle: HandleProps) => ReactNode }) {
-  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
+/** `disabled`: in a folded stage, hidden: it can be neither picked up nor dropped onto. */
+function SortableItem({
+  id,
+  disabled,
+  children,
+}: {
+  id: string;
+  disabled: boolean;
+  children: (handle: HandleProps) => ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
+    id,
+    disabled,
+  });
   return (
     <div
       ref={setNodeRef}
@@ -100,7 +112,8 @@ export function SectionBlock({
   const ui = useTripUi();
   const toast = useToast();
   const [collapsed, setCollapsed] = useState(false);
-  const { setNodeRef, isOver } = useDroppable({ id: sectionDropId(section.id) });
+  // A day hidden in a folded stage takes no drops (the keyboard could otherwise move a place into it).
+  const { setNodeRef, isOver } = useDroppable({ id: sectionDropId(section.id), disabled: foldedStage !== undefined });
   const color = sectionColor(trip, section);
   const isDay = section.type === 'day';
   const route = useSectionRoute(trip, section);
@@ -345,7 +358,7 @@ export function SectionBlock({
                 const number = isDay && item.place ? ++placeNumber : null;
                 return (
                   <Fragment key={item.id}>
-                    <SortableItem id={item.id}>
+                    <SortableItem id={item.id} disabled={foldedStage !== undefined}>
                       {(handle) =>
                         item.type === 'place' && item.place ? (
                           <PlaceCard

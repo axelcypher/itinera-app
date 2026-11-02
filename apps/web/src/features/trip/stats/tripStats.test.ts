@@ -152,7 +152,7 @@ describe('stat cards', () => {
     expect(cards.distance).toEqual({
       id: 'distance',
       value: 'ca. 4,8 km',
-      label: 'Strecke zwischen den Orten',
+      label: 'Entfernung zwischen den Orten',
       detail: '1 Strecke ohne Route nicht mitgezählt',
     });
     expect(cards['travel-time']).toEqual({
@@ -258,8 +258,8 @@ describe('stat cards', () => {
       createdAt: '',
     });
     trip.expenses = [expense('Fado', 40, '2026-05-02'), expense('Tram', 3, '2026-05-01')];
-    // Three nights (30 April to 2 May) at 100 € each: the stage's one night counts.
-    trip.reservations = [{ ...lodging('hotel', '2026-04-30T15:00', '2026-05-03T11:00', place('Hotel')), cost: 300 }];
+    // Two nights (1 and 2 May) at 100 € each: the stage's one night counts.
+    trip.reservations = [{ ...lodging('hotel', '2026-05-01T15:00', '2026-05-03T11:00', place('Hotel')), cost: 200 }];
     const [stage] = tripStages(trip.sections);
     const budget = () => spaces(byId(statCards({ trip, stats: undefined, routes: new Map(), stage })).budget);
     expect(budget()).toEqual({
@@ -274,6 +274,20 @@ describe('stat cards', () => {
       value: '140 €',
       detail: 'nach Datum, Unterkünfte je Nacht · nicht mitgezählt: 1 ohne Datum, 1 außerhalb der Reise datiert',
     });
+  });
+
+  it('splits a lodging’s cost to the cent over its nights, and names nights outside the trip', () => {
+    const { trip, day1, day2 } = buildTrip();
+    day1.stageTitle = 'Alfama';
+    day2.stageTitle = 'Belém';
+    // Three nights for 100 €, the first one (30 April) before the trip.
+    trip.reservations = [{ ...lodging('hotel', '2026-04-30T15:00', '2026-05-03T11:00', place('Hotel')), cost: 100 }];
+    const [alfama, belem] = tripStages(trip.sections);
+    const budget = (stage: typeof alfama) => spaces(byId(statCards({ trip, stats: undefined, routes: new Map(), stage })).budget);
+    const note = 'nach Datum, Unterkünfte je Nacht · nicht mitgezählt: 1 außerhalb der Reise datiert';
+    expect(budget(alfama)).toMatchObject({ value: '33,33 €', detail: note });
+    // The remaining cent goes to the last night: with the night before the trip, the shares add up to 100 €.
+    expect(budget(belem)).toMatchObject({ value: '33,34 €', detail: note });
   });
 
   it('counts the legs to and from the lodgings, but not one to a hidden place, and waits for them too', () => {

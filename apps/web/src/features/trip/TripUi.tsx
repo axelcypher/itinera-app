@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 
 export type TripView = 'plan' | 'budget';
 
@@ -78,8 +79,10 @@ export function TripUiProvider({ children }: { children: ReactNode }) {
     (element: HTMLElement | null, then: () => void) => {
       const stage = element?.closest<HTMLElement>(`[${FOLDED_STAGE_ATTRIBUTE}]`)?.getAttribute(FOLDED_STAGE_ATTRIBUTE);
       if (!stage) return then();
-      setStageCollapsed(stage, false);
-      requestAnimationFrame(then);
+      // Committed at once (the day loses `hidden`), so the scroll that follows finds it laid out; callers
+      // run this from a frame callback, never during a render.
+      flushSync(() => setStageCollapsed(stage, false));
+      then();
     },
     [setStageCollapsed],
   );

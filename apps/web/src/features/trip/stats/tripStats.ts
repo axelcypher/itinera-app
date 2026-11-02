@@ -164,7 +164,7 @@ function travelCards(trip: TripDetail, days: Section[], routes: StatInput['route
     cards.push({
       id: 'distance',
       value: routed.length > 0 ? `${approximate ? 'ca. ' : ''}${formatDistance(meters)}` : NONE,
-      label: 'Strecke zwischen den Orten',
+      label: 'Entfernung zwischen den Orten',
       detail: left > 0 ? unrouted(left) : undefined,
     });
   }
@@ -229,9 +229,18 @@ function budgetCard(trip: TripDetail, span: Span): StatCard | null {
         undated++;
         continue;
       }
-      if (!dates.some((date) => date >= trip.startDate && date <= trip.endDate)) outside++;
-      const inSpan = dates.filter((date) => within(span, date)).length;
-      if (inSpan > 0) shares.push({ amount: (line.amount * inSpan) / dates.length });
+      // Also a lodging with only some nights outside: those nights count in no stage.
+      if (dates.some((date) => date < trip.startDate || date > trip.endDate)) outside++;
+      // In cents, each night's share rounded down and the remainder on the last night, so the
+      // stages' shares add up to the cost.
+      const cents = Math.round(line.amount * 100);
+      const each = Math.floor(cents / dates.length);
+      const share = dates.reduce(
+        (total, date, i) =>
+          within(span, date) ? total + (i === dates.length - 1 ? cents - each * (dates.length - 1) : each) : total,
+        0,
+      );
+      if (share > 0) shares.push({ amount: share / 100 });
     }
     const left = [undated > 0 && `${count(undated)} ohne Datum`, outside > 0 && `${count(outside)} außerhalb der Reise datiert`]
       .filter(Boolean)
