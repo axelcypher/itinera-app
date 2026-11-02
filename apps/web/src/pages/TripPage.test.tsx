@@ -284,7 +284,7 @@ describe('TripPage', () => {
       // 18 + 10 + 5 minutes, 2.3 + 1 + 0.7 km.
       expect(within(region).getByText(/2 Orte · 33 Min\. auto · 4 km/)).toBeInTheDocument();
       expect(
-        within(region).getByRole('link', { name: 'Etappe Hotel Baixa → Castelo de São Jorge in Google Maps öffnen' }),
+        within(region).getByRole('link', { name: 'Strecke Hotel Baixa → Castelo de São Jorge in Google Maps öffnen' }),
       ).toBeInTheDocument();
       expect(decodeURIComponent(routeUrls.at(-1)!)).toMatch(
         /startLodging=r1&endLodging=r1&startMode=&startMinutes=&endMode=&endMinutes=$/,
@@ -442,7 +442,7 @@ describe('TripPage', () => {
       expect(await within(region).findByText(/2 Orte · 48 Min\. auto · 4 km/)).toBeInTheDocument();
 
       const row = within(region).getByText('von Hotel Baixa').closest('div')!;
-      await user.click(within(row).getByRole('button', { name: /Verkehrsmittel dieser Etappe/ }));
+      await user.click(within(row).getByRole('button', { name: /Verkehrsmittel dieser Strecke/ }));
       await user.click(screen.getByRole('menuitemradio', { name: 'Zu Fuß' }));
       await waitFor(() => expect(patches()).toHaveLength(2));
       expect(JSON.parse(String(patches()[1]![1]!.body))).toEqual({ startLeg: { ...leg, legMode: 'WALK' } });

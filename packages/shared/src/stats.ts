@@ -114,15 +114,9 @@ export function photoStats(photos: PhotoAsset[]): PhotoStats {
   };
 }
 
-/** The heat to draw: one day's cells, or (date null) all cells, those of different days at one spot summed. */
-export function heatForDay(cells: HeatCell[], date: string | null): { lat: number; lng: number; weight: number }[] {
-  if (date !== null) return cells.filter((c) => c.date === date).map(({ lat, lng, weight }) => ({ lat, lng, weight }));
-  return heatForDates(cells, null);
-}
-
 /**
- * The heat of several days (a stage), or (dates null) of all cells, undated ones included; cells of
- * different days at one spot are summed.
+ * The heat to draw: the cells of the given days (one day, or a stage's), or (dates null) all cells,
+ * undated ones included; cells of different days at one spot are summed.
  */
 export function heatForDates(cells: HeatCell[], dates: readonly string[] | null): { lat: number; lng: number; weight: number }[] {
   const wanted = dates && new Set(dates);

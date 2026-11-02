@@ -85,11 +85,11 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     };
     const place = (id: string) => !!ctx.trips.findItem(tripId, id)?.place;
     if (side === 'start' && !(lodging(from!) && place(to!))) {
-      throw badRequest('Die Etappe von der Unterkunft führt von einer Unterkunft mit Ort zu einem Ort dieser Reise');
+      throw badRequest('Die Strecke von der Unterkunft führt von einer Unterkunft mit Ort zu einem Ort dieser Reise');
     }
     if (side === 'end' && !((place(from!) || lodging(from!)) && lodging(to!))) {
       throw badRequest(
-        'Die Etappe zur Unterkunft führt von einem Ort oder einer Unterkunft dieser Reise zu einer Unterkunft mit Ort',
+        'Die Strecke zur Unterkunft führt von einem Ort oder einer Unterkunft dieser Reise zu einer Unterkunft mit Ort',
       );
     }
   };
@@ -156,7 +156,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
       ['end', patch.endLeg],
     ] as const) {
       if (!leg) continue;
-      if (section.type !== 'day') throw badRequest('Etappen zu Unterkünften gibt es nur an Tagen');
+      if (section.type !== 'day') throw badRequest('Strecken zu Unterkünften gibt es nur an Tagen');
       if (leg.legMode || leg.legMinutes) checkLodgingLeg(trip.id, side, leg);
     }
     ctx.trips.updateSection(section.id, patch);
@@ -305,7 +305,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
       // A leg starts at a place and goes to another place of this trip.
       const target = patch.legTo ? ctx.trips.findItem(trip.id, patch.legTo) : undefined;
       if (!item.place || !target?.place || target.id === item.id) {
-        throw badRequest('Etappen gibt es nur zwischen zwei Orten dieser Reise');
+        throw badRequest('Strecken gibt es nur zwischen zwei Orten dieser Reise');
       }
     }
     if (patch.legMinutes) {
@@ -313,7 +313,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
       // If that is no longer the leg, the time stays without effect until it is again.
       const target = ctx.trips.findItem(trip.id, patch.legMinutesTo!);
       if (!item.place || !target?.place || target.id === item.id) {
-        throw badRequest('Fahrzeiten gibt es nur für Etappen zwischen zwei Orten dieser Reise');
+        throw badRequest('Fahrzeiten gibt es nur für Strecken zwischen zwei Orten dieser Reise');
       }
     }
     ctx.trips.updateItem(item.id, patch);

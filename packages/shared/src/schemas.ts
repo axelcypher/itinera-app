@@ -128,11 +128,11 @@ export const lodgingLegPatchSchema = z
   })
   .partial()
   .refine((v) => v.legMode !== undefined || v.legMinutes !== undefined, {
-    message: 'Verkehrsmittel oder Fahrzeit der Etappe angeben',
+    message: 'Verkehrsmittel oder Fahrzeit der Strecke angeben',
     path: ['legMode'],
   })
   .refine((v) => (!v.legMode && !v.legMinutes) || (!!v.from && !!v.to && v.from !== v.to), {
-    message: 'Etappe fehlt (von und nach)',
+    message: 'Strecke fehlt (von und nach)',
     path: ['from'],
   })
   .refine((v) => !v.legMinutes || !!v.legMinutesMode, { message: 'Verkehrsmittel der Fahrzeit fehlt', path: ['legMinutesMode'] })
@@ -198,13 +198,13 @@ export const updateItemSchema = z
     hiddenOnMap: z.boolean(),
   })
   .partial()
-  .refine((v) => !v.legMode || !!v.legTo, { message: 'Zielort der Etappe fehlt', path: ['legTo'] })
+  .refine((v) => !v.legMode || !!v.legTo, { message: 'Zielort der Strecke fehlt', path: ['legTo'] })
   .refine((v) => v.legTo === undefined || v.legMode !== undefined, {
     message: 'Zielort nur zusammen mit dem Verkehrsmittel ändern',
     path: ['legTo'],
   })
   .refine((v) => !v.legMinutes || (!!v.legMinutesTo && !!v.legMinutesMode), {
-    message: 'Etappe der Fahrzeit fehlt (Zielort und Verkehrsmittel)',
+    message: 'Strecke der Fahrzeit fehlt (Zielort und Verkehrsmittel)',
     path: ['legMinutesTo'],
   })
   .refine((v) => !!v.legMinutes || (v.legMinutesTo === undefined && v.legMinutesMode === undefined), {

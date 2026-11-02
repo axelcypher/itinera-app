@@ -25,7 +25,7 @@ import { Marker } from './ItemCards';
 import { containerOf, DROP_PREFIX, moveAcross, moveWithin, type Containers } from './order';
 import { SectionBlock } from './SectionBlock';
 import { StageHeader } from './StageHeader';
-import { anchorId } from './TripUi';
+import { anchorId, useTripUi } from './TripUi';
 import { useDragOrder } from './useDragOrder';
 import type { TripActions } from './useTripActions';
 
@@ -52,7 +52,7 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
   const drag = useDragOrder(trip, actions.applyOrder);
   const { containers, activeId } = drag;
   const [creating, setCreating] = useState(false);
-  const [collapsedStages, setCollapsedStages] = useState<ReadonlySet<string>>(() => new Set());
+  const ui = useTripUi();
   const [focusStage, setFocusStage] = useState<string | null>(null);
   const clearFocusStage = useCallback(() => setFocusStage(null), []);
 
@@ -118,14 +118,8 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
     setFocusStage(sectionId);
     void actions.setStageTitle(sectionId, nextStageTitle(stages));
   };
-  const toggleStage = (id: string) =>
-    setCollapsedStages((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-
-  const render = (sectionId: string) => {
+  /** `stage`: the day's stage, if any (its days are headed one level lower, and hidden while it is folded). */
+  const render = (sectionId: string, stage?: string) => {
     const section = sectionsById.get(sectionId)!;
     const items = (containers[sectionId] ?? []).flatMap((id) => itemsById.get(id) ?? []);
     return (
@@ -138,7 +132,9 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
         actions={actions}
         onAddExpense={onAddExpense}
         onOpenReservation={onOpenReservation}
-        onStartStage={section.type === 'day' && section.stageTitle === null ? startStage : undefined}
+        onStartStage={section.type === 'day' && section.stageTitle == null ? startStage : undefined}
+        inStage={stage !== undefined}
+        foldedStage={stage !== undefined && ui.collapsedStages.has(stage) ? stage : undefined}
       />
     );
   };
@@ -183,21 +179,20 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
           {formatDateRange(trip.startDate, trip.endDate)}
         </button>
       </div>
-      {/* One flat list (no wrapper per stage), so starting or ending a stage never remounts a day. */}
-      {groups.flatMap(({ stage, days }) => {
+      {/* One flat list (no wrapper per stage), so starting or ending a stage never remounts a day; the days
+          of a folded stage stay in the page, hidden, so going to one of them can unfold it. */}
+      {groups.flatMap(({ stage, days }, index) => {
         if (!stage) return days.map((s) => render(s.id));
-        const collapsed = collapsedStages.has(stage.id);
         return [
           <StageHeader
             key={`stage-${stage.id}`}
             stage={stage}
+            previousStageId={groups[index - 1]?.stage?.id ?? null}
             actions={actions}
-            collapsed={collapsed}
-            onToggle={() => toggleStage(stage.id)}
             focusTitle={focusStage === stage.id}
             onFocused={clearFocusStage}
           />,
-          ...(collapsed ? [] : days.map((s) => render(s.id))),
+          ...days.map((s) => render(s.id, stage.id)),
         ];
       })}
 

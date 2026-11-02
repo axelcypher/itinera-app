@@ -393,7 +393,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         const trip = await getTrip(id);
         const section = findSection(trip, sid);
         if (fields.stageTitle !== undefined && section.type !== 'day') throw new ToolError('Etappen beginnen nur an Tagen');
-        if (legs && section.type !== 'day') throw new ToolError('Etappen zu Unterkünften gibt es nur an Tagen');
+        if (legs && section.type !== 'day') throw new ToolError('Strecken zu Unterkünften gibt es nur an Tagen');
         const { legs: lodgingLegs } = dayLodgingLegs(section, trip.reservations);
         const dayMode = fields.travelMode ?? section.travelMode;
         const legPatch = (
@@ -423,14 +423,14 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
           section.startLeg,
           startLegMode,
           startLegMinutes,
-          'Dieser Tag hat keine Etappe von einer Unterkunft: keine Unterkunft mit Ort für die Nacht davor, kein Ort an diesem Tag, oder sein erster Ort ist die Unterkunft selbst',
+          'Dieser Tag hat keine Strecke von einer Unterkunft: keine Unterkunft mit Ort für die Nacht davor, kein Ort an diesem Tag, oder sein erster Ort ist die Unterkunft selbst',
         );
         patch.endLeg = legPatch(
           lodgingLegs.end,
           section.endLeg,
           endLegMode,
           endLegMinutes,
-          'Dieser Tag hat keine Etappe zu einer Unterkunft: keine Unterkunft mit Ort für die Nacht danach, sein letzter Ort ist die Unterkunft selbst, oder er hat keinen Ort und keine andere Unterkunft davor',
+          'Dieser Tag hat keine Strecke zu einer Unterkunft: keine Unterkunft mit Ort für die Nacht danach, sein letzter Ort ist die Unterkunft selbst, oder er hat keinen Ort und keine andere Unterkunft davor',
         );
       }
       const { trip } = await mutate('PATCH', `${tripPath(id)}/sections/${enc(sid)}`, patch);
@@ -541,7 +541,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
       const patch: UpdateItemInput = { ...fields };
       if (legModeToNext !== undefined) {
-        if (!item.place) throw new ToolError('Etappen gibt es nur zwischen zwei Orten dieser Reise');
+        if (!item.place) throw new ToolError('Strecken gibt es nur zwischen zwei Orten dieser Reise');
         // A leg mode belongs to the pair of places it was chosen for: the place that follows after the move.
         const places = order.filter((i) => i.place);
         const next = places[places.indexOf(item) + 1];
@@ -549,7 +549,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         Object.assign(patch, legModeToNext ? { legMode: legModeToNext, legTo: next!.id } : { legMode: null });
       }
       if (legMinutes) {
-        if (!item.place) throw new ToolError('Fahrzeiten gibt es nur für Etappen zwischen zwei Orten dieser Reise');
+        if (!item.place) throw new ToolError('Fahrzeiten gibt es nur für Strecken zwischen zwei Orten dieser Reise');
         // Like the mode: for the leg as it is after this call (the next place after a move, and the
         // leg's mode then: the one given here, its own one for that pair, or the section's).
         const places = order.filter((i) => i.place);

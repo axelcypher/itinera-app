@@ -658,7 +658,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
         <div
           className="scrollbar-thin absolute left-3 right-3 top-3 z-10 flex gap-1.5 overflow-x-auto pb-1"
           role="group"
-          aria-label="Tag auf der Karte"
+          aria-label="Auf der Karte zeigen"
         >
           <DayChip label="Alle" active={!scope} onClick={() => ui.setMapFilter(null)} />
           {/* Each stage before its days: the stage shows all of them at once. */}

@@ -191,7 +191,7 @@ export function TravelLeg({
         )}
         <Menu
           align="left"
-          header="Für diese Etappe"
+          header="Für diese Strecke"
           items={[
             ...TRAVEL_MODES.map((mode) => {
               const ModeIcon = TRAVEL_MODE_INFO[mode].icon;
@@ -214,7 +214,7 @@ export function TravelLeg({
             <button
               onClick={toggle}
               {...triggerProps}
-              aria-label={`Verkehrsmittel dieser Etappe: ${label}`}
+              aria-label={`Verkehrsmittel dieser Strecke: ${label}`}
               className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 hover:bg-gray-100 hover:text-ink"
             >
               <Icon className="h-3.5 w-3.5" aria-hidden />
@@ -315,7 +315,7 @@ export function TravelLeg({
           href={googleDirectionsUrl(from, to, shownMode)}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={`Etappe ${legName} in Google Maps öffnen`}
+          aria-label={`Strecke ${legName} in Google Maps öffnen`}
           className={clsx(
             'inline-flex items-center gap-0.5 font-semibold hover:text-ink hover:underline',
             unsure && 'text-brand-700',

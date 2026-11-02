@@ -174,10 +174,19 @@ describe('presentation mode', () => {
   it('names the stage of a day’s chapter', async () => {
     const user = userEvent.setup();
     const { trip } = buildTrip();
-    trip.sections = trip.sections.map((s) => ({ ...s, stageTitle: 'Lissabon' }));
+    // The stage starts on the first day and goes on through the second, which does not start one.
+    const second = section({ type: 'day', date: '2026-05-02' });
+    const belem = item(second.id, { place: place('Belém') });
+    second.items = [belem];
+    trip.endDate = '2026-05-02';
+    trip.sections = [{ ...trip.sections[0]!, stageTitle: 'Lissabon' }, second];
+    trip.photos = [...trip.photos, { id: 'x4', itemId: belem.id, assetId: 'a4', takenAt: '2026-05-02T10:00', hidden: false }];
     renderPresentation(trip);
     await user.click(await screen.findByRole('button', { name: /Präsentation starten/ }));
     expect(screen.getByRole('heading', { name: 'Tag 1' }).previousSibling).toHaveTextContent('Etappe Lissabon');
+    // On to the second day's chapter.
+    for (let i = 0; i < 10 && !screen.queryByRole('heading', { name: 'Tag 2' }); i++) await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('heading', { name: 'Tag 2' }).previousSibling).toHaveTextContent('Etappe Lissabon');
   });
 
   it('leaves out the photos the owner hid', async () => {

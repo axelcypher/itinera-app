@@ -175,6 +175,18 @@ describe('public plan', () => {
     // Before its first day.
     const day = screen.getByRole('region', { name: /^Tag 1/ });
     expect(stage.compareDocumentPosition(day) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // One header for both days, which are headed below it.
+    expect(screen.getAllByText('Etappe')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: /^Tag 1/, level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Tag 2/, level: 3 })).toBeInTheDocument();
+    // The day navigation names the stage before its days.
+    const nav = screen.getByRole('navigation', { name: 'Tage' });
+    expect(
+      within(nav)
+        .getAllByRole('link')
+        .map((l) => l.textContent),
+    ).toEqual(['Lissabon', 'Tag 1Fr. 1.5.', 'Tag 2Sa. 2.5.']);
+    expect(within(nav).getByRole('link', { name: 'Lissabon' })).toHaveAttribute('href', `#${stage.parentElement!.id}`);
   });
 
   it('says once that a trip has no places yet, not for every day', async () => {

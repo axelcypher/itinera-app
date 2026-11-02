@@ -238,7 +238,7 @@ describe('items, undo and expenses', () => {
       const leg = { legMinutesTo: b, legMinutesMode: 'DRIVE' };
       const fromNote = await patch(note, { legMinutes: 30, ...leg });
       expect(fromNote.statusCode).toBe(400);
-      expect(fromNote.json().message).toBe('Fahrzeiten gibt es nur für Etappen zwischen zwei Orten dieser Reise');
+      expect(fromNote.json().message).toBe('Fahrzeiten gibt es nur für Strecken zwischen zwei Orten dieser Reise');
       for (const to of [a, note, elsewhere]) {
         expect((await patch(a, { legMinutes: 30, legMinutesTo: to, legMinutesMode: 'DRIVE' })).statusCode, to).toBe(400);
       }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NO_LODGING_LEG_CHOICE } from './lodging';
-import { heatCells, heatForDates, heatForDay, photoHeat, photoStats, placeHeat, plannedHours } from './stats';
+import { heatCells, heatForDates, photoHeat, photoStats, placeHeat, plannedHours } from './stats';
 import type { Item, PhotoAsset, Section } from './types';
 
 const photo = (id: string, takenAt: string | null, lat: number | null, lng: number | null): PhotoAsset => ({
@@ -136,15 +136,15 @@ describe('heat cells', () => {
       { lat: 1, lng: 2, date: null, weight: 1 },
       { lat: 5, lng: 6, date: '2026-04-03', weight: 1 },
     ];
-    expect(heatForDay(cells, '2026-04-03')).toEqual([
+    expect(heatForDates(cells, ['2026-04-03'])).toEqual([
       { lat: 1, lng: 2, weight: 3 },
       { lat: 5, lng: 6, weight: 1 },
     ]);
-    expect(heatForDay(cells, null)).toEqual([
+    expect(heatForDates(cells, null)).toEqual([
       { lat: 1, lng: 2, weight: 6 },
       { lat: 5, lng: 6, weight: 1 },
     ]);
-    expect(heatForDay(cells, '2026-04-09')).toEqual([]);
+    expect(heatForDates(cells, ['2026-04-09'])).toEqual([]);
   });
 
   it('shows the cells of several days (a stage) summed per spot, without the undated ones', () => {

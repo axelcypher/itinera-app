@@ -84,6 +84,22 @@ describe('stages', () => {
     ]);
   });
 
+  it('drops a stage whose start day goes when the next remaining day starts a stage of its own', async () => {
+    await startStage('2026-05-01', 'Lissabon');
+    await startStage('2026-05-02', 'Sintra');
+    const updated = (
+      (
+        await client.patch(`/api/trips/${trip.id}`, { startDate: '2026-05-02', endDate: '2026-05-05' })
+      ).json() as TripMutationResult
+    ).trip;
+    expect(stageTitles(updated)).toEqual([
+      ['2026-05-02', 'Sintra'],
+      ['2026-05-03', null],
+      ['2026-05-04', null],
+      ['2026-05-05', null],
+    ]);
+  });
+
   it('shows stage titles behind the public link', async () => {
     await startStage('2026-05-02', 'Lissabon');
     const { path } = (await client.post(`/api/trips/${trip.id}/share`, {})).json() as ShareLinkResult;
@@ -139,6 +155,9 @@ describe('stages', () => {
       const cleared = await call('update_section', { tripId: trip.id, sectionId: day('2026-05-04').id, stageTitle: null });
       expect(cleared.data.stageTitle).toBeUndefined();
       expect((await call('get_trip', { tripId: trip.id })).data.stages).toHaveLength(1);
+      // Without any stage the field is left out, like others that are not set.
+      await call('update_section', { tripId: trip.id, sectionId: day('2026-05-02').id, stageTitle: null });
+      expect((await call('get_trip', { tripId: trip.id })).data).not.toHaveProperty('stages');
     });
 
     it('refuses a stage on a list or with a bad name before writing anything', async () => {

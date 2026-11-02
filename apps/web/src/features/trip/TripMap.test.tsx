@@ -383,7 +383,7 @@ describe('TripMap', () => {
     await waitFor(() => expect(livePolylines.size).toBe(2));
     await waitFor(() => expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1));
     // The stage's chip comes before its days.
-    const chips = within(screen.getByRole('group', { name: 'Tag auf der Karte' }))
+    const chips = within(screen.getByRole('group', { name: 'Auf der Karte zeigen' }))
       .getAllByRole('button')
       .map((b) => b.textContent);
     expect(chips).toEqual(['Alle', 'Tag 1', 'Sintra', 'Tag 2', 'Tag 3']);
@@ -581,7 +581,7 @@ describe('TripMap', () => {
 
     it('keeps the day chips and buttons above both maps', async () => {
       renderMap(twoDays());
-      const chips = screen.getByRole('group', { name: 'Tag auf der Karte' });
+      const chips = screen.getByRole('group', { name: 'Auf der Karte zeigen' });
       const layers = () => [screen.getByTestId('trip-planner'), screen.getByTestId('trip-stats')].map((m) => m.parentElement!);
       expect(chips).toHaveClass('z-10');
       expect(screen.getByRole('button', { name: 'Statistiken' }).parentElement).toHaveClass('z-10');

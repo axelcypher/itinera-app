@@ -30,7 +30,7 @@ import { NoteCard, PlaceCard, TodoRow, type HandleProps } from './ItemCards';
 import { sectionDropId } from './order';
 import { RESERVATION_INFO } from './reservationTypes';
 import { routeTotals, TRAVEL_MODE_INFO, TravelLeg } from './travel';
-import { anchorId, useTripUi } from './TripUi';
+import { anchorId, FOLDED_STAGE_ATTRIBUTE, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
 
 interface SectionBlockProps {
@@ -44,6 +44,10 @@ interface SectionBlockProps {
   onOpenReservation: (reservation: Reservation) => void;
   /** Days that start no stage: a new stage starts here (the menu offers it). */
   onStartStage?: (sectionId: string) => void;
+  /** A day of a stage: headed below the stage's heading. */
+  inStage?: boolean;
+  /** The id of the folded stage the day is hidden in. */
+  foldedStage?: string;
 }
 
 function SortableItem({ id, children }: { id: string; children: (handle: HandleProps) => ReactNode }) {
@@ -89,7 +93,10 @@ export function SectionBlock({
   onAddExpense,
   onOpenReservation,
   onStartStage,
+  inStage = false,
+  foldedStage,
 }: SectionBlockProps) {
+  const DayHeading = inStage ? 'h4' : 'h3';
   const ui = useTripUi();
   const toast = useToast();
   const [collapsed, setCollapsed] = useState(false);
@@ -156,6 +163,8 @@ export function SectionBlock({
     <section
       ref={setNodeRef}
       id={anchorId('section', section.id)}
+      hidden={foldedStage !== undefined}
+      {...{ [FOLDED_STAGE_ATTRIBUTE]: foldedStage }}
       aria-label={isDay ? `Tag ${dayIndex(trip, section) + 1}, ${title}` : section.title}
       className={clsx(
         'scroll-mt-4 rounded-2xl border-b border-gray-100 py-5 transition-colors',
@@ -175,10 +184,10 @@ export function SectionBlock({
         <div className="min-w-0 flex-1">
           {isDay ? (
             <>
-              <h3 className="flex items-center gap-2 text-xl font-extrabold">
+              <DayHeading className="flex items-center gap-2 text-xl font-extrabold">
                 <span className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} aria-hidden />
                 {title}
-              </h3>
+              </DayHeading>
               <InlineText
                 value={section.subtitle}
                 placeholder="Titel hinzufügen (z. B. Altstadt & Hafen)"

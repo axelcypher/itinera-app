@@ -1,4 +1,6 @@
 import {
+  addDays,
+  eachDate,
   hasPlace,
   placeHeat,
   type HeatCell,
@@ -13,7 +15,7 @@ import {
   type TripStats,
 } from '@itinera/shared';
 import { formatDateRange, formatDateShort, formatDistance, formatDuration, formatMoney } from '../../../lib/format';
-import { budgetLines, sum } from '../budget';
+import { budgetLines, sum, type BudgetLine } from '../budget';
 import { dayLegs } from '../dayLegs';
 import { TRAVEL_MODE_INFO } from '../travel';
 
@@ -124,7 +126,7 @@ function photoCards(stats: TripStats | undefined, trip: TripDetail, span: Span):
   return cards;
 }
 
-const unrouted = (n: number) => `${count(n)} ${n === 1 ? 'Etappe' : 'Etappen'} ohne Route nicht mitgezählt`;
+const unrouted = (n: number) => `${count(n)} ${n === 1 ? 'Strecke' : 'Strecken'} ohne Route nicht mitgezählt`;
 /** A card whose legs all lack a route: it says so instead of disappearing. */
 const NONE = '–';
 
@@ -193,24 +195,52 @@ function travelCards(trip: TripDetail, days: Section[], routes: StatInput['route
 }
 
 /**
- * What was spent, against the budget. In a stage, the expenses dated on its days and the bookings
- * starting on them (a lodging by its check-in); the budget is the whole trip's, so it is left out, and
- * the card says what it could not count.
+ * The days a budget line is spent on: a lodging's cost spreads evenly over its nights (check-in to the
+ * day before check-out), anything else falls on its date. None for an undated line.
+ */
+function lineDates(trip: TripDetail, line: BudgetLine): string[] {
+  if (line.source === 'reservation') {
+    const reservation = trip.reservations.find((r) => r.id === line.id);
+    const checkIn = reservation?.startAt?.slice(0, 10);
+    const checkOut = reservation?.endAt?.slice(0, 10);
+    if (reservation?.type === 'lodging' && checkIn && checkOut && checkOut > checkIn) {
+      return eachDate(checkIn, addDays(checkOut, -1));
+    }
+  }
+  return line.date ? [line.date] : [];
+}
+
+/**
+ * What was spent, against the budget. In a stage, the share of its days: expenses and bookings by
+ * their date, a lodging per night. The budget is the whole trip's, so it is left out, and the card says
+ * how it counted and what it could not count.
  */
 function budgetCard(trip: TripDetail, span: Span): StatCard | null {
   const lines = budgetLines(trip);
   const spent = sum(lines);
   if (trip.budget === null && spent === 0) return null;
   if (span.stage) {
-    const undated = lines.filter((line) => line.date === null).length;
+    let undated = 0;
+    let outside = 0;
+    const shares: { amount: number }[] = [];
+    for (const line of lines) {
+      const dates = lineDates(trip, line);
+      if (dates.length === 0) {
+        undated++;
+        continue;
+      }
+      if (!dates.some((date) => date >= trip.startDate && date <= trip.endDate)) outside++;
+      const inSpan = dates.filter((date) => within(span, date)).length;
+      if (inSpan > 0) shares.push({ amount: (line.amount * inSpan) / dates.length });
+    }
+    const left = [undated > 0 && `${count(undated)} ohne Datum`, outside > 0 && `${count(outside)} außerhalb der Reise datiert`]
+      .filter(Boolean)
+      .join(', ');
     return {
       id: 'budget',
-      value: formatMoney(sum(lines.filter((line) => line.date !== null && within(span, line.date))), trip.currency),
+      value: formatMoney(sum(shares), trip.currency),
       label: 'Ausgaben in dieser Etappe',
-      detail:
-        undated > 0
-          ? `nach Datum; ${count(undated)} ohne Datum nicht mitgezählt`
-          : 'nach Datum der Ausgabe oder Buchung (Unterkunft: Check-in)',
+      detail: `nach Datum, Unterkünfte je Nacht${left ? ` · nicht mitgezählt: ${left}` : ''}`,
     };
   }
   const card: StatCard = { id: 'budget', value: formatMoney(spent, trip.currency), label: 'Ausgaben' };

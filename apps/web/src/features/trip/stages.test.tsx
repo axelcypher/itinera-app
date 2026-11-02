@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import { ToastProvider } from '../../components/ui/Toast';
 import { keys } from '../../lib/queries';
 import { TripPage } from '../../pages/TripPage';
 import { item, place, section, trip as makeTrip } from '../../test/fixtures';
+import { anchorId, FOLDED_STAGE_ATTRIBUTE, TripUiProvider, useTripUi } from './TripUi';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -76,10 +77,10 @@ describe('stages in the planner', () => {
     const trip = buildTrip();
     renderTrip(trip);
     expect(screen.getByRole('heading', { name: 'Etappe Sintra, 2.–3. Mai · 2 Tage · 3 Orte' })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Name der Etappe' })).toHaveValue('Sintra');
+    expect(screen.getByRole('textbox', { name: 'Name der Etappe Sintra' })).toHaveValue('Sintra');
     expect(screen.getByText('2.–3. Mai · 2 Tage · 3 Orte')).toBeInTheDocument();
     // In the page, the header comes after the arrival day and before the stage's first day.
-    const header = screen.getByRole('textbox', { name: 'Name der Etappe' });
+    const header = screen.getByRole('textbox', { name: /^Name der Etappe/ });
     expect(day(1).compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(header.compareDocumentPosition(day(2)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
@@ -99,7 +100,7 @@ describe('stages in the planner', () => {
     const trip = buildTrip();
     const { patches } = renderTrip(trip);
     const user = userEvent.setup();
-    const title = screen.getByRole('textbox', { name: 'Name der Etappe' });
+    const title = screen.getByRole('textbox', { name: /^Name der Etappe/ });
     await user.clear(title);
     await user.type(title, 'Sintra & Cascais{Enter}');
     await waitFor(() => expect(patches).toEqual([{ sectionId: trip.sections[2]!.id, body: { stageTitle: 'Sintra & Cascais' } }]));
@@ -117,7 +118,7 @@ describe('stages in the planner', () => {
 
     await user.click(within(day(3)).getByRole('button', { name: 'Abschnitt-Optionen' }));
     await user.click(screen.getByRole('menuitem', { name: 'Neue Etappe ab hier' }));
-    const titles = screen.getAllByRole('textbox', { name: 'Name der Etappe' });
+    const titles = screen.getAllByRole('textbox', { name: /^Name der Etappe/ });
     expect(titles.map((t) => (t as HTMLInputElement).value)).toEqual(['Sintra', 'Etappe 2']);
     expect(titles[1]).toHaveFocus();
     await waitFor(() => expect(patches).toEqual([{ sectionId: trip.sections[3]!.id, body: { stageTitle: 'Etappe 2' } }]));
@@ -127,27 +128,65 @@ describe('stages in the planner', () => {
     expect(screen.getByRole('heading', { name: 'Etappe Sintra, 2. Mai · 1 Tag · 2 Orte' })).toBeInTheDocument();
   });
 
-  it('removes a stage: its days join the plan before, nothing else changes', async () => {
+  it('dissolves a stage: its days stay, and Rückgängig brings it back', async () => {
     const trip = buildTrip();
     const { patches } = renderTrip(trip);
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Optionen der Etappe Sintra' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Etappe entfernen' }));
-    expect(screen.queryByRole('textbox', { name: 'Name der Etappe' })).not.toBeInTheDocument();
+    const dissolve = screen.getByRole('menuitem', { name: 'Etappe auflösen' });
+    // Nothing is lost: no warning colour.
+    expect(dissolve).not.toHaveClass('text-red-600');
+    await user.click(dissolve);
+    expect(screen.queryByRole('textbox', { name: /^Name der Etappe/ })).not.toBeInTheDocument();
     expect(within(day(2)).getByText('Pena')).toBeInTheDocument();
     await waitFor(() => expect(patches).toEqual([{ sectionId: trip.sections[2]!.id, body: { stageTitle: null } }]));
     expect(screen.queryByRole('group', { name: 'Etappe Sintra' })).not.toBeInTheDocument();
+    // The focus stays on the stage's first day.
+    await waitFor(() => expect(within(day(2)).getByRole('button', { name: 'Zuklappen' })).toHaveFocus());
+
+    expect(await screen.findByText('Etappe „Sintra“ aufgelöst – Tage bleiben erhalten')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Rückgängig' }));
+    await waitFor(() => expect(patches.at(-1)).toEqual({ sectionId: trip.sections[2]!.id, body: { stageTitle: 'Sintra' } }));
+    expect(screen.getByRole('textbox', { name: 'Name der Etappe Sintra' })).toBeInTheDocument();
   });
 
-  it('folds a stage’s days away and back', async () => {
+  it('dissolving a stage after a folded one unfolds that one, where its days go and the focus stays', async () => {
+    const trip = buildTrip();
+    trip.sections[3] = { ...trip.sections[3]!, stageTitle: 'Cascais' };
+    renderTrip(trip);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Etappe Sintra zuklappen' }));
+    expect(queryDay(2)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Optionen der Etappe Cascais' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Etappe auflösen' }));
+    expect(day(2)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Etappe Sintra zuklappen' })).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => expect(within(day(3)).getByRole('button', { name: 'Zuklappen' })).toHaveFocus());
+  });
+
+  it('folds a stage’s days away and back, keeping each day’s own fold', async () => {
     renderTrip(buildTrip());
     const user = userEvent.setup();
+    await user.click(within(day(3)).getByRole('button', { name: 'Zuklappen' }));
     await user.click(screen.getByRole('button', { name: 'Etappe Sintra zuklappen' }));
     expect(queryDay(2)).not.toBeInTheDocument();
     expect(queryDay(3)).not.toBeInTheDocument();
     expect(day(1)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Etappe Sintra aufklappen' }));
-    expect(day(3)).toBeInTheDocument();
+    expect(within(day(2)).getByRole('button', { name: 'Zuklappen' })).toBeInTheDocument();
+    expect(within(day(3)).getByRole('button', { name: 'Aufklappen' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('unfolds a stage to go to one of its days from the navigation', async () => {
+    renderTrip(buildTrip());
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Etappe Sintra zuklappen' }));
+    expect(queryDay(3)).not.toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Reise-Navigation' });
+    await user.click(within(nav).getByRole('button', { name: 'So. 3.5.' }));
+    await waitFor(() => expect(day(3)).toBeInTheDocument());
+    await waitFor(() => expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalled());
+    expect(vi.mocked(window.HTMLElement.prototype.scrollIntoView).mock.contexts.at(-1)).toBe(day(3));
   });
 
   it('shows the stage alone on the map from its menu', async () => {
@@ -157,5 +196,51 @@ describe('stages in the planner', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Nur diese Etappe auf der Karte' }));
     await user.click(screen.getByRole('button', { name: 'Optionen der Etappe Sintra' }));
     expect(screen.getByRole('menuitem', { name: 'Alle Tage auf der Karte' })).toBeInTheDocument();
+  });
+
+  it('drops a map filter whose stage is dissolved, so it does not come back with a new stage there', async () => {
+    renderTrip(buildTrip());
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Optionen der Etappe Sintra' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Nur diese Etappe auf der Karte' }));
+    await user.click(screen.getByRole('button', { name: 'Optionen der Etappe Sintra' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Etappe auflösen' }));
+    // A new stage at the same day starts unfiltered.
+    await user.click(within(day(2)).getByRole('button', { name: 'Abschnitt-Optionen' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Neue Etappe ab hier' }));
+    await user.click(screen.getByRole('button', { name: /^Optionen der Etappe Etappe/ }));
+    expect(screen.getByRole('menuitem', { name: 'Nur diese Etappe auf der Karte' })).toBeInTheDocument();
+  });
+});
+
+describe('going to a place in a folded stage', () => {
+  let ui!: ReturnType<typeof useTripUi>;
+  /** A day of stage "s1", hidden while the stage is folded, as the planner renders it. */
+  function FoldedDay() {
+    ui = useTripUi();
+    const folded = ui.collapsedStages.has('s1');
+    return (
+      <section hidden={folded} {...{ [FOLDED_STAGE_ATTRIBUTE]: folded ? 's1' : undefined }}>
+        <div id={anchorId('item', 'pena')}>Pena</div>
+      </section>
+    );
+  }
+
+  it('unfolds the stage and scrolls to the place (as a marker on the map does)', async () => {
+    const scrollIntoView = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    render(
+      <TripUiProvider>
+        <FoldedDay />
+      </TripUiProvider>,
+    );
+    act(() => ui.setStageCollapsed('s1', true));
+    expect(screen.getByText('Pena')).not.toBeVisible();
+
+    act(() => ui.selectItem('pena', { scroll: true }));
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(ui.collapsedStages.has('s1')).toBe(false);
+    expect(screen.getByText('Pena')).toBeVisible();
+    expect(scrollIntoView.mock.contexts[0]).toBe(screen.getByText('Pena'));
   });
 });

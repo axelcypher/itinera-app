@@ -224,7 +224,7 @@ describe('map statistics', () => {
     // Expenses by their date, and said what was left out.
     const budget = within(panel()).getByText('Ausgaben in dieser Etappe');
     expect(budget.previousSibling?.textContent?.replace(/\s/g, ' ')).toBe('40 €');
-    expect(budget.nextSibling).toHaveTextContent('nach Datum; 1 ohne Datum nicht mitgezählt');
+    expect(budget.nextSibling).toHaveTextContent('nach Datum, Unterkünfte je Nacht · nicht mitgezählt: 1 ohne Datum');
 
     // Back to the whole trip.
     await user.click(screen.getByRole('button', { name: 'Alle' }));

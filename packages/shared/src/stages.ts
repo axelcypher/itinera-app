@@ -33,7 +33,7 @@ export function dayGroups<S extends DaySection>(sections: readonly S[]): { stage
   for (const day of sections) {
     if (day.type !== 'day' || !day.date) continue;
     const current = groups.at(-1);
-    if (day.stageTitle !== null) {
+    if (day.stageTitle != null) {
       const stage: TripStage<S> = { id: day.id, title: day.stageTitle, days: [day], startDate: day.date, endDate: day.date };
       groups.push({ stage, days: stage.days });
     } else if (current) {
@@ -74,10 +74,10 @@ export function carriedStageStarts(
   for (const day of days) {
     if (!kept.has(day.id)) {
       // A later removed start ends the earlier stage: none of its days came between.
-      if (day.stageTitle !== null) pending = day.stageTitle;
+      if (day.stageTitle != null) pending = day.stageTitle;
       continue;
     }
-    if (pending !== null && day.stageTitle === null) carried.set(day.id, pending);
+    if (pending !== null && day.stageTitle == null) carried.set(day.id, pending);
     pending = null;
   }
   return carried;
