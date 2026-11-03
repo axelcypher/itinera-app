@@ -532,6 +532,24 @@ export interface CreatedApiToken extends ApiToken {
   token: string;
 }
 
+/** What a place in `GET /api/visited-places` stands for. */
+export type VisitedPlaceKind = 'place' | 'lodging' | 'visit';
+
+/** A point the owner was at on a date: no name and no id, only where and when. */
+export interface VisitedPlace {
+  date: string;
+  lat: number;
+  lng: number;
+  kind: VisitedPlaceKind;
+}
+
+/** The answer of `GET /api/visited-places` (the contract with the owner's website, axelcypher/website#15). */
+export interface VisitedPlaces {
+  since: string;
+  until: string;
+  places: VisitedPlace[];
+}
+
 export interface ApiErrorBody {
   error: string;
   message: string;

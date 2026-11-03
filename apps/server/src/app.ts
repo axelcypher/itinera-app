@@ -36,6 +36,7 @@ import { tokenRoutes } from './routes/tokens';
 import { SavedPlacesStore } from './saved/store';
 import { placesRoutes } from './routes/places';
 import { tripRoutes } from './routes/trips';
+import { visitedPlacesRoutes } from './routes/visited';
 import { TripActivityStore } from './trips/activity-store';
 import { TripExtrasStore } from './trips/extras-store';
 import { TripStore } from './trips/store';
@@ -291,6 +292,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     await statsRoutes(api, ctx);
     await shareRoutes(api, ctx);
     await savedPlacesRoutes(api, ctx);
+    await visitedPlacesRoutes(api, ctx);
     await tokenRoutes(api, ctx);
     await mcpRoutes(api, ctx);
   });

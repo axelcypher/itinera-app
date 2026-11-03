@@ -40,8 +40,11 @@ const sqliteCode = (error: unknown) =>
   error instanceof Error && 'code' in error ? (error as { code: unknown }).code : undefined;
 export const isUniqueViolation = (error: unknown) => sqliteCode(error) === 'SQLITE_CONSTRAINT_UNIQUE';
 
-/** Answers any error as the API's JSON error body; scopes with their own handler fall back to it. */
-export function sendError(error: FastifyError | HttpError | Error, request: FastifyRequest, reply: FastifyReply): void {
+/** The status and JSON error body the API answers an error with. */
+export function errorResponse(
+  error: FastifyError | HttpError | Error,
+  request: FastifyRequest,
+): { status: number; body: ApiErrorBody } {
   let body: ApiErrorBody;
   let status: number;
   if (error instanceof HttpError) {
@@ -70,6 +73,12 @@ export function sendError(error: FastifyError | HttpError | Error, request: Fast
     status = 500;
     body = { error: 'internal', message: 'Interner Fehler' };
   }
+  return { status, body };
+}
+
+/** Answers any error as the API's JSON error body; scopes with their own handler fall back to it. */
+export function sendError(error: FastifyError | HttpError | Error, request: FastifyRequest, reply: FastifyReply): void {
+  const { status, body } = errorResponse(error, request);
   void reply.status(status).send(body);
 }
 

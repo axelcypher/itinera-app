@@ -1,0 +1,63 @@
+import { zonedDate, type VisitedPlace, type VisitedPlaceKind } from '@itinera/shared';
+import type { Db } from '../db/database';
+
+interface Row {
+  date: string;
+  lat: number | null;
+  lng: number | null;
+  kind: VisitedPlaceKind;
+  time_zone: string | null;
+}
+
+const KIND_ORDER: Record<VisitedPlaceKind, number> = { visit: 0, place: 1, lodging: 2 };
+
+/**
+ * Where the user was between two dates (both included), across all their own trips: the places planned
+ * on days (not lists, not deleted), the lodgings (on their check-in day) and the stays Google Maps
+ * Timeline recorded. What was only planned counts once its day is over in the trip's time zone (UTC for
+ * a trip without one); a recorded stay always counts. No names and no ids: only where and when.
+ */
+export function visitedPlaces(db: Db, userId: string, since: string, until: string, now = new Date()): VisitedPlace[] {
+  const rows = db
+    .prepare(
+      `SELECT s.date AS date, json_extract(i.place_json, '$.lat') AS lat, json_extract(i.place_json, '$.lng') AS lng,
+              'place' AS kind, t.time_zone AS time_zone
+       FROM items i
+       JOIN sections s ON s.id = i.section_id
+       JOIN trips t ON t.id = i.trip_id
+       WHERE t.owner_id = @userId AND s.type = 'day' AND i.type = 'place' AND i.deleted_at IS NULL
+         AND i.place_json IS NOT NULL AND s.date BETWEEN @since AND @until
+       UNION ALL
+       SELECT substr(r.start_at, 1, 10), json_extract(r.place_json, '$.lat'), json_extract(r.place_json, '$.lng'),
+              'lodging', t.time_zone
+       FROM reservations r
+       JOIN trips t ON t.id = r.trip_id
+       WHERE t.owner_id = @userId AND r.type = 'lodging' AND r.place_json IS NOT NULL AND r.start_at IS NOT NULL
+         AND substr(r.start_at, 1, 10) BETWEEN @since AND @until
+       UNION ALL
+       SELECT v.date, v.lat, v.lng, 'visit', NULL
+       FROM visits v
+       JOIN trips t ON t.id = v.trip_id
+       WHERE t.owner_id = @userId AND v.date BETWEEN @since AND @until`,
+    )
+    .all({ userId, since, until }) as Row[];
+
+  const todays = new Map<string, string>();
+  const today = (zone: string | null) => {
+    const key = zone ?? 'UTC';
+    let date = todays.get(key);
+    if (!date) {
+      date = zonedDate(now, key);
+      todays.set(key, date);
+    }
+    return date;
+  };
+
+  return rows
+    .filter(
+      (row): row is Row & { lat: number; lng: number } =>
+        Number.isFinite(row.lat) && Number.isFinite(row.lng) && (row.kind === 'visit' || row.date < today(row.time_zone)),
+    )
+    .map(({ date, lat, lng, kind }) => ({ date, lat, lng, kind }))
+    .sort((a, b) => a.date.localeCompare(b.date) || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.lat - b.lat || a.lng - b.lng);
+}

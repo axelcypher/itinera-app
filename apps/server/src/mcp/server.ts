@@ -89,11 +89,13 @@ Model:
 Work from get_trip: it returns all ids. Tool errors carry the app's message (in German); fix the input instead of retrying the same call. Ask the user before deleting things or making large changes to an existing plan.`;
 
 /**
- * The API routes (method and route pattern) the tools call; a Bearer token reaches these and nothing
- * else of /api. Share links, calendar feeds, exports, attachments, photos, deleting trips, the account
- * and the tokens themselves stay with the browser session.
+ * The API routes (method and route pattern) a Bearer token reaches, and nothing else of /api: the ones
+ * the tools call, and the places visited (for the owner's website). Share links, calendar feeds,
+ * exports, attachments, photos, deleting trips, the account and the tokens themselves stay with the
+ * browser session.
  */
 export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
+  'GET /api/visited-places',
   'GET /api/trips',
   'POST /api/trips',
   'GET /api/trips/:tripId',
