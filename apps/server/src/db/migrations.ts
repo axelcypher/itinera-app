@@ -342,4 +342,20 @@ export const migrations: Migration[] = [
       ALTER TABLE sections ADD COLUMN stage_title TEXT CHECK (stage_title IS NULL OR (type = 'day' AND length(stage_title) BETWEEN 1 AND 80));
     `,
   },
+  {
+    id: 17,
+    name: 'shared costs',
+    sql: `
+      -- A cost shared with others: split evenly among *_split_people (the user included), or *_split_share
+      -- is the user's own part. Only that part counts towards the budget; at most one of the two is set, and a
+      -- reservation without a cost has nothing to share.
+      ALTER TABLE expenses ADD COLUMN split_people INTEGER CHECK (split_people BETWEEN 2 AND 99);
+      ALTER TABLE expenses ADD COLUMN split_share REAL
+        CHECK (split_share IS NULL OR (split_share >= 0 AND split_share <= amount AND split_people IS NULL));
+      ALTER TABLE reservations ADD COLUMN cost_split_people INTEGER
+        CHECK (cost_split_people IS NULL OR (cost_split_people BETWEEN 2 AND 99 AND cost IS NOT NULL));
+      ALTER TABLE reservations ADD COLUMN cost_split_share REAL
+        CHECK (cost_split_share IS NULL OR (cost IS NOT NULL AND cost_split_share >= 0 AND cost_split_share <= cost AND cost_split_people IS NULL));
+    `,
+  },
 ];

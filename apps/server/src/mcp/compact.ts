@@ -9,9 +9,11 @@ import {
   hasPlace,
   haversineMeters,
   lodgingLegs,
+  ownShare,
   RESERVATION_EXPENSE_CATEGORIES,
   sectionLodgings,
   tripStages,
+  type CostSplit,
   type Expense,
   type Item,
   type LatLng,
@@ -206,6 +208,8 @@ export function compactReservation(reservation: Reservation, attachmentCount = 0
     place: reservation.place ? compactPlace(reservation.place) : null,
     details: Object.keys(reservation.details).length ? reservation.details : null,
     cost: reservation.cost,
+    costSplit: reservation.costSplit,
+    ownCost: reservation.costSplit && reservation.cost !== null ? ownShare(reservation.cost, reservation.costSplit) : null,
     notes: reservation.notes,
     attachmentCount: attachmentCount || null,
   });
@@ -219,21 +223,28 @@ export function compactExpense(expense: Expense) {
     category: expense.category,
     date: expense.date,
     itemId: expense.itemId,
+    split: expense.split,
+    ownAmount: expense.split ? ownShare(expense.amount, expense.split) : null,
     notes: expense.notes,
   });
 }
 
-/** Totals as the budget view adds them up: manual expenses plus the costs entered on reservations. */
+/**
+ * Totals as the budget view adds them up: manual expenses plus the costs entered on reservations, each
+ * with the user's own part of a shared amount.
+ */
 export function expenseSummary(trip: TripDetail) {
   const byCategory = new Map<string, number>();
   const add = (category: string, amount: number) => byCategory.set(category, (byCategory.get(category) ?? 0) + cents(amount));
-  for (const expense of trip.expenses) add(expense.category, expense.amount);
+  const own = (amount: number, split: CostSplit | null) => cents(ownShare(amount, split));
+  for (const expense of trip.expenses) add(expense.category, ownShare(expense.amount, expense.split));
   // A reservation's cost counts under its type's category, as in the budget view.
   const booked = trip.reservations.filter((r) => r.cost !== null && r.cost > 0);
-  for (const r of booked) add(RESERVATION_EXPENSE_CATEGORIES[r.type], r.cost!);
-  const expenses = trip.expenses.reduce((sum, e) => sum + cents(e.amount), 0);
-  const reservations = booked.reduce((sum, r) => sum + cents(r.cost!), 0);
+  for (const r of booked) add(RESERVATION_EXPENSE_CATEGORIES[r.type], ownShare(r.cost!, r.costSplit));
+  const expenses = trip.expenses.reduce((sum, e) => sum + own(e.amount, e.split), 0);
+  const reservations = booked.reduce((sum, r) => sum + own(r.cost!, r.costSplit), 0);
   const total = expenses + reservations;
+  const full = trip.expenses.reduce((sum, e) => sum + cents(e.amount), 0) + booked.reduce((sum, r) => sum + cents(r.cost!), 0);
   return {
     currency: trip.currency,
     budget: trip.budget,
@@ -241,6 +252,8 @@ export function expenseSummary(trip: TripDetail) {
     expensesTotal: expenses / 100,
     reservationCostsTotal: reservations / 100,
     total: total / 100,
+    // Only when something is shared: the whole amounts, the others' parts included.
+    ...(full !== total ? { fullAmountsTotal: full / 100 } : {}),
     ...(trip.budget !== null ? { remaining: (cents(trip.budget) - total) / 100 } : {}),
     // Largest first, like the budget view.
     byCategory: Object.fromEntries([...byCategory].sort((a, b) => b[1] - a[1]).map(([category, sum]) => [category, sum / 100])),

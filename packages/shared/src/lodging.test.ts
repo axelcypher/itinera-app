@@ -41,6 +41,7 @@ const lodging = (
   place: place(id, 35, 139),
   details: {},
   cost: null,
+  costSplit: null,
   notes: '',
   createdAt: '2026-01-01T00:00:00.000Z',
   ...overrides,

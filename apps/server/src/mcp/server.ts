@@ -7,6 +7,7 @@ import {
   currencySchema,
   effectiveLegMode,
   effectiveLodgingLegMode,
+  costSplitSchema,
   EXPENSE_CATEGORIES,
   haversineMeters,
   isoDateSchema,
@@ -185,6 +186,13 @@ const localDateTime = localDateTimeSchema
 const position = z.number().int().min(0).optional().describe('0-based index in the section; default: at the end');
 const travelMode = z.enum(TRAVEL_MODES);
 
+const costSplit = costSplitSchema
+  .nullable()
+  .optional()
+  .describe(
+    "Shared with others: {people: N} splits evenly among N people (the user included), {share: X} is the user's own part in the trip currency; null: paid alone. Only the own part counts towards the budget",
+  );
+
 const reservationFields = {
   title: z.string().max(200).optional(),
   confirmationCode: z.string().max(100).optional(),
@@ -198,6 +206,7 @@ const reservationFields = {
       'Type-specific fields, replacing all existing ones: flight: flightNumber, from, to, seat, startZone, endZone (IANA zones of departure/arrival when they differ from the place); lodging/restaurant: guests; rental_car: dropoff, car; transport: from, to, seat, startZone, endZone',
     ),
   cost: z.number().min(0).nullable().optional().describe('In the trip currency; counts towards the budget'),
+  costSplit,
   notes: z.string().max(10_000).optional(),
 };
 
@@ -207,6 +216,7 @@ const expenseFields = {
   category: z.enum(EXPENSE_CATEGORIES),
   date: date.nullable().optional(),
   itemId: z.string().nullable().optional().describe('Place item this expense belongs to'),
+  split: costSplit,
   notes: z.string().max(10_000).optional(),
 };
 
