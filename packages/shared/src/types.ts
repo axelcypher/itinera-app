@@ -525,11 +525,31 @@ export interface ApiToken {
   createdAt: string;
   /** Updated at most once a minute; null until the token is first used. */
   lastUsedAt: string | null;
+  /** Reads only: writing methods and writing MCP tools are refused. */
+  readOnly: boolean;
 }
 
 /** A new access token: the secret is only ever returned here. */
 export interface CreatedApiToken extends ApiToken {
   token: string;
+}
+
+/** What a place in `GET /api/visited-places` stands for. */
+export type VisitedPlaceKind = 'place' | 'lodging' | 'visit';
+
+/** A point the owner was at on a date: no name and no id, only where and when. */
+export interface VisitedPlace {
+  date: string;
+  lat: number;
+  lng: number;
+  kind: VisitedPlaceKind;
+}
+
+/** The answer of `GET /api/visited-places` (the contract with the owner's website, axelcypher/website#15). */
+export interface VisitedPlaces {
+  since: string;
+  until: string;
+  places: VisitedPlace[];
 }
 
 export interface ApiErrorBody {

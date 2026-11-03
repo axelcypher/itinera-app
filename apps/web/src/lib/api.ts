@@ -13,6 +13,7 @@ import type {
   AppConfig,
   AutocompleteSuggestion,
   CalendarFeedResult,
+  CreateApiTokenInput,
   CreatedApiToken,
   CreateExpenseInput,
   CreateItemInput,
@@ -176,7 +177,7 @@ export const api = {
   oidcUnlink: () => request<void>('/auth/oidc/link', { method: 'DELETE' }),
 
   apiTokens: () => request<ApiToken[]>('/tokens'),
-  createApiToken: (name: string) => request<CreatedApiToken>('/tokens', { method: 'POST', body: { name } }),
+  createApiToken: (input: CreateApiTokenInput) => request<CreatedApiToken>('/tokens', { method: 'POST', body: input }),
   deleteApiToken: (id: string) => request<void>(`/tokens/${id}`, { method: 'DELETE' }),
 
   autocomplete: (

@@ -48,8 +48,9 @@ deploy/homelab  Vorlagen für gitops-homelab (Komodo-Stack, Compose mit Traefik,
   optionaler `SETUP_TOKEN` für die Registrierung, optional Anmeldung über OpenID Connect (Authentik; Authorization Code
   mit PKCE, `state` und `nonce`, ID-Token-Signatur gegen die JWKS des Anbieters geprüft), Google-Fehlertexte nur im Log. Zugriffstokens für KI-Assistenten
   (`Authorization: Bearer`) werden nur gehasht gespeichert und ignorieren Cookies; sie erreichen nur `/mcp` und die
-  API-Routen, die dessen Werkzeuge aufrufen (Liste `TOKEN_ROUTES`) – nicht Anmeldung, Tokens, Freigabelinks, Kalender-Abos,
-  Exporte, Anhänge, Fotos, das Titelbild oder das Löschen von Reisen.
+  API-Routen, die dessen Werkzeuge aufrufen, dazu `GET /api/visited-places` (Liste `TOKEN_ROUTES`) – nicht Anmeldung,
+  Tokens, Freigabelinks, Kalender-Abos, Exporte, Anhänge, Fotos, das Titelbild oder das Löschen von Reisen. Ein
+  Nur-Lese-Token bekommt davon nur die `GET`-Routen und in `/mcp` nur die lesenden Werkzeuge.
 - **Betrieb**: Migrationen beim Start, stündliches Housekeeping (Sessions, Cache, gelöschte Einträge), täglicher
   konsistenter SQLite-Snapshot in `/data/backups`, Suchbegriffe und OIDC-Codes aus Query-Strings landen nicht im Log.
 
@@ -192,6 +193,28 @@ ungenutzte –, Zugriffstokens (`itn_…`) bleiben gültig, und ein Passwort des
 Ein Token sieht und ändert alle Reisen seines Kontos, aber nur über diese Werkzeuge: Reisen löschen oder teilen,
 Kalender-Abos, Exporte, Anhänge, Fotos, Titelbild, Konto und Tokens bleiben der Anmeldung im Browser vorbehalten. Im selben Dialog
 stehen alle Zugriffe mit letzter Nutzung; nicht mehr gebrauchte dort widerrufen (höchstens 20 pro Konto).
+
+Mit **Nur lesen** entsteht ein Token, der nichts ändern kann: Jede schreibende Methode (`POST`, `PATCH`, `PUT`, `DELETE`)
+antwortet mit `403 read_only`, und `/mcp` bietet ihm nur die lesenden Werkzeuge an (`list_trips`, `get_trip`,
+`search_places`, `get_day_route`, …). Gedacht für Dienste, die nur anzeigen.
+
+### Besuchte Orte für die Website
+
+`GET /api/visited-places?since=JJJJ-MM-TT&until=JJJJ-MM-TT` (Bearer-Token, ein Nur-Lese-Token genügt) liefert die Orte,
+an denen die Besitzerin oder der Besitzer zwischen den beiden Tagen (beide eingeschlossen) war – für die Karte auf der
+Profilseite der Website ([axelcypher/website#15](https://github.com/axelcypher/website/issues/15)):
+
+```json
+{ "since": "2023-11-03", "until": "2026-11-03",
+  "places": [{ "date": "2026-05-01", "lat": 38.6916, "lng": -9.216, "kind": "place" }] }
+```
+
+- `place`: Orte in Tagesabschnitten eigener Reisen, nicht gelöscht, sobald der Tag in der Zeitzone der Reise vorbei ist
+- `lodging`: Unterkünfte mit Ort, am Check-in-Tag
+- `visit`: von der Google-Timeline aufgezeichnete Aufenthalte, auch vom laufenden Tag
+
+Keine Namen, keine Ids, ungerundete Koordinaten (gerundet wird auf der Website). Fehler: `400 invalid_date`, `401`, jeweils
+mit `error`, `message` und `detail` (derselbe Text).
 
 ## Deployment (Komodo)
 

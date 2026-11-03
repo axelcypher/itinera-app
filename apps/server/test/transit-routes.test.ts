@@ -229,7 +229,12 @@ describe('migration 20 (lines chosen for legs)', () => {
     db.exec(`INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u', 'a@b.c', 'A', 'x', 'now')`);
     db.exec(`INSERT INTO trips (id, owner_id, title, destination_name, destination_lat, destination_lng, start_date, end_date, created_at, updated_at)
              VALUES ('t', 'u', 'T', 'X', 0, 0, '2026-01-01', '2026-01-01', 'now', 'now')`);
-    expect(migrate(db)).toEqual([20]);
+    expect(
+      migrate(
+        db,
+        migrations.filter((m) => m.id <= 20),
+      ),
+    ).toEqual([20]);
     const insert = db.prepare(
       `INSERT INTO leg_lines (trip_id, from_id, to_id, line_ids_json, created_at) VALUES ('t', 'a', 'b', ?, 'now')`,
     );

@@ -89,11 +89,13 @@ Model:
 Work from get_trip: it returns all ids. Tool errors carry the app's message (in German); fix the input instead of retrying the same call. Ask the user before deleting things or making large changes to an existing plan.`;
 
 /**
- * The API routes (method and route pattern) the tools call; a Bearer token reaches these and nothing
- * else of /api. Share links, calendar feeds, exports, attachments, photos, deleting trips, the account
- * and the tokens themselves stay with the browser session.
+ * The API routes (method and route pattern) a Bearer token reaches, and nothing else of /api: the ones
+ * the tools call, and the places visited (for the owner's website). Share links, calendar feeds,
+ * exports, attachments, photos, deleting trips, the account and the tokens themselves stay with the
+ * browser session. A read-only token gets only the GET routes of these.
  */
 export const TOKEN_ROUTES: ReadonlySet<string> = new Set([
+  'GET /api/visited-places',
   'GET /api/trips',
   'POST /api/trips',
   'GET /api/trips/:tripId',
@@ -273,9 +275,16 @@ const ADD: ToolAnnotations = { readOnlyHint: false, destructiveHint: false, idem
 const EDIT: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
 const DELETE: ToolAnnotations = EDIT;
 
+const READ_ONLY_NOTE =
+  'This access token is read-only: only the reading tools are available. Changes need a token without that restriction, made by the user in the web app.';
+
 /** One MCP server per request (stateless transport), acting as the token's user. */
 export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: FastifyRequest): McpServer {
-  const server = new McpServer({ name: 'itinera', version: '1.0.0' }, { instructions: INSTRUCTIONS });
+  const readOnly = request.readOnlyToken;
+  const server = new McpServer(
+    { name: 'itinera', version: '1.0.0' },
+    { instructions: (readOnly ? [INSTRUCTIONS, READ_ONLY_NOTE] : [INSTRUCTIONS]).join('\n\n') },
+  );
   const api = apiFor(app, request);
   const getTrip = (id: string) => api<TripDetail>('GET', tripPath(id));
   const mutate = async (method: Method, url: string, body?: object) => api<TripMutationResult>(method, url, body);
@@ -287,6 +296,8 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
     inputSchema: S,
     run: (args: ShapeOutput<S>) => Promise<unknown>,
   ) => {
+    // A read-only token is offered only the reading tools (the request guard refuses what the others would call).
+    if (readOnly && !annotations.readOnlyHint) return;
     // The SDK's callback type is conditional on S, which TypeScript cannot resolve for a generic S.
     server.registerTool(name, { description, inputSchema, annotations }, (async (args: ShapeOutput<S>) => {
       try {

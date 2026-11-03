@@ -34,6 +34,8 @@ export interface AppContext {
 declare module 'fastify' {
   interface FastifyRequest {
     user: User | null;
+    /** The request came with a read-only access token: it may only read. */
+    readOnlyToken: boolean;
   }
 }
 

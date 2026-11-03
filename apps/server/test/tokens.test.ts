@@ -37,7 +37,9 @@ describe('personal access tokens', () => {
     expect(created).toMatchObject({ name: 'Claude Code', lastUsedAt: null });
 
     const list = await client.get('/api/tokens');
-    expect(list.json()).toEqual([{ id: created.id, name: 'Claude Code', createdAt: created.createdAt, lastUsedAt: null }]);
+    expect(list.json()).toEqual([
+      { id: created.id, name: 'Claude Code', createdAt: created.createdAt, lastUsedAt: null, readOnly: false },
+    ]);
     expect(list.body).not.toContain(created.token);
     // Only the hash is stored.
     const row = t.db.prepare('SELECT * FROM api_tokens').get() as Record<string, unknown>;
@@ -200,6 +202,147 @@ describe('personal access tokens', () => {
     vi.setSystemTime(new Date('2026-05-01T10:01:00Z'));
     await withToken(t, token)('GET', '/api/trips');
     expect(await lastUsed()).toBe('2026-05-01T10:01:00.000Z');
+  });
+});
+
+describe('read-only access tokens', () => {
+  let t: TestApp;
+  let client: Client;
+
+  beforeEach(async () => {
+    t = await createTestApp({ ALLOW_REGISTRATION: 'true' });
+    client = await new Client(t.app).register();
+  });
+  afterEach(() => t.close());
+
+  const create = async (readOnly: unknown) => client.post('/api/tokens', { name: 'Website', readOnly });
+
+  it('are made on request and listed as such', async () => {
+    const created = (await create(true)).json() as CreatedApiToken;
+    expect(created).toMatchObject({ name: 'Website', readOnly: true });
+    expect(((await create(false)).json() as CreatedApiToken).readOnly).toBe(false);
+    expect(((await client.post('/api/tokens', { name: 'Ohne Angabe' })).json() as CreatedApiToken).readOnly).toBe(false);
+    expect(((await client.get('/api/tokens')).json() as ApiToken[]).map((x) => [x.name, x.readOnly])).toEqual([
+      ['Ohne Angabe', false],
+      ['Website', false],
+      ['Website', true],
+    ]);
+    expect((await create('ja')).statusCode).toBe(400);
+  });
+
+  it('read through the token routes but write through none of them', async () => {
+    const trip = await client.createTrip();
+    const { token } = (await create(true)).json() as CreatedApiToken;
+    const call = withToken(t, token);
+    expect((await call('GET', '/api/trips')).json()).toHaveLength(1);
+    expect((await call('GET', `/api/trips/${trip.id}`)).statusCode).toBe(200);
+    expect((await call('GET', '/api/saved-places')).statusCode).toBe(200);
+    expect((await call('GET', '/api/visited-places?since=2026-01-01&until=2026-12-31')).statusCode).toBe(200);
+
+    const writing = [...TOKEN_ROUTES].filter((entry) => !entry.startsWith('GET '));
+    expect(writing.length).toBeGreaterThan(10);
+    for (const entry of writing) {
+      const [method, route] = entry.split(' ') as ['POST' | 'PATCH' | 'PUT' | 'DELETE', string];
+      // Real ids, so the call would go through for a token that may write.
+      const url = route.replace(':tripId', trip.id).replace(/:\w+/g, trip.sections[0]!.id);
+      const response = await call(method, url, { title: 'Geändert' });
+      expect(response.statusCode, entry).toBe(403);
+      expect(response.json(), entry).toMatchObject({ error: 'read_only' });
+    }
+    // Still only one trip, unchanged.
+    expect((await client.get('/api/trips')).json()).toHaveLength(1);
+    const after = (await client.get(`/api/trips/${trip.id}`)).json() as TripDetail;
+    expect(after.title).toBe(trip.title);
+    expect(after.sections).toEqual(trip.sections);
+    // A session cookie next to the token changes nothing: a token request ignores cookies.
+    const login = await t.app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { [CSRF_HEADER]: CSRF_VALUE },
+      payload: { email: 'reisende@example.com', password: 'geheim-genug' },
+    });
+    const session = `itinera_session=${login.cookies.find((c) => c.name === 'itinera_session')!.value}`;
+    const mixed = await t.app.inject({
+      method: 'PATCH',
+      url: `/api/trips/${trip.id}`,
+      payload: { title: 'Gekapert' },
+      headers: { authorization: `Bearer ${token}`, cookie: session, [CSRF_HEADER]: CSRF_VALUE },
+    });
+    expect(mixed.statusCode).toBe(403);
+    expect(mixed.json()).toMatchObject({ error: 'read_only' });
+    // Routes outside the list stay refused as for any token.
+    expect((await call('GET', '/api/tokens')).json()).toMatchObject({ error: 'session_required' });
+  });
+
+  it('get only the reading MCP tools', async () => {
+    const trip = await client.createTrip();
+    let id = 1;
+    const mcp = (token: string, method: string, params: object = {}) =>
+      t.app.inject({
+        method: 'POST',
+        url: '/mcp',
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: 'application/json, text/event-stream',
+          'content-type': 'application/json',
+        },
+        payload: { jsonrpc: '2.0', id: id++, method, params },
+      });
+    const tools = async (token: string) =>
+      (await mcp(token, 'tools/list')).json().result.tools as { name: string; annotations: { readOnlyHint: boolean } }[];
+    const readOnly = ((await create(true)).json() as CreatedApiToken).token;
+    const full = ((await create(false)).json() as CreatedApiToken).token;
+
+    const all = await tools(full);
+    const reading = all.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name);
+    expect(reading).toEqual(expect.arrayContaining(['list_trips', 'get_trip', 'search_places', 'get_day_route']));
+    expect(all.length).toBeGreaterThan(reading.length);
+    expect((await tools(readOnly)).map((tool) => tool.name)).toEqual(reading);
+
+    const initialize = (token: string) =>
+      mcp(token, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+    expect((await initialize(readOnly)).json().result.instructions).toMatch(/read-only: only the reading tools/);
+    expect((await initialize(full)).json().result.instructions).not.toMatch(/read-only/);
+
+    const callTool = async (name: string, args: object) =>
+      (await mcp(readOnly, 'tools/call', { name, arguments: args })).json() as {
+        result?: { isError?: boolean; content: { text: string }[] };
+        error?: unknown;
+      };
+    const read = await callTool('get_trip', { tripId: trip.id });
+    expect(read.result?.isError).toBeFalsy();
+    expect(JSON.parse(read.result!.content[0]!.text)).toMatchObject({ trip: { title: trip.title } });
+    const write = await callTool('update_trip', { tripId: trip.id, title: 'Gekapert' });
+    expect(write.error ?? write.result?.isError).toBeTruthy();
+    expect(((await client.get(`/api/trips/${trip.id}`)).json() as TripDetail).title).toBe(trip.title);
+  });
+});
+
+describe('migration 21 (read-only access tokens)', () => {
+  it('keeps the existing tokens able to write and allows only 0 and 1', () => {
+    const db = openDatabase(':memory:');
+    migrate(
+      db,
+      migrations.filter((m) => m.id < 21),
+    );
+    db.exec(`INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u', 'a@b.c', 'A', 'x', 'now')`);
+    db.exec(`INSERT INTO api_tokens (id, user_id, name, token_hash, created_at) VALUES ('t', 'u', 'Claude', 'h', 'now')`);
+    expect(
+      migrate(
+        db,
+        migrations.filter((m) => m.id <= 21),
+      ),
+    ).toEqual([21]);
+    expect(db.prepare('SELECT read_only FROM api_tokens').get()).toEqual({ read_only: 0 });
+    db.exec(
+      `INSERT INTO api_tokens (id, user_id, name, token_hash, created_at, read_only) VALUES ('t2', 'u', 'Web', 'h2', 'now', 1)`,
+    );
+    expect(() =>
+      db.exec(
+        `INSERT INTO api_tokens (id, user_id, name, token_hash, created_at, read_only) VALUES ('t3', 'u', 'X', 'h3', 'now', 2)`,
+      ),
+    ).toThrow(/CHECK/);
+    db.close();
   });
 });
 
