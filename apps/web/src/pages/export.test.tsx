@@ -242,6 +242,7 @@ describe('PrintPage', () => {
         manual: false,
         track: null,
         transit: null,
+        lineChoice: null,
       },
     ]);
     expect(screen.getByRole('heading', { name: 'Lissabon im Mai', level: 1 })).toBeInTheDocument();
@@ -300,6 +301,7 @@ describe('PrintPage', () => {
         manual: false,
         track: null,
         transit: null,
+        lineChoice: null,
       },
     ]);
     expect(await screen.findByText(/Auto-Route \(keine ÖPNV-Verbindung gefunden\), 25 Min\. · 12 km/)).toBeInTheDocument();
@@ -321,6 +323,7 @@ describe('PrintPage', () => {
         manual: true,
         track: null,
         transit: null,
+        lineChoice: null,
       },
     ]);
     // Marked as entered by hand; the distance says it is only the estimate's.
@@ -392,6 +395,7 @@ describe('PrintPage', () => {
               manual: true,
               track: null,
               transit: null,
+              lineChoice: null,
             },
             end: {
               from: { type: 'place', id: b!.id },

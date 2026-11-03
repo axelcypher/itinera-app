@@ -3,7 +3,7 @@
 import type { DayMetrics, Track, TrackSource } from './activity';
 import type { CostSplit } from './budget';
 import type { StageScheme } from './colors';
-import type { TransitPlan } from './transit';
+import type { LegLines, TransitPlan } from './transit';
 
 export const TRAVEL_MODES = ['DRIVE', 'WALK', 'BICYCLE', 'TRANSIT'] as const;
 export type TravelMode = (typeof TRAVEL_MODES)[number];
@@ -368,6 +368,8 @@ export interface TripDetail extends Trip {
   attachments: Attachment[];
   /** The legs' own ways: typed, drawn or from GPX files (see Track). Ways of days come with TripActivity. */
   tracks: Track[];
+  /** The lines chosen by hand for legs by public transport (Tokyo). */
+  legLines: LegLines[];
   /** Steps, distance and sleep per day, imported or typed; days without numbers are left out. */
   dayMetrics: DayMetrics[];
 }
@@ -440,6 +442,8 @@ export interface LegRoute {
    * by the leg's own way. Null elsewhere, or for other modes.
    */
   transit: TransitPlan | null;
+  /** The line ids chosen by hand for this leg, whether or not a connection on them was found. */
+  lineChoice: string[] | null;
 }
 
 /** A leg between two consecutive places of a section. */

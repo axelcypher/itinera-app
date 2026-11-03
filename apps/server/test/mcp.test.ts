@@ -533,4 +533,21 @@ describe('MCP endpoint', () => {
     expect(limited.headers['retry-after']).toBeDefined();
     expect((await post('tools/list')).statusCode).toBe(200);
   });
+
+  it('chooses a leg’s lines by code or name, and says when a code is ambiguous', async () => {
+    const { trip, day } = await plannedTrip();
+    const [tower, alfama] = trip.sections.find((s) => s.id === day.id)!.items;
+    const ends = { tripId: trip.id, fromId: tower!.id, toId: alfama!.id };
+    const set = await call('set_leg_lines', { ...ends, lines: ['JY', 'Ginza'] });
+    expect(set.isError, set.content[0]!.text).toBeFalsy();
+    expect(set.data.lineIds).toEqual(['rm1139468', 'rm8026077']);
+    const stored = (await client.get(`/api/trips/${trip.id}`)).json() as TripDetail;
+    expect(stored.legLines).toEqual([{ fromId: tower!.id, toId: alfama!.id, lineIds: ['rm1139468', 'rm8026077'] }]);
+    // "G" is the Ginza Line before Yokohama's Green Line; "JO" names several JR lines.
+    expect((await call('set_leg_lines', { ...ends, lines: ['G'] })).data.lineIds).toEqual(['rm8026077']);
+    const ambiguous = await call('set_leg_lines', { ...ends, lines: ['JO'] });
+    expect(ambiguous.isError).toBe(true);
+    expect(ambiguous.content[0]!.text).toContain('mehrdeutig');
+    expect((await call('set_leg_lines', { ...ends, lines: null })).data.lineIds).toBeNull();
+  });
 });

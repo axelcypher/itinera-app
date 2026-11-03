@@ -336,7 +336,25 @@ export function TravelLeg({
           <ExternalLink className="h-3 w-3" aria-hidden />
         </a>
       </div>
-      {segment.transit && !stale && <TransitRides plan={segment.transit} />}
+      {!segment.transit && segment.lineChoice && way && !stale && (
+        <p className="mt-0.5 text-[11px] text-ink-soft">
+          Linien gewählt, gerade ohne Bahnverbindung ·{' '}
+          <button
+            type="button"
+            className="underline hover:text-ink"
+            onClick={() => void way.actions.setLegLines(way.fromId, way.toId, null)}
+          >
+            Linienwahl aufheben
+          </button>
+        </p>
+      )}
+      {segment.transit && !stale && (
+        <TransitRides
+          plan={segment.transit}
+          lineChoice={segment.lineChoice}
+          choose={way && { from, to, fromId: way.fromId, toId: way.toId, actions: way.actions }}
+        />
+      )}
       {unsure && !editing && (
         <p className="mt-0.5">
           {segment.fallbackMode

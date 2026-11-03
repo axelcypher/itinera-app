@@ -37,7 +37,7 @@ import { GOOGLE_RATE_LIMIT, idParam, requireTrip, requireUser, ROUTE_RATE_LIMIT,
 import { badRequest, notFound, parse } from '../http/errors';
 import { toSnapshot } from '../places/service';
 import { planTransit, transitArea } from '../transit';
-import { listLegTracks } from '../trips/activity-store';
+import { listLegLines, listLegTracks } from '../trips/activity-store';
 import { timeZoneAt } from '../trips/timezone';
 
 const RECOMMENDATION_QUERIES: Record<RecommendationCategory, (place: string) => string> = {
@@ -235,6 +235,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     // A leg's own way (drawn, from a GPX file, a typed length) replaces the route's length, and its line
     // where it has one; a time entered by hand replaces the route's (or the way's recorded) time.
     const legTracks = new Map(listLegTracks(ctx.db, trip.id).map((track) => [`${track.fromId}|${track.toId}`, track]));
+    const legLines = new Map(listLegLines(ctx.db, trip.id).map((choice) => [`${choice.fromId}|${choice.toId}`, choice.lineIds]));
     const timing = async (
       from: LatLng & { id: string },
       to: LatLng & { id: string },
@@ -243,10 +244,11 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     ): Promise<LegRoute> => {
       const google = await ctx.places.route(from, to, mode);
       // Where Google has no public transport (Tokyo), the network of our own stands in for its car
-      // route or estimate: lines, transfers and an estimated time.
+      // route or estimate: lines (the ones chosen for the leg, if any), transfers and an estimated time.
+      const lineChoice = legLines.get(`${from.id}|${to.id}`) ?? null;
       const transit =
         mode === 'TRANSIT' && (google.estimated || google.fallbackMode) && transitArea(from) && transitArea(to)
-          ? planTransit(from, to)
+          ? planTransit(from, to, lineChoice)
           : null;
       const leg = transit
         ? { ...google, durationSeconds: transit.minutes * 60, distanceMeters: transit.distanceMeters, polyline: transit.polyline }
@@ -265,6 +267,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
         manual: !!manual,
         track: track ? { id: track.id, source: track.source } : null,
         transit: shownTransit,
+        lineChoice,
       };
     };
     const lodgingLeg = async (

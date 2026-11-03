@@ -10,12 +10,13 @@ import {
   IMPORT_SOURCES,
   importSchema,
   isoDateSchema,
+  legLinesSchema,
   lineLength,
   type ImportInput,
   type Trip,
 } from '@itinera/shared';
-import { idParam, requireTrip, tripResult, type AppContext } from '../context';
-import { matchLines, transitArea } from '../transit';
+import { idParam, requireTrip, requireUser, ROUTE_RATE_LIMIT, tripResult, type AppContext } from '../context';
+import { matchLines, transitArea, transitLine, transitLines, transitOptions } from '../transit';
 import { badRequest, notFound, parse } from '../http/errors';
 
 /** A Timeline import of a long trip with its paths: well above the default body limit. */
@@ -26,6 +27,10 @@ const VISIT_MATCH_METERS = 150;
 const RAIL_KINDS = new Set(['train', 'subway', 'tram', 'transit']);
 /** Closer than to a place: in a city the restaurant next door is no night at the hotel. */
 const LODGING_MATCH_METERS = 50;
+
+const latitude = z.coerce.number().min(-90).max(90);
+const longitude = z.coerce.number().min(-180).max(180);
+const transitOptionsQuerySchema = z.object({ fromLat: latitude, fromLng: longitude, toLat: latitude, toLng: longitude });
 
 /** The days numbers may belong to: the trip's, and the night before it (sleep before the first day). */
 const inRange = (trip: Trip, date: string) => date >= addDays(trip.startDate, -1) && date <= trip.endDate;
@@ -40,7 +45,46 @@ export async function activityRoutes(app: FastifyInstance, ctx: AppContext): Pro
   /** The ways of days and the stays, apart from the trip (Timeline lines can be large). */
   app.get('/api/trips/:tripId/activity', async (request) => {
     const trip = requireTrip(ctx, request);
-    return ctx.activity.getActivity(trip.id);
+    const activity = ctx.activity.getActivity(trip.id);
+    // Rides matched before lines had codes get them (and the line's kind) from the network; in place,
+    // as getActivity builds fresh objects on every call.
+    for (const track of activity.tracks) {
+      for (const line of track.lines ?? []) {
+        if (line.lineKind) continue;
+        const known = transitLine(line.lineId);
+        line.lineRef ??= known?.ref ?? null;
+        line.lineKind = known?.kind ?? null;
+      }
+    }
+    return activity;
+  });
+
+  // ------------------------------------------------- lines of public transport (Tokyo)
+
+  /** The network's lines, to choose a leg's lines from. */
+  app.get('/api/transit/lines', async (request) => {
+    requireUser(request);
+    return transitLines();
+  });
+
+  /** Connections to choose from between two points (where the network covers both). */
+  app.get('/api/transit/options', ROUTE_RATE_LIMIT, async (request) => {
+    requireUser(request);
+    const q = parse(transitOptionsQuerySchema, request.query);
+    return transitOptions({ lat: q.fromLat, lng: q.fromLng }, { lat: q.toLat, lng: q.toLng });
+  });
+
+  /** Plans a leg on chosen lines; null goes back to the automatic connection. */
+  app.put('/api/trips/:tripId/leg-lines', async (request) => {
+    const trip = requireTrip(ctx, request);
+    const input = parse(legLinesSchema, request.body);
+    if (!isLegEnd(trip.id, input.fromId) || !isLegEnd(trip.id, input.toId) || input.fromId === input.toId) {
+      throw badRequest('Die Strecke gehört nicht zu dieser Reise');
+    }
+    const lineIds = input.lineIds && [...new Set(input.lineIds)];
+    if (lineIds?.some((id) => !transitLine(id))) throw badRequest('Diese Linie gibt es im Netz nicht');
+    ctx.activity.setLegLines(trip.id, input.fromId, input.toId, lineIds);
+    return result(trip.id);
   });
 
   // ---------------------------------------------------------------- ways

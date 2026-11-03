@@ -4,6 +4,10 @@ import type {
   DayMetricsInput,
   ImportPayload,
   ImportSource,
+  LatLng,
+  LegLinesInput,
+  TransitLine,
+  TransitPlan,
   ApiErrorBody,
   ApiToken,
   AppConfig,
@@ -259,6 +263,11 @@ export const api = {
   createTrack: (tripId: string, input: CreateTrackInput) =>
     request<TripMutationResult>(`/trips/${tripId}/tracks`, { method: 'POST', body: input }),
   deleteTrack: (tripId: string, id: string) => request<TripMutationResult>(`/trips/${tripId}/tracks/${id}`, { method: 'DELETE' }),
+  setLegLines: (tripId: string, input: LegLinesInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/leg-lines`, { method: 'PUT', body: input }),
+  transitLines: () => request<TransitLine[]>('/transit/lines'),
+  transitOptions: (from: LatLng, to: LatLng) =>
+    request<TransitPlan[]>(`/transit/options?fromLat=${from.lat}&fromLng=${from.lng}&toLat=${to.lat}&toLng=${to.lng}`),
   setDayMetrics: (tripId: string, date: string, input: DayMetricsInput) =>
     request<TripMutationResult>(`/trips/${tripId}/days/${date}/metrics`, { method: 'PUT', body: input }),
   importActivity: (tripId: string, payload: ImportPayload) =>

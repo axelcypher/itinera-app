@@ -8,6 +8,7 @@ import type {
   MoveKind,
   Track,
   TrackSource,
+  LegLines,
   TransitLineMatch,
   TripActivity,
   Visit,
@@ -73,7 +74,14 @@ const toTrack = (row: TrackRow): Track => ({
   durationSeconds: row.duration_seconds,
   startAt: row.start_at,
   endAt: row.end_at,
-  lines: row.lines_json ? (JSON.parse(row.lines_json) as TransitLineMatch[]) : null,
+  // Imported before lines had codes: lineRef and lineKind missing (the route adds them from the network).
+  lines: row.lines_json
+    ? (JSON.parse(row.lines_json) as TransitLineMatch[]).map((line) => ({
+        ...line,
+        lineRef: line.lineRef ?? null,
+        lineKind: line.lineKind ?? null,
+      }))
+    : null,
   createdAt: row.created_at,
 });
 
@@ -95,6 +103,16 @@ export const listLegTracks = (db: Db, tripId: string): Track[] =>
   (
     db.prepare('SELECT * FROM tracks WHERE trip_id = ? AND from_id IS NOT NULL ORDER BY created_at').all(tripId) as TrackRow[]
   ).map(toTrack);
+
+/** The lines chosen by hand for the trip's legs (see LegLines). */
+export const listLegLines = (db: Db, tripId: string): LegLines[] =>
+  (
+    db.prepare('SELECT from_id, to_id, line_ids_json FROM leg_lines WHERE trip_id = ? ORDER BY created_at').all(tripId) as {
+      from_id: string;
+      to_id: string;
+      line_ids_json: string;
+    }[]
+  ).map((row) => ({ fromId: row.from_id, toId: row.to_id, lineIds: JSON.parse(row.line_ids_json) as string[] }));
 
 /** The fields of a day's numbers, in the order a source's row has them. */
 type MetricValues = Pick<DayMetrics, 'steps' | 'distanceMeters' | 'sleepStart' | 'sleepEnd'>;
@@ -225,9 +243,24 @@ export class TripActivityStore {
     this.db.prepare('DELETE FROM tracks WHERE id = ?').run(id);
   }
 
-  /** Forgets the ways of legs that end at a place or lodging which is gone for good. */
+  /** Forgets the ways and chosen lines of legs that end at a place or lodging which is gone for good. */
   deleteLegTracksAt(tripId: string, endId: string): void {
     this.db.prepare('DELETE FROM tracks WHERE trip_id = ? AND ? IN (from_id, to_id)').run(tripId, endId);
+    this.db.prepare('DELETE FROM leg_lines WHERE trip_id = ? AND ? IN (from_id, to_id)').run(tripId, endId);
+  }
+
+  /** Chooses the lines of a leg by public transport; null goes back to the automatic connection. */
+  setLegLines(tripId: string, fromId: string, toId: string, lineIds: string[] | null): void {
+    if (lineIds === null) {
+      this.db.prepare('DELETE FROM leg_lines WHERE trip_id = ? AND from_id = ? AND to_id = ?').run(tripId, fromId, toId);
+      return;
+    }
+    this.db
+      .prepare(
+        `INSERT INTO leg_lines (trip_id, from_id, to_id, line_ids_json, created_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (trip_id, from_id, to_id) DO UPDATE SET line_ids_json = excluded.line_ids_json`,
+      )
+      .run(tripId, fromId, toId, JSON.stringify(lineIds), now());
   }
 
   private row(tripId: string, date: string, source: MetricSource): DayMetricsRow | undefined {

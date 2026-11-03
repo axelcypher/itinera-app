@@ -8,6 +8,8 @@ import {
   hasPlace,
   lodgingLegs,
   sectionLodgings,
+  type LatLng,
+  type LegLines,
   type LegStop,
   type LodgingLegChoice,
   type LodgingLegEnds,
@@ -34,7 +36,22 @@ export const keys = {
   apiTokens: ['api-tokens'] as const,
   albumPhotos: (albumId: string) => ['album-photos', albumId] as const,
   tripStats: (tripId: string, albumId: string | null) => ['trip-stats', tripId, albumId] as const,
+  transitLines: ['transit-lines'] as const,
+  transitOptions: (from: LatLng, to: LatLng) => ['transit-options', from.lat, from.lng, to.lat, to.lng] as const,
 };
+
+/** The lines of the Tokyo network, to choose a leg's lines from: the same for every leg, loaded once. */
+export const useTransitLines = (enabled: boolean) =>
+  useQuery({ queryKey: keys.transitLines, queryFn: api.transitLines, staleTime: Infinity, enabled });
+
+/** Connections to choose from between two points, fastest first. */
+export const useTransitOptions = (from: LatLng, to: LatLng, enabled: boolean) =>
+  useQuery({
+    queryKey: keys.transitOptions(from, to),
+    queryFn: () => api.transitOptions(from, to),
+    staleTime: Infinity,
+    enabled,
+  });
 
 export const useConfig = () => useQuery({ queryKey: keys.config, queryFn: api.config, staleTime: Infinity });
 
@@ -75,7 +92,7 @@ function shownLodgingLegs(trip: Pick<TripDetail, 'reservations'>, section: Secti
 }
 
 /** What the legs of a day depend on beyond the day itself: its lodgings, and the ways set for legs. */
-type RouteTrip = Pick<TripDetail, 'reservations'> & { tracks?: Track[] };
+type RouteTrip = Pick<TripDetail, 'reservations'> & { tracks?: Track[]; legLines?: LegLines[] };
 
 /**
  * Changes whenever the legs of a day would change: travel modes and times, which places follow each
@@ -102,7 +119,12 @@ export function routeSignature(trip: RouteTrip, section: Section): string {
     .filter((t) => t.fromId && ends.has(t.fromId))
     .map((t) => `${t.fromId}>${t.toId}:${t.id}`)
     .sort();
-  return `${section.id}|${section.travelMode}|${places.join(';')}|${lodging(start)}|${lodging(end)}|${ways.join(';')}`;
+  // So do the lines chosen for a leg by public transport.
+  const lines = (trip.legLines ?? [])
+    .filter((l) => ends.has(l.fromId))
+    .map((l) => `${l.fromId}>${l.toId}:${l.lineIds.join(',')}`)
+    .sort();
+  return `${section.id}|${section.travelMode}|${places.join(';')}|${lodging(start)}|${lodging(end)}|${ways.join(';')}|${lines.join(';')}`;
 }
 
 /**

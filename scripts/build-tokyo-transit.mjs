@@ -20,6 +20,11 @@ const ATTRIBUTION = '© OpenStreetMap-Mitwirkende (ODbL)';
 const AREA = { south: 35.2, west: 139.0, north: 36.1, east: 140.45 };
 const CLIP = { south: 35.15, west: 138.95, north: 36.15, east: 140.5 };
 const KINDS = ['subway', 'train', 'monorail', 'tram', 'light_rail'];
+/**
+ * A line code as station numbering shows it: one to three capital letters ("G", "JY", "TX"). Others
+ * ("Mb", "2号線") are left out: such a line shows its name instead.
+ */
+const LINE_REF = /^[A-Z]{1,3}$/;
 
 /** Stops of the same name within this distance are one station. */
 const SAME_STATION_METERS = 400;
@@ -554,10 +559,13 @@ function build(raw) {
         operator,
         colour: normaliseColour(mtags.colour ?? tags.colour),
         kind: KINDS.includes(mtags.route_master) ? mtags.route_master : tags.route,
+        refs: [],
         services: [],
       });
     }
     const line = lines.get(key);
+    // The line's code on station signs ("G", "JY"): the route master's first, then its services'.
+    for (const ref of [mtags.ref, tags.ref]) if (LINE_REF.test(ref ?? '')) line.refs.push(ref);
     line.nameEn ??= lineName(tags['name:en']);
     line.colour ??= normaliseColour(tags.colour);
     line.services.push(service);
@@ -578,6 +586,7 @@ function build(raw) {
       continue;
     }
     same.services.push(...line.services);
+    same.refs.push(...line.refs);
     same.nameEn ??= line.nameEn;
     same.operator ??= line.operator;
     same.colour ??= line.colour;
@@ -799,7 +808,7 @@ function build(raw) {
       if (!covered) unique.push(service);
     }
     const lineIndex = outLines.length;
-    outLines.push([line.id, line.name, line.nameEn ?? '', line.operator ?? '', line.colour ?? '', line.kind]);
+    outLines.push([line.id, line.name, line.nameEn ?? '', line.operator ?? '', line.colour ?? '', line.kind, line.refs[0] ?? '']);
     for (const s of unique) outServices.push([lineIndex, s.relation, s.speed, s.stations, s.at, s.geometry]);
   }
 

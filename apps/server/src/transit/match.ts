@@ -198,6 +198,8 @@ export function matchLines(points: LatLng[]): TransitLineMatch[] {
         lineName: line.name,
         lineNameEn: line.nameEn,
         operator: line.operator,
+        lineRef: line.ref,
+        lineKind: line.kind,
         color: line.color,
         meters: Math.round(meters),
       };

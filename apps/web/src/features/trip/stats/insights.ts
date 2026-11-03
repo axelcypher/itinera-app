@@ -15,6 +15,7 @@ import {
   type PlaceSnapshot,
   type Section,
   type SectionRoute,
+  type TransitLineKind,
   type TripActivity,
   type TripDetail,
   type Visit,
@@ -121,6 +122,9 @@ export interface LineDistance {
   name: string;
   operator: string | null;
   color: string | null;
+  /** Its code and kind, for its badge (see LineBadge). */
+  ref: string | null;
+  kind: TransitLineKind | null;
   meters: number;
 }
 
@@ -176,6 +180,8 @@ export function dayMovement(
       name: line.name,
       operator: line.operator,
       color: line.color,
+      ref: line.ref,
+      kind: line.kind,
       meters: 0,
     };
     known.meters += meters;
@@ -188,7 +194,14 @@ export function dayMovement(
       if (leg.transit && !leg.track) {
         for (const ride of leg.transit.rides) {
           addLine(
-            { lineId: ride.lineId, name: ride.lineNameEn ?? ride.lineName, operator: ride.operator, color: ride.color },
+            {
+              lineId: ride.lineId,
+              name: ride.lineNameEn ?? ride.lineName,
+              operator: ride.operator,
+              color: ride.color,
+              ref: ride.lineRef,
+              kind: ride.kind,
+            },
             lineLength(decodePolyline(ride.polyline)),
           );
         }
@@ -198,7 +211,10 @@ export function dayMovement(
   for (const way of ways) {
     if ((way.source === 'timeline') !== recorded) continue;
     add(moveGroup(way.kind), way.distanceMeters);
-    for (const line of way.lines ?? []) addLine({ ...line, name: line.lineNameEn ?? line.lineName }, line.meters);
+    for (const line of way.lines ?? []) {
+      const name = line.lineNameEn ?? line.lineName;
+      addLine({ ...line, name, ref: line.lineRef, kind: line.lineKind }, line.meters);
+    }
   }
   const flightMeters = sums.get('flight') ?? 0;
   sums.delete('flight');

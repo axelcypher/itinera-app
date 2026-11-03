@@ -137,7 +137,11 @@ interface RidePart {
   minutes: number;
 }
 
-function search(graph: Graph, from: LatLng, to: LatLng): TransitPlan | null {
+/** Whether rides on a line (by its index) may be taken: all, or only the chosen ones, or all but some. */
+type Usable = (line: number) => boolean;
+const anyLine: Usable = () => true;
+
+function search(graph: Graph, from: LatLng, to: LatLng, usable: Usable = anyLine): TransitPlan | null {
   const starts = stationsNear(graph, from, STATION_RADIUS_METERS).slice(0, MAX_END_STATIONS);
   const ends = stationsNear(graph, to, STATION_RADIUS_METERS).slice(0, MAX_END_STATIONS);
   if (starts.length === 0 || ends.length === 0) return null;
@@ -170,6 +174,7 @@ function search(graph: Graph, from: LatLng, to: LatLng): TransitPlan | null {
     }
     for (let e = first[node]!; e < first[node + 1]!; e++) {
       const next = target[e]!;
+      if (kind[e] === EdgeKind.Board && !usable(graph.network.services[graph.nodeService[next]!]!.line)) continue;
       const nd = d + cost[e]!;
       if (nd < dist[next]!) {
         dist[next] = nd;
@@ -257,6 +262,7 @@ function search(graph: Graph, from: LatLng, to: LatLng): TransitPlan | null {
       operator: line.operator,
       color: line.color,
       kind: line.kind,
+      lineRef: line.ref,
       fromStation: stationName(graph, ride.from),
       toStation: stationName(graph, ride.to),
       stops: ride.stops,
@@ -272,27 +278,93 @@ function search(graph: Graph, from: LatLng, to: LatLng): TransitPlan | null {
     rides,
     polyline: encodePolyline(points),
     distanceMeters: Math.round(lineLength(points)),
+    chosen: false,
   };
 }
 
 const memo = new Map<string, TransitPlan | null>();
-const memoKey = (from: LatLng, to: LatLng) =>
-  `${from.lat.toFixed(4)},${from.lng.toFixed(4)};${to.lat.toFixed(4)},${to.lng.toFixed(4)}`;
+// The chosen lines in any order are the same choice: sorted in the key.
+const memoKey = (from: LatLng, to: LatLng, lineIds: readonly string[] = []) =>
+  `${from.lat.toFixed(4)},${from.lng.toFixed(4)};${to.lat.toFixed(4)},${to.lng.toFixed(4)};${[...lineIds].sort().join(',')}`;
 
-/**
- * Public transport from one point to another on the Tokyo rail network, door to door. Null when an
- * end lies outside the network, has no station within 1.5 km, or walking is as fast: the caller keeps
- * its own estimate then.
- */
-export function planTransit(from: LatLng, to: LatLng): TransitPlan | null {
-  if (!transitArea(from) || !transitArea(to)) return null;
-  const key = memoKey(from, to);
+function remembered(key: string, find: () => TransitPlan | null): TransitPlan | null {
   let plan = memo.get(key);
   if (plan === undefined) {
-    plan = search(transitGraph(), from, to);
+    plan = find();
     if (memo.size >= MEMO_LIMIT) memo.delete(memo.keys().next().value!);
     memo.set(key, plan);
   }
   // A copy: the caller may change what it gets without changing the next answer.
   return plan && structuredClone(plan);
 }
+
+/** The indexes of the lines of these ids (unknown ones left out). */
+const lineIndexes = (graph: Graph, lineIds: readonly string[]) =>
+  new Set(
+    lineIds.flatMap((id) => {
+      const index = graph.network.lines.findIndex((line) => line.id === id);
+      return index < 0 ? [] : [index];
+    }),
+  );
+
+/**
+ * Public transport from one point to another on the Tokyo rail network, door to door. With lines
+ * chosen for the leg it rides only those (walking between them as needed): `chosen` then says so;
+ * without a connection on them the automatic plan comes back, `chosen` false. Null when an end lies
+ * outside the network, has no station within 1.5 km, or walking is as fast: the caller keeps its own
+ * estimate then.
+ */
+export function planTransit(from: LatLng, to: LatLng, lineIds: readonly string[] | null = null): TransitPlan | null {
+  if (!transitArea(from) || !transitArea(to)) return null;
+  if (lineIds?.length) {
+    const chosen = remembered(memoKey(from, to, lineIds), () => {
+      const graph = transitGraph();
+      const allowed = lineIndexes(graph, lineIds);
+      const plan = allowed.size > 0 ? search(graph, from, to, (line) => allowed.has(line)) : null;
+      return plan && { ...plan, chosen: true };
+    });
+    if (chosen) return chosen;
+  }
+  return remembered(memoKey(from, to), () => search(transitGraph(), from, to));
+}
+
+/** At most this many connections are offered for a leg. */
+const MAX_OPTIONS = 4;
+
+/**
+ * Connections to choose from for a leg, fastest first: the automatic one and those found without
+ * each of its lines in turn (and without all of them), so each differs in the lines it rides.
+ */
+export function transitOptions(from: LatLng, to: LatLng): TransitPlan[] {
+  const key = memoKey(from, to);
+  let options = optionsMemo.get(key);
+  if (!options) {
+    options = findOptions(from, to);
+    if (optionsMemo.size >= MEMO_LIMIT) optionsMemo.delete(optionsMemo.keys().next().value!);
+    optionsMemo.set(key, options);
+  }
+  return structuredClone(options);
+}
+
+const optionsMemo = new Map<string, TransitPlan[]>();
+
+function findOptions(from: LatLng, to: LatLng): TransitPlan[] {
+  const best = planTransit(from, to);
+  if (!best) return [];
+  const graph = transitGraph();
+  const used = lineIndexes(
+    graph,
+    best.rides.map((ride) => ride.lineId),
+  );
+  const without = [...used].map((line) => new Set([line]));
+  if (used.size > 1) without.push(used);
+  const options = [best];
+  for (const avoided of without) {
+    const plan = search(graph, from, to, (line) => !avoided.has(line));
+    if (plan && !options.some((o) => sameLines(o, plan))) options.push(plan);
+  }
+  return options.sort((a, b) => a.minutes - b.minutes).slice(0, MAX_OPTIONS);
+}
+
+const sameLines = (a: TransitPlan, b: TransitPlan) =>
+  a.rides.map((ride) => ride.lineId).join() === b.rides.map((ride) => ride.lineId).join();

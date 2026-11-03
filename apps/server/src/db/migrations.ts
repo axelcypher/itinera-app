@@ -441,4 +441,20 @@ export const migrations: Migration[] = [
       ALTER TABLE tracks ADD COLUMN lines_json TEXT;
     `,
   },
+  {
+    id: 20,
+    name: 'lines chosen for legs',
+    sql: `
+      -- The lines a leg by public transport is planned on (Tokyo), chosen by hand: a JSON array of
+      -- line ids. A leg is its two ends, places (item ids) or lodgings (reservation ids), like a leg's way.
+      CREATE TABLE leg_lines (
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        from_id TEXT NOT NULL,
+        to_id TEXT NOT NULL,
+        line_ids_json TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (trip_id, from_id, to_id)
+      );
+    `,
+  },
 ];

@@ -141,6 +141,9 @@ export function useTripActions(tripId: string) {
       },
       /** A way of a day or of a leg (only the former lives with the activity, but both are cheap to reload). */
       deleteTrack: (trackId: string) => withActivity(mutate(() => api.deleteTrack(tripId, trackId))),
+      /** The lines a leg by public transport is planned on; null: the automatic connection. */
+      setLegLines: (fromId: string, toId: string, lineIds: string[] | null) =>
+        mutate(() => api.setLegLines(tripId, { fromId, toId, lineIds })),
       setDayMetrics: (date: string, input: DayMetricsInput) => mutate(() => api.setDayMetrics(tripId, date, input)),
       importActivity: (payload: ImportPayload) => withActivity(mutate(() => api.importActivity(tripId, payload))),
       clearImport: (source: ImportSource) => withActivity(mutate(() => api.clearImport(tripId, source))),
