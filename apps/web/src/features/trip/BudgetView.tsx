@@ -5,7 +5,7 @@ import type { Expense, TripDetail } from '@itinera/shared';
 import { Button } from '../../components/ui/Button';
 import { Popover } from '../../components/ui/Popover';
 import { formatDateShort, formatMoney } from '../../lib/format';
-import { budgetLines, CATEGORY_INFO, sum, totalsByCategory } from './budget';
+import { budgetLines, CATEGORY_INFO, splitLabel, sum, totalsByCategory } from './budget';
 import { RESERVATION_INFO } from './reservationTypes';
 import type { TripActions } from './useTripActions';
 
@@ -69,6 +69,9 @@ export function BudgetView({
 }) {
   const lines = budgetLines(trip);
   const spent = sum(lines);
+  // Shared costs count with the own part; the whole amounts are shown beside it.
+  const shared = lines.some((line) => line.split !== null);
+  const fullTotal = sum(lines.map((line) => ({ amount: line.total })));
   const categories = totalsByCategory(lines);
   const budget = trip.budget;
   const ratio = budget ? Math.min(1, spent / budget) : spent > 0 ? 1 : 0;
@@ -83,8 +86,13 @@ export function BudgetView({
       <div className="mt-5 rounded-2xl bg-gray-50 p-5">
         <div className="flex items-end justify-between gap-4">
           <div>
-            <div className="text-sm font-semibold text-ink-muted">Ausgegeben</div>
+            <div className="text-sm font-semibold text-ink-muted">{shared ? 'Ausgegeben (dein Anteil)' : 'Ausgegeben'}</div>
             <div className="text-4xl font-extrabold">{formatMoney(spent, trip.currency)}</div>
+            {shared && (
+              <div className="mt-1 text-xs text-ink-muted">
+                Gesamt inkl. Anteile anderer: {formatMoney(fullTotal, trip.currency)}
+              </div>
+            )}
           </div>
           <Popover
             align="right"
@@ -179,9 +187,13 @@ export function BudgetView({
                     {line.date && ` · ${formatDateShort(line.date)}`}
                     {line.source === 'reservation' &&
                       ` · ${RESERVATION_INFO[trip.reservations.find((r) => r.id === line.id)!.type].label}`}
+                    {line.split && ` · ${splitLabel(line.split)}`}
                   </div>
                 </div>
-                <span className="font-semibold">{formatMoney(line.amount, trip.currency)}</span>
+                <div className="text-right">
+                  <div className="font-semibold">{formatMoney(line.amount, trip.currency)}</div>
+                  {line.split && <div className="text-xs text-ink-muted">von {formatMoney(line.total, trip.currency)}</div>}
+                </div>
               </button>
             </li>
           ))}

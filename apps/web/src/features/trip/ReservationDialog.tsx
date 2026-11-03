@@ -8,6 +8,7 @@ import { Modal } from '../../components/ui/Modal';
 import { api } from '../../lib/api';
 import { AttachmentList } from './Attachments';
 import { RESERVATION_INFO } from './reservationTypes';
+import { readSplit, SplitField, splitDraft } from './SplitField';
 import type { TripActions } from './useTripActions';
 
 interface ReservationDialogProps {
@@ -29,6 +30,7 @@ export function ReservationDialog({ trip, actions, reservation, type, onClose }:
   const [startAt, setStartAt] = useState(reservation ? (reservation.startAt ?? '') : `${trip.startDate}T12:00`);
   const [endAt, setEndAt] = useState(reservation?.endAt ?? '');
   const [cost, setCost] = useState(reservation?.cost != null ? String(reservation.cost) : '');
+  const [costSplit, setCostSplit] = useState(() => splitDraft(reservation?.costSplit ?? null));
   const [notes, setNotes] = useState(reservation?.notes ?? '');
   const [details, setDetails] = useState<Record<string, string>>(reservation?.details ?? {});
   const [place, setPlace] = useState<{ name: string; address: string | null } | null>(
@@ -41,12 +43,16 @@ export function ReservationDialog({ trip, actions, reservation, type, onClose }:
 
   // Across zones the local arrival can be earlier than the departure (a flight west): compare instants.
   const zones = reservationZones(details, trip.timeZone);
+  const costNumber = toNumber(cost);
   const sameZone = zones.start === zones.end;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const costValue = toNumber(cost);
     if (costValue !== null && (Number.isNaN(costValue) || costValue < 0)) return setError('Kosten bitte als Zahl angeben');
+    // Without a cost there is nothing to share.
+    const shared = costValue === null ? { split: null } : readSplit(costSplit, costValue);
+    if (shared.error !== undefined) return setError(shared.error);
     const zoneField = info.details.find((field) => field.timeZone && !isValidTimeZone(details[field.key] ?? ''));
     if (zoneField) return setError(`${zoneField.label}: unbekannte Zeitzone`);
     if (endsBeforeStart(startAt || null, endAt || null, zones)) return setError(`${info.endLabel} liegt vor ${info.startLabel}`);
@@ -59,6 +65,7 @@ export function ReservationDialog({ trip, actions, reservation, type, onClose }:
       startAt: startAt || null,
       endAt: endAt || null,
       cost: costValue,
+      costSplit: shared.split,
       notes,
       details: Object.fromEntries(Object.entries(details).filter(([, v]) => v.trim() !== '')),
       ...(placeChange !== undefined
@@ -208,6 +215,14 @@ export function ReservationDialog({ trip, actions, reservation, type, onClose }:
             />
           </label>
         </div>
+        {cost.trim() !== '' && (
+          <SplitField
+            draft={costSplit}
+            onChange={setCostSplit}
+            amount={costNumber !== null && !Number.isNaN(costNumber) && costNumber >= 0 ? costNumber : null}
+            currency={trip.currency}
+          />
+        )}
         <label className="label">
           Notizen
           <textarea

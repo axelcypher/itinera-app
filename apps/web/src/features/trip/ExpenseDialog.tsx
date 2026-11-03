@@ -5,6 +5,7 @@ import { Modal } from '../../components/ui/Modal';
 import { api } from '../../lib/api';
 import { formatDateShort } from '../../lib/format';
 import { CATEGORY_INFO } from './budget';
+import { readSplit, SplitField, splitDraft } from './SplitField';
 import type { TripActions } from './useTripActions';
 
 interface ExpenseDialogProps {
@@ -23,15 +24,19 @@ export function ExpenseDialog({ trip, actions, expense, item, onClose }: Expense
   const [category, setCategory] = useState<ExpenseCategory>(expense?.category ?? (item ? 'sightseeing' : 'food'));
   const [date, setDate] = useState(expense?.date ?? itemSection?.date ?? '');
   const [notes, setNotes] = useState(expense?.notes ?? '');
+  const [split, setSplit] = useState(() => splitDraft(expense?.split ?? null));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const days = trip.sections.filter((s) => s.type === 'day' && s.date);
+  const parsed = Number(amount.replace(',', '.'));
+  const value = amount.trim() && !Number.isNaN(parsed) && parsed >= 0 ? parsed : null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const value = Number(amount.replace(',', '.'));
     if (!title.trim()) return setError('Bitte einen Titel angeben');
-    if (!amount.trim() || Number.isNaN(value) || value < 0) return setError('Betrag bitte als Zahl angeben');
+    if (value === null) return setError('Betrag bitte als Zahl angeben');
+    const shared = readSplit(split, value);
+    if (shared.error !== undefined) return setError(shared.error);
     setError(null);
     setBusy(true);
     const body = {
@@ -41,6 +46,7 @@ export function ExpenseDialog({ trip, actions, expense, item, onClose }: Expense
       date: date || null,
       notes,
       itemId: expense?.itemId ?? item?.id ?? null,
+      split: shared.split,
     };
     const result = await actions.mutate(() =>
       expense ? api.updateExpense(trip.id, expense.id, body) : api.createExpense(trip.id, body),
@@ -88,6 +94,7 @@ export function ExpenseDialog({ trip, actions, expense, item, onClose }: Expense
             onChange={(e) => setAmount(e.target.value)}
           />
         </label>
+        <SplitField draft={split} onChange={setSplit} amount={value} currency={trip.currency} />
         <label className="label">
           Wofür?
           <input className="input mt-1 normal-case" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />

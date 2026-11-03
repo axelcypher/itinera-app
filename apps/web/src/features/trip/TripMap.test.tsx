@@ -110,6 +110,7 @@ function buildTrip(): TripDetail {
     place: place('Hotel Baixa', 38.7105, -9.1376),
     details: {},
     cost: null,
+    costSplit: null,
     notes: '',
     createdAt: '',
   };

@@ -1,6 +1,4 @@
 import {
-  addDays,
-  eachDate,
   hasPlace,
   placeHeat,
   type HeatCell,
@@ -15,7 +13,7 @@ import {
   type TripStats,
 } from '@itinera/shared';
 import { formatDateRange, formatDateShort, formatDistance, formatDuration, formatMoney } from '../../../lib/format';
-import { budgetLines, sum, type BudgetLine } from '../budget';
+import { budgetLines, spreadLine, sum } from '../budget';
 import { dayLegs } from '../dayLegs';
 import { TRAVEL_MODE_INFO } from '../travel';
 
@@ -195,22 +193,6 @@ function travelCards(trip: TripDetail, days: Section[], routes: StatInput['route
 }
 
 /**
- * The days a budget line is spent on: a lodging's cost spreads evenly over its nights (check-in to the
- * day before check-out), anything else falls on its date. None for an undated line.
- */
-function lineDates(trip: TripDetail, line: BudgetLine): string[] {
-  if (line.source === 'reservation') {
-    const reservation = trip.reservations.find((r) => r.id === line.id);
-    const checkIn = reservation?.startAt?.slice(0, 10);
-    const checkOut = reservation?.endAt?.slice(0, 10);
-    if (reservation?.type === 'lodging' && checkIn && checkOut && checkOut > checkIn) {
-      return eachDate(checkIn, addDays(checkOut, -1));
-    }
-  }
-  return line.date ? [line.date] : [];
-}
-
-/**
  * What was spent, against the budget. In a stage, the share of its days: expenses and bookings by
  * their date, a lodging per night. The budget is the whole trip's, so it is left out, and the card says
  * how it counted and what it could not count.
@@ -224,22 +206,14 @@ function budgetCard(trip: TripDetail, span: Span): StatCard | null {
     let outside = 0;
     const shares: { amount: number }[] = [];
     for (const line of lines) {
-      const dates = lineDates(trip, line);
-      if (dates.length === 0) {
+      const parts = spreadLine(trip, line);
+      if (parts.length === 0) {
         undated++;
         continue;
       }
       // Also a lodging with only some nights outside: those nights count in no stage.
-      if (dates.some((date) => date < trip.startDate || date > trip.endDate)) outside++;
-      // In cents, each night's share rounded down and the remainder on the last night, so the
-      // stages' shares add up to the cost.
-      const cents = Math.round(line.amount * 100);
-      const each = Math.floor(cents / dates.length);
-      const share = dates.reduce(
-        (total, date, i) =>
-          within(span, date) ? total + (i === dates.length - 1 ? cents - each * (dates.length - 1) : each) : total,
-        0,
-      );
+      if (parts.some(({ date }) => date < trip.startDate || date > trip.endDate)) outside++;
+      const share = parts.reduce((total, { date, cents }) => (within(span, date) ? total + cents : total), 0);
       if (share > 0) shares.push({ amount: share / 100 });
     }
     const left = [undated > 0 && `${count(undated)} ohne Datum`, outside > 0 && `${count(outside)} außerhalb der Reise datiert`]

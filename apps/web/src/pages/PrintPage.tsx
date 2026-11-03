@@ -289,7 +289,8 @@ function PrintDocument({ trip }: { trip: TripDetail }) {
             <section className="print-avoid-break border-t border-gray-300 pt-4">
               <h2 className="text-xl font-extrabold">Budget</h2>
               <p className="mt-1 text-sm">
-                Ausgegeben {formatMoney(spent, trip.currency)}
+                {lines.some((line) => line.split !== null) ? 'Ausgegeben (dein Anteil)' : 'Ausgegeben'}{' '}
+                {formatMoney(spent, trip.currency)}
                 {trip.budget !== null && ` von ${formatMoney(trip.budget, trip.currency)}`}
               </p>
               <table className="mt-2 w-full text-sm">

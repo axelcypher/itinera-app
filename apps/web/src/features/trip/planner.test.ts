@@ -81,6 +81,7 @@ describe('dayReservations', () => {
     place: null,
     details: {},
     cost: null,
+    costSplit: null,
     notes: '',
     createdAt: '',
     ...overrides,

@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import type { Item, TripDetail } from '@itinera/shared';
-import { sectionAccepts } from '@itinera/shared';
+import { ownShare, sectionAccepts } from '@itinera/shared';
 import { Button, IconButton } from '../../components/ui/Button';
 import { InlineText } from '../../components/ui/InlineText';
 import { Menu, type MenuItem } from '../../components/ui/Menu';
@@ -239,7 +239,10 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
           },
         ];
   const selected = ui.selectedItemId === item.id;
-  const cost = trip.expenses.filter((e) => e.itemId === item.id).reduce((sum, e) => sum + e.amount, 0);
+  // What counts towards the budget: the own part of shared expenses, summed in cents.
+  const linked = trip.expenses.filter((e) => e.itemId === item.id);
+  const cost = linked.reduce((sum, e) => sum + Math.round(ownShare(e.amount, e.split) * 100), 0) / 100;
+  const costShared = linked.some((e) => e.split !== null);
   const allHidden = photos.length > 0 && photos.every((p) => p.hidden);
   const menu: (MenuItem | 'divider')[] = [
     ...bookmark,
@@ -338,7 +341,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                 {cost > 0 && (
                   <span
                     className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-ink shadow-card"
-                    title="Verknüpfte Ausgaben"
+                    title={costShared ? 'Verknüpfte Ausgaben (dein Anteil)' : 'Verknüpfte Ausgaben'}
                   >
                     {formatMoney(cost, trip.currency)}
                   </span>

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { CalendarRange, Flag, LayoutList, Wallet } from 'lucide-react';
+import { BarChart3, CalendarRange, Flag, LayoutList, Wallet } from 'lucide-react';
 import clsx from 'clsx';
 import { dayGroups, type TripDetail } from '@itinera/shared';
 import { formatDayShort } from '../../lib/format';
@@ -113,6 +113,12 @@ export function TripSidebar({ trip }: { trip: TripDetail }) {
         label="Budget"
         active={ui.view === 'budget'}
         onClick={() => ui.setView('budget')}
+      />
+      <NavGroup
+        icon={<BarChart3 className="h-4 w-4" />}
+        label="Statistik"
+        active={ui.view === 'stats'}
+        onClick={() => ui.setView('stats')}
       />
     </nav>
   );

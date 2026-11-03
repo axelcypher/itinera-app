@@ -1,4 +1,4 @@
-import type { ExpenseCategory, TripDetail } from '@itinera/shared';
+import { addDays, eachDate, ownShare, type CostSplit, type ExpenseCategory, type TripDetail } from '@itinera/shared';
 import { RESERVATION_INFO } from './reservationTypes';
 
 export const CATEGORY_INFO: Record<ExpenseCategory, { label: string; color: string }> = {
@@ -18,7 +18,11 @@ export interface BudgetLine {
   source: 'expense' | 'reservation';
   id: string;
   title: string;
+  /** The user's own part: what counts towards the budget. */
   amount: number;
+  /** The whole amount, the others' parts included. */
+  total: number;
+  split: CostSplit | null;
   category: ExpenseCategory;
   date: string | null;
 }
@@ -29,7 +33,9 @@ export function budgetLines(trip: TripDetail): BudgetLine[] {
     source: 'expense',
     id: e.id,
     title: e.title,
-    amount: e.amount,
+    amount: ownShare(e.amount, e.split),
+    total: e.amount,
+    split: e.split,
     category: e.category,
     date: e.date,
   }));
@@ -40,7 +46,9 @@ export function budgetLines(trip: TripDetail): BudgetLine[] {
       source: 'reservation',
       id: r.id,
       title: r.title || RESERVATION_INFO[r.type].label,
-      amount: r.cost!,
+      amount: ownShare(r.cost!, r.costSplit),
+      total: r.cost!,
+      split: r.costSplit,
       category: RESERVATION_INFO[r.type].expenseCategory,
       date: r.startAt?.slice(0, 10) ?? null,
     }));
@@ -53,6 +61,37 @@ export function totalsByCategory(lines: BudgetLine[]): { category: ExpenseCatego
   for (const line of lines) sums.set(line.category, (sums.get(line.category) ?? 0) + line.amount);
   return [...sums.entries()].map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount);
 }
+
+/**
+ * The days a budget line is spent on: a lodging's cost spreads evenly over its nights (check-in to the
+ * day before check-out), anything else falls on its date. None for an undated line.
+ */
+export function lineDates(trip: TripDetail, line: BudgetLine): string[] {
+  if (line.source === 'reservation') {
+    const reservation = trip.reservations.find((r) => r.id === line.id);
+    const checkIn = reservation?.startAt?.slice(0, 10);
+    const checkOut = reservation?.endAt?.slice(0, 10);
+    if (reservation?.type === 'lodging' && checkIn && checkOut && checkOut > checkIn) {
+      return eachDate(checkIn, addDays(checkOut, -1));
+    }
+  }
+  return line.date ? [line.date] : [];
+}
+
+/**
+ * A line's amount per day it is spent on, in cents: each day's part rounded down and the remainder on
+ * the last day, so the parts add up to the amount. Empty for an undated line.
+ */
+export function spreadLine(trip: TripDetail, line: BudgetLine): { date: string; cents: number }[] {
+  const dates = lineDates(trip, line);
+  const cents = Math.round(line.amount * 100);
+  const each = Math.floor(cents / Math.max(1, dates.length));
+  return dates.map((date, i) => ({ date, cents: i === dates.length - 1 ? cents - each * (dates.length - 1) : each }));
+}
+
+/** How a line is shared, in a few words. */
+export const splitLabel = (split: CostSplit): string =>
+  'people' in split ? `auf ${split.people} Personen geteilt` : 'fester Anteil';
 
 /** Sum in cents to avoid float drift (0.1 + 0.2). */
 export function sum(lines: { amount: number }[]): number {
