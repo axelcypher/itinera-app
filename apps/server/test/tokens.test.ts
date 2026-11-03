@@ -254,6 +254,22 @@ describe('read-only access tokens', () => {
     const after = (await client.get(`/api/trips/${trip.id}`)).json() as TripDetail;
     expect(after.title).toBe(trip.title);
     expect(after.sections).toEqual(trip.sections);
+    // A session cookie next to the token changes nothing: a token request ignores cookies.
+    const login = await t.app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { [CSRF_HEADER]: CSRF_VALUE },
+      payload: { email: 'reisende@example.com', password: 'geheim-genug' },
+    });
+    const session = `itinera_session=${login.cookies.find((c) => c.name === 'itinera_session')!.value}`;
+    const mixed = await t.app.inject({
+      method: 'PATCH',
+      url: `/api/trips/${trip.id}`,
+      payload: { title: 'Gekapert' },
+      headers: { authorization: `Bearer ${token}`, cookie: session, [CSRF_HEADER]: CSRF_VALUE },
+    });
+    expect(mixed.statusCode).toBe(403);
+    expect(mixed.json()).toMatchObject({ error: 'read_only' });
     // Routes outside the list stay refused as for any token.
     expect((await call('GET', '/api/tokens')).json()).toMatchObject({ error: 'session_required' });
   });

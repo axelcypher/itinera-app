@@ -145,6 +145,9 @@ describe('AI assistant (MCP) tokens', () => {
     expect(within(items[0]!).getByText('Website')).toBeInTheDocument();
     expect(within(items[0]!).getByText('Nur lesen')).toBeInTheDocument();
     expect(within(items[1]!).queryByText('Nur lesen')).not.toBeInTheDocument();
+    // The next one is a full token again unless asked for.
+    await user.click(screen.getByRole('button', { name: 'Fertig' }));
+    expect(screen.getByRole('checkbox', { name: /Nur lesen/ })).not.toBeChecked();
   });
 
   it('revokes a token after confirming', async () => {

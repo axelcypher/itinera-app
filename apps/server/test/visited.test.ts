@@ -66,6 +66,13 @@ describe('GET /api/visited-places', () => {
     const theirs = await other.createTrip();
     await addPlace(day('2026-05-01', theirs).id, 'mock_castelo', other, theirs.id);
     addVisit('2026-05-01', 41.9, 12.5, theirs.id);
+    await other.post(`/api/trips/${theirs.id}/reservations`, {
+      type: 'lodging',
+      placeId: 'mock_rome_city',
+      startAt: '2026-05-01T15:00',
+    });
+    // A lodging without a check-in has no date.
+    await client.post(`/api/trips/${trip.id}/reservations`, { type: 'lodging', placeId: 'mock_porto_city' });
 
     at('2026-05-03T12:00:00Z');
     const response = await client.get('/api/visited-places?since=2026-04-01&until=2026-05-31');

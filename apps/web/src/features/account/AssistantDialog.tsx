@@ -106,6 +106,8 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
       const token = await api.createApiToken({ name: name.trim(), readOnly });
       queryClient.setQueryData<ApiToken[]>(keys.apiTokens, (list) => [token, ...(list ?? [])]);
       setCreated(token);
+      // The next token is a full one again unless asked for: no read-only one by accident, nor the reverse.
+      setReadOnly(false);
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {

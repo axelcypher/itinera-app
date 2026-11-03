@@ -214,7 +214,7 @@ Profilseite der Website ([axelcypher/website#15](https://github.com/axelcypher/w
 - `visit`: von der Google-Timeline aufgezeichnete Aufenthalte, auch vom laufenden Tag
 
 Keine Namen, keine Ids, ungerundete Koordinaten (gerundet wird auf der Website). Fehler: `400 invalid_date`, `401`, jeweils
-mit `error` und `detail`.
+mit `error`, `message` und `detail` (derselbe Text).
 
 ## Deployment (Komodo)
 
