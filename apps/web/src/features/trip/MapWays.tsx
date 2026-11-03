@@ -6,10 +6,32 @@ import { Button } from '../../components/ui/Button';
 import { formatDistance } from '../../lib/format';
 import type { DrawTarget } from './TripUi';
 
+/**
+ * The current day's route stands out (wider, opaque, on top); the other days' stay in their colours,
+ * a little thinner and lighter, so they can still be told apart. For planned legs and recorded ways.
+ */
+export type Emphasis = 'focus' | 'muted';
+export const LINE_STYLE: Record<Emphasis | 'normal', { weight: number; opacity: number; zIndex: number }> = {
+  focus: { weight: 7, opacity: 1, zIndex: 10 },
+  normal: { weight: 4, opacity: 0.85, zIndex: 2 },
+  muted: { weight: 3, opacity: 0.45, zIndex: 1 },
+};
+
 const DOT = { icon: { path: 'M 0,-0.5 0,0.5', strokeOpacity: 0.9, strokeWeight: 3, scale: 2 }, offset: '0', repeat: '8px' };
 
 /** A line of points on the map; dotted for a recorded way, so it does not pass for a planned route. */
-export function PathLine({ path, color, dotted = false }: { path: LatLng[]; color: string; dotted?: boolean }) {
+export function PathLine({
+  path,
+  color,
+  dotted = false,
+  emphasis,
+}: {
+  path: LatLng[];
+  color: string;
+  dotted?: boolean;
+  /** The current day's way stands out, the others' recede (see LINE_STYLE). */
+  emphasis?: Emphasis;
+}) {
   const map = useMap();
   const line = useRef<google.maps.Polyline | null>(null);
 
@@ -23,32 +45,44 @@ export function PathLine({ path, color, dotted = false }: { path: LatLng[]; colo
   }, [map]);
 
   useEffect(() => {
+    const style = LINE_STYLE[emphasis ?? 'normal'];
+    const { opacity } = style;
+    // Recorded ways dotted, a little thinner than planned legs; under them unless they are the focus.
+    const weight = dotted ? style.weight * 0.75 : style.weight;
     line.current?.setOptions({
       path,
       strokeColor: color,
-      strokeWeight: dotted ? 3 : 4,
-      strokeOpacity: dotted ? 0 : 0.9,
-      icons: dotted ? [{ ...DOT, icon: { ...DOT.icon, strokeColor: color } }] : [],
-      zIndex: dotted ? 1 : 2,
+      strokeWeight: weight,
+      strokeOpacity: dotted ? 0 : opacity,
+      icons: dotted ? [{ ...DOT, icon: { ...DOT.icon, strokeColor: color, strokeOpacity: opacity, strokeWeight: weight } }] : [],
+      zIndex: emphasis === 'focus' ? style.zIndex - 1 : dotted ? 1 : 2,
     });
-  }, [path, color, dotted]);
+  }, [path, color, dotted, emphasis]);
   return null;
 }
 
 /** The ways of days (imported, GPX, drawn) on the map, each in its day's colour. */
-export function DayWayLines({ tracks, colorFor }: { tracks: Track[]; colorFor: (date: string) => string | null }) {
+export function DayWayLines({
+  tracks,
+  colorFor,
+  emphasisFor,
+}: {
+  tracks: Track[];
+  colorFor: (date: string) => string | null;
+  emphasisFor: (date: string) => Emphasis | undefined;
+}) {
   const lines = useMemo(
     () =>
       tracks.flatMap((track) => {
         const color = track.date && track.polyline ? colorFor(track.date) : null;
-        return color ? [{ id: track.id, path: decodePolyline(track.polyline!), color }] : [];
+        return color ? [{ id: track.id, date: track.date!, path: decodePolyline(track.polyline!), color }] : [];
       }),
     [tracks, colorFor],
   );
   return (
     <>
       {lines.map((line) => (
-        <PathLine key={line.id} path={line.path} color={line.color} dotted />
+        <PathLine key={line.id} path={line.path} color={line.color} dotted emphasis={emphasisFor(line.date)} />
       ))}
     </>
   );

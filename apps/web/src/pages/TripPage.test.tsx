@@ -149,6 +149,7 @@ describe('TripPage', () => {
               fallbackMode: null,
               manual: false,
               track: null,
+              transit: null,
             },
           ],
         }),
@@ -240,6 +241,7 @@ describe('TripPage', () => {
             ...timing,
             manual: false,
             track: null,
+            transit: null,
           },
         ],
         start: params.get('startLodging')
@@ -263,6 +265,7 @@ describe('TripPage', () => {
               ...timing,
               manual: false,
               track: null,
+              transit: null,
             }
           : null,
       });
@@ -390,6 +393,7 @@ describe('TripPage', () => {
         fallbackMode: null,
         manual: false,
         track: null,
+        transit: null,
       };
       renderTrip(
         trip,

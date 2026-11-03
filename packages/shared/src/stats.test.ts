@@ -51,6 +51,8 @@ const section = (type: Section['type'], date: string | null, items: Item[]): Sec
   subtitle: '',
   date,
   stageTitle: null,
+  color: null,
+  stageScheme: null,
   position: 0,
   travelMode: 'WALK',
   items,

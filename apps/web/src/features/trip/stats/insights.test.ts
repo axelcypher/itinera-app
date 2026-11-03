@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DayMetrics, RouteSegment, SectionRoute, Track, Visit } from '@itinera/shared';
+import { encodePolyline, type DayMetrics, type RouteSegment, type SectionRoute, type Track, type Visit } from '@itinera/shared';
 import { item, place, section, trip as makeTrip } from '../../../test/fixtures';
 import { minutesBetween, tripExperiences, tripMovement, tripPlaces, tripRhythm } from './insights';
 
@@ -14,6 +14,7 @@ const leg = (from: string, to: string, overrides: Partial<RouteSegment> = {}): R
   fallbackMode: null,
   manual: false,
   track: null,
+  transit: null,
   ...overrides,
 });
 
@@ -30,6 +31,7 @@ const way = (date: string, overrides: Partial<Track> = {}): Track => ({
   durationSeconds: 1200,
   startAt: `${date}T09:00`,
   endAt: `${date}T09:20`,
+  lines: null,
   createdAt: '',
   ...overrides,
 });
@@ -171,6 +173,56 @@ describe('tripMovement', () => {
       segments: [route.segments[0]!, { ...flight, estimated: false, polyline: 'abc', track: { id: 't', source: 'drawn' } }],
     });
     expect(tripMovement(trip, none, routes).days[1]!.byGroup.map((g) => g.group)).toEqual(['walk', 'car']);
+  });
+
+  it('adds up the rail lines ridden: recorded rides on their days, else the planned rides', () => {
+    const { trip, day1, day2, routes } = buildTrip();
+    const ginza = { lineId: 'ginza', lineName: '銀座線', lineNameEn: 'Ginza Line', operator: 'Tokyo Metro', color: '#ff9500' };
+    const ride = (lineId: string, polyline: string) => ({
+      ...ginza,
+      lineId,
+      kind: 'subway' as const,
+      fromStation: 'Shibuya',
+      toStation: 'Asakusa',
+      stops: 3,
+      minutes: 10,
+      polyline,
+    });
+    const plan = (rides: ReturnType<typeof ride>[]) => ({
+      network: 'tokyo' as const,
+      minutes: 20,
+      walkMeters: 300,
+      rides,
+      polyline: 'abc',
+      distanceMeters: 5000,
+    });
+    // About 1.1 km of track each; a drawn leg knows no lines.
+    const track = encodePolyline([
+      { lat: 35.68, lng: 139.76 },
+      { lat: 35.69, lng: 139.76 },
+    ]);
+    const day2Route = routes.get(day2.id)!;
+    routes.set(day2.id, {
+      ...day2Route,
+      segments: [
+        { ...day2Route.segments[0]!, mode: 'TRANSIT', transit: plan([ride('ginza', track), ride('yamanote', track)]) },
+        { ...day2Route.segments[1]!, transit: plan([ride('oedo', track)]), track: { id: 't', source: 'drawn' } },
+      ],
+    });
+    const tracks = [
+      way('2026-05-01', {
+        kind: 'subway',
+        lines: [{ ...ginza, meters: 4000 }],
+      }),
+    ];
+    const movement = tripMovement(trip, { tracks, visits: [] }, routes);
+    expect(movement.days.find((d) => d.section === day1)!.byLine).toEqual([
+      { key: 'ginza', name: 'Ginza Line', operator: 'Tokyo Metro', color: '#ff9500', meters: 4000 },
+    ]);
+    expect(movement.byLine.map((l) => [l.key, Math.round(l.meters / 100) * 100])).toEqual([
+      ['ginza', 5100],
+      ['yamanote', 1100],
+    ]);
   });
 });
 

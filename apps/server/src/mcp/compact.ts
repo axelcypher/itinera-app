@@ -169,7 +169,14 @@ export function compactSection(section: Section, reservations: Reservation[] = [
     id: section.id,
     type: section.type,
     // Days are untitled by default: their date names them.
-    ...prune({ title: section.title, subtitle: section.subtitle, date: section.date, stageTitle: section.stageTitle }),
+    ...prune({
+      title: section.title,
+      subtitle: section.subtitle,
+      date: section.date,
+      stageTitle: section.stageTitle,
+      color: section.color,
+      stageScheme: section.stageScheme,
+    }),
     ...(section.type === 'checklist' ? {} : { travelMode: section.travelMode }),
     ...lodgingFields(section, reservations),
     items: section.items.map((item) => compactItem(item, next.get(item.id), section.travelMode, photos.get(item.id))),

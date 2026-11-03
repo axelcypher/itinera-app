@@ -4,6 +4,7 @@ import { EXPENSE_CATEGORIES, RECOMMENDATION_CATEGORIES, RESERVATION_TYPES, RESER
 import { MAX_LEG_MINUTES } from './legs';
 import { MAX_STAGE_TITLE } from './stages';
 import { MAX_SPLIT_PEOPLE } from './budget';
+import { HEX_COLOR, STAGE_SCHEMES } from './colors';
 import {
   MAX_IMPORT_DAYS,
   MAX_IMPORT_TRACKS,
@@ -173,6 +174,14 @@ export const updateSectionSchema = z
       .min(1, 'Name der Etappe fehlt')
       .max(MAX_STAGE_TITLE, `Name der Etappe höchstens ${MAX_STAGE_TITLE} Zeichen`)
       .nullable(),
+    /** Day sections: its own colour; null goes back to the stage's scheme or the palette. */
+    color: z
+      .string()
+      .regex(HEX_COLOR, 'Farbe bitte als #rrggbb angeben')
+      .transform((c) => c.toLowerCase())
+      .nullable(),
+    /** The day starting a stage: how the stage colours its days; null: each day by itself. */
+    stageScheme: z.enum(STAGE_SCHEMES).nullable(),
   })
   .partial();
 export type UpdateSectionInput = z.infer<typeof updateSectionSchema>;

@@ -241,12 +241,20 @@ export class TripStore {
 
     if (removed.length > 0) {
       const kept = new Set(assigned.values());
+      // Carried by the removed start's id, so its colour scheme moves along with its name, and with a
+      // scheme the start's colour, its base (unless the new start has a colour of its own).
       const carried = carriedStageStarts(
-        days.map((day) => ({ id: day.id, stageTitle: day.stage_title })),
+        days.map((day) => ({ id: day.id, stageTitle: day.stage_title !== null ? day.id : null })),
         kept,
       );
-      const restage = this.db.prepare('UPDATE sections SET stage_title = ? WHERE id = ?');
-      for (const [id, title] of carried) restage.run(title, id);
+      const byId = new Map(days.map((day) => [day.id, day]));
+      const restage = this.db.prepare(
+        'UPDATE sections SET stage_title = ?, stage_scheme = ?, color = coalesce(color, ?) WHERE id = ?',
+      );
+      for (const [id, from] of carried) {
+        const start = byId.get(from)!;
+        restage.run(start.stage_title, start.stage_scheme, start.stage_scheme ? start.color : null, id);
+      }
 
       const target = this.firstListOrCreate(tripId);
       let position = this.nextItemPosition(target);
@@ -435,6 +443,9 @@ export class TripStore {
       subtitle: patch.subtitle,
       travel_mode: patch.travelMode,
       stage_title: patch.stageTitle,
+      color: patch.color,
+      // A stage that ends takes its scheme with it.
+      stage_scheme: patch.stageTitle === null ? null : patch.stageScheme,
       ...legColumns('start_leg', patch.startLeg),
       ...legColumns('end_leg', patch.endLeg),
     });

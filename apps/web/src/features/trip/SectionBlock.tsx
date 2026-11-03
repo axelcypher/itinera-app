@@ -39,6 +39,7 @@ import { dayReservations, dayTimeline, type DayReservation, type TimelineRow } f
 import { NoteCard, PlaceCard, TodoRow, type HandleProps } from './ItemCards';
 import { sectionDropId } from './order';
 import { RESERVATION_INFO } from './reservationTypes';
+import { DayColorButton } from './DayColor';
 import { dayMovement } from './stats/insights';
 import { routeTotals, TRAVEL_MODE_INFO, TravelLeg } from './travel';
 import { anchorId, FOLDED_STAGE_ATTRIBUTE, useTripUi } from './TripUi';
@@ -227,7 +228,7 @@ export function SectionBlock({
           {isDay ? (
             <>
               <DayHeading className="flex items-center gap-2 text-xl font-extrabold">
-                <span className="h-3 w-3 rounded-full" style={{ backgroundColor: color }} aria-hidden />
+                <DayColorButton section={section} color={color} label={`Tag ${dayIndex(trip, section) + 1}`} actions={actions} />
                 {title}
               </DayHeading>
               <InlineText

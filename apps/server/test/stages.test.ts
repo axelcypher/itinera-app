@@ -40,6 +40,31 @@ describe('stages', () => {
     expect(updated.sections.find((s) => s.type === 'list')!.stageTitle).toBeNull();
   });
 
+  it('colours a day, schemes a stage, and moves the scheme and its colour with a stage whose first day goes', async () => {
+    const first = day('2026-05-01').id;
+    const colored = (await patchSection(first, { color: '#2F80ED' })).json() as TripMutationResult;
+    expect(day('2026-05-01', colored.trip).color).toBe('#2f80ed');
+    const list = trip.sections.find((s) => s.type === 'list')!;
+    expect((await patchSection(list.id, { color: '#2f80ed' })).statusCode).toBe(400);
+    expect((await patchSection(first, { color: 'blau' })).statusCode).toBe(400);
+    // A scheme needs a stage, and goes when the stage ends.
+    expect((await patchSection(first, { stageScheme: 'shades' })).statusCode).toBe(400);
+    const schemed = (await patchSection(first, { stageTitle: 'Lissabon', stageScheme: 'shades' })).json() as TripMutationResult;
+    expect(day('2026-05-01', schemed.trip)).toMatchObject({ stageTitle: 'Lissabon', stageScheme: 'shades' });
+    const ended = await startStage('2026-05-01', null);
+    expect(day('2026-05-01', ended).stageScheme).toBeNull();
+
+    await patchSection(first, { stageTitle: 'Lissabon', stageScheme: 'harmony' });
+    const moved = (
+      (
+        await client.patch(`/api/trips/${trip.id}`, { startDate: '2026-05-02', endDate: '2026-05-05' })
+      ).json() as TripMutationResult
+    ).trip;
+    // The scheme's base, the first day's colour, comes along too.
+    expect(day('2026-05-02', moved)).toMatchObject({ stageTitle: 'Lissabon', stageScheme: 'harmony', color: '#2f80ed' });
+    expect((await patchSection(day('2026-05-02', moved).id, { color: null })).statusCode).toBe(200);
+  });
+
   it('refuses stages on lists, empty names and names over 80 characters', async () => {
     const list = trip.sections.find((s) => s.type === 'list')!;
     const onList = await patchSection(list.id, { stageTitle: 'Lissabon' });
@@ -175,6 +200,29 @@ describe('stages', () => {
       });
       expect(tooLong.isError).toBe(true);
     });
+  });
+});
+
+describe('migration 19 (day colours)', () => {
+  it('keeps colours on days and schemes on stage starts', () => {
+    const db = openDatabase(':memory:');
+    migrate(
+      db,
+      migrations.filter((m) => m.id <= 18),
+    );
+    db.exec(`INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u', 'a@b.c', 'A', 'x', 'now')`);
+    db.exec(`INSERT INTO trips (id, owner_id, title, destination_name, destination_lat, destination_lng, start_date, end_date, created_at, updated_at)
+             VALUES ('t', 'u', 'T', 'X', 0, 0, '2026-01-01', '2026-01-01', 'now', 'now')`);
+    db.exec(`INSERT INTO sections (id, trip_id, type, date, position) VALUES ('d', 't', 'day', '2026-01-01', 0)`);
+    db.exec(`INSERT INTO sections (id, trip_id, type, title, position) VALUES ('l', 't', 'list', 'Liste', 0)`);
+    expect(migrate(db)).toEqual([19]);
+    db.exec(`UPDATE sections SET color = '#2f80ed' WHERE id = 'd'`);
+    expect(() => db.exec(`UPDATE sections SET color = '#2F80ED' WHERE id = 'd'`)).toThrow(/CHECK/);
+    expect(() => db.exec(`UPDATE sections SET color = '#2f80ed' WHERE id = 'l'`)).toThrow(/CHECK/);
+    expect(() => db.exec(`UPDATE sections SET stage_scheme = 'shades' WHERE id = 'd'`)).toThrow(/CHECK/);
+    db.exec(`UPDATE sections SET stage_title = 'Tokio', stage_scheme = 'shades' WHERE id = 'd'`);
+    expect(() => db.exec(`UPDATE sections SET stage_scheme = 'rainbow' WHERE id = 'd'`)).toThrow(/CHECK/);
+    db.close();
   });
 });
 

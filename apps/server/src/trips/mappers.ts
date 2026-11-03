@@ -15,6 +15,7 @@ import type {
   ReservationType,
   Section,
   SectionType,
+  StageScheme,
   TravelMode,
   Trip,
   TripCover,
@@ -58,6 +59,8 @@ export interface SectionRow {
   subtitle: string;
   date: string | null;
   stage_title: string | null;
+  color: string | null;
+  stage_scheme: StageScheme | null;
   position: number;
   travel_mode: TravelMode;
   start_leg_mode: TravelMode | null;
@@ -225,6 +228,8 @@ export const toSection = (row: SectionRow, items: Item[]): Section => ({
   subtitle: row.subtitle,
   date: row.date,
   stageTitle: row.stage_title,
+  color: row.color,
+  stageScheme: row.stage_scheme,
   position: row.position,
   travelMode: row.travel_mode,
   items,

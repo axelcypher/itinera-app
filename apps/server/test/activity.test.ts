@@ -327,7 +327,12 @@ describe('migration 18 (ratings, ways, day numbers, stays)', () => {
     db.exec(`INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u', 'a@b.c', 'A', 'x', 'now')`);
     db.exec(`INSERT INTO trips (id, owner_id, title, destination_name, destination_lat, destination_lng, start_date, end_date, created_at, updated_at)
              VALUES ('t', 'u', 'T', 'X', 0, 0, '2026-01-01', '2026-01-01', 'now', 'now')`);
-    expect(migrate(db)).toEqual([18]);
+    expect(
+      migrate(
+        db,
+        migrations.filter((m) => m.id <= 18),
+      ),
+    ).toEqual([18]);
     const insert = (values: string) =>
       db.exec(
         `INSERT INTO tracks (id, trip_id, date, from_id, to_id, kind, source, polyline, distance_meters, created_at) VALUES ${values}`,

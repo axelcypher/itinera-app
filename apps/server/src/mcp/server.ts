@@ -4,6 +4,7 @@ import type { ShapeOutput, ZodRawShapeCompat } from '@modelcontextprotocol/sdk/s
 import type { CallToolResult, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import {
+  TRANSIT_ATTRIBUTION,
   currencySchema,
   effectiveLegMode,
   effectiveLodgingLegMode,
@@ -75,7 +76,7 @@ Model:
 - Sections hold items in order: 'place' (a Google place with name, address, coordinates and placeId), 'note' (free text) and 'todo' (checklist entries only). Places and notes go into lists and days; todos only into checklists.
 - Times (startTime/endTime HH:MM) are local times in the trip's time zone. Reservation times (YYYY-MM-DDTHH:MM) are local at the reservation's place.
 - Between consecutive places of a section (notes in between are skipped) there is a travel leg. Its mode is the section's travelMode unless the place has its own legModeToNext.
-- Google's Routes API has no public transit for some regions (Japan, for one): such legs show the car route instead (fallbackMode) or a straight-line estimate. A real travel time (e.g. what the user reads in Google Maps) can be set per leg with update_item's legMinutes; it replaces the leg's duration while the same next place follows and the leg keeps its mode.
+- Google's Routes API has no public transit for some regions (Japan, for one): such legs show the car route instead (fallbackMode) or a straight-line estimate. In greater Tokyo, legs by TRANSIT are planned on the rail network from OpenStreetMap instead (get_day_route: transit), with an estimated time. A real travel time (e.g. what the user reads in Google Maps) can be set per leg with update_item's legMinutes; it replaces the leg's duration while the same next place follows and the leg keeps its mode.
 - A day starts at the lodging of the night before and ends at the lodging of the night after (lodging reservations, by their check-in and check-out dates; get_trip names them per day as startLodging and endLodging). A lodging with a place adds a leg to the day's first place and one from its last place (on a day without places that moves on: one from the old lodging to the new); none leads to a place that is the lodging itself. Their mode and real travel time are set with update_section (startLegMode/startLegMinutes, endLegMode/endLegMinutes), bound to the leg like update_item's.
 - Days can be grouped into stages ("Etappen", e.g. Tokio, Kyoto): a stage starts at the day whose stageTitle is set (update_section) and runs until the next such day or the trip's end; get_trip lists them under stages.
 - Deleting an item hides it; restore_item brings it back within 24 hours.
@@ -376,7 +377,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'update_section',
-    'Renames a section, sets its subtitle (e.g. a day\'s theme: "Altstadt & Fado") or its travel mode, which applies to every leg of the section without its own mode. For a day it also starts, renames or ends a stage (stageTitle), and sets the mode and the real travel time of the legs to and from its lodgings (see get_day_route): start* for the leg from the lodging of the night before to the first place, end* for the leg from the last place (on a day without places: from the old lodging) to the lodging of the night after.',
+    'Renames a section, sets its subtitle (e.g. a day\'s theme: "Altstadt & Fado") or its travel mode, which applies to every leg of the section without its own mode. For a day it also starts, renames or ends a stage (stageTitle), sets its colour or the colour scheme of its stage, and sets the mode and the real travel time of the legs to and from its lodgings (see get_day_route): start* for the leg from the lodging of the night before to the first place, end* for the leg from the last place (on a day without places: from the old lodging) to the lodging of the night after.',
     EDIT,
     {
       tripId,
@@ -386,6 +387,12 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       travelMode: travelMode.optional(),
       stageTitle: updateSectionSchema.shape.stageTitle.describe(
         'Days only: a stage (e.g. "Tokio", 1–80 characters) starts at this day under this name and runs until the next day with a stageTitle, or to the trip’s end; on a day that starts one, it renames it. null: no stage starts here any more (its days join the stage before).',
+      ),
+      color: updateSectionSchema.shape.color.describe(
+        "Days only: the day's own colour on the map and in the plan (#rrggbb); null: automatic (its stage's scheme or the palette)",
+      ),
+      stageScheme: updateSectionSchema.shape.stageScheme.describe(
+        "On a day that starts a stage: colour the stage's days as shades of its first day's colour ('shades') or as colours that go with it ('harmony'); null: each day by itself",
       ),
       startLegMode: travelMode
         .nullable()
@@ -636,7 +643,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'get_day_route',
-    'Travel legs of a section (usually a day) as currently planned: mode, duration and distance per leg, and totals. A day starts at the lodging of the night before and ends at the lodging of the night after: its first leg (kind fromLodging) runs from that lodging to the first place, its last (kind toLodging) from the last place to the next lodging (on a day without places: from the old lodging to the new); their lodging ends name the reservation (reservationId). The legs in between connect consecutive places. estimated: no route was found and the values are a straight-line estimate (beyond 1000 km: a flight). fallbackMode: Google had no route for the mode (typically TRANSIT) and the car route stands in. manual: the duration is the travel time set by hand (update_item legMinutes, for lodging legs update_section startLegMinutes/endLegMinutes); distance, estimated and fallbackMode still describe the route.',
+    'Travel legs of a section (usually a day) as currently planned: mode, duration and distance per leg, and totals. A day starts at the lodging of the night before and ends at the lodging of the night after: its first leg (kind fromLodging) runs from that lodging to the first place, its last (kind toLodging) from the last place to the next lodging (on a day without places: from the old lodging to the new); their lodging ends name the reservation (reservationId). The legs in between connect consecutive places. estimated: no route was found and the values are a straight-line estimate (beyond 1000 km: a flight). fallbackMode: Google had no route for the mode (typically TRANSIT) and the car route stands in. manual: the duration is the travel time set by hand (update_item legMinutes, for lodging legs update_section startLegMinutes/endLegMinutes); distance, estimated and fallbackMode still describe the route. ownWay: the leg has its own way (typed length, drawn or GPX) that its distance comes from. transit: in Tokyo, where Google has no public transport, the connection on the rail network (from OpenStreetMap) with its rides (line, stations, stops, minutes); the duration is then an estimate from it.',
     READ_GOOGLE,
     { tripId, sectionId },
     async (args) => {
@@ -656,6 +663,20 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         ...(s.estimated ? { estimated: true } : {}),
         ...(s.fallbackMode ? { fallbackMode: s.fallbackMode } : {}),
         ...(s.manual ? { manual: true } : {}),
+        ...(s.track ? { ownWay: s.track.source } : {}),
+        // Tokyo, where Google has no transit: the connection on the network from OpenStreetMap.
+        ...(s.transit
+          ? {
+              transit: s.transit.rides.map((r) => ({
+                line: r.lineNameEn ?? r.lineName,
+                operator: r.operator,
+                from: r.fromStation,
+                to: r.toStation,
+                stops: r.stops,
+                minutes: Math.round(r.minutes),
+              })),
+            }
+          : {}),
       });
       const lodgingLeg = (kind: 'fromLodging' | 'toLodging', s: LodgingSegment | null) =>
         s ? [{ kind, from: stop(s.from), to: stop(s.to), ...view(s) }] : [];
@@ -681,6 +702,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         ...(lodgings.end ? { endLodging: lodgingRef(lodgings.end) } : {}),
         legs,
         total: { durationMinutes: Math.round(seconds / 60), distanceKm: Math.round(meters / 100) / 10 },
+        ...(all.some((s) => s.transit) ? { transitData: TRANSIT_ATTRIBUTION } : {}),
       };
     },
   );

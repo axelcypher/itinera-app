@@ -2,8 +2,10 @@ import {
   activityGroup,
   addDays,
   cuisine,
+  decodePolyline,
   FLIGHT_ESTIMATE_METERS,
   hasPlace,
+  lineLength,
   MODE_KINDS,
   plannedHours,
   type ActivityGroup,
@@ -109,6 +111,17 @@ export interface DayMovement {
   stepsEstimated: boolean;
   /** The distance a step counter measured (walking and running), when imported or typed. */
   measuredMeters: number | null;
+  /** Rail lines ridden (Tokyo): recorded rides matched to lines, or the plan's rides. */
+  byLine: LineDistance[];
+}
+
+/** How far a line was ridden. */
+export interface LineDistance {
+  key: string;
+  name: string;
+  operator: string | null;
+  color: string | null;
+  meters: number;
 }
 
 export interface Movement {
@@ -118,6 +131,8 @@ export interface Movement {
   meters: number;
   /** Flown over the whole trip, said beside the distance. */
   flightMeters: number;
+  /** Rail lines ridden over the trip, longest first. */
+  byLine: LineDistance[];
   /** Days whose ways are recorded rather than planned. */
   recordedDays: number;
 }
@@ -154,9 +169,37 @@ export function dayMovement(
   const add = (group: MoveGroup, meters: number) => sums.set(group, (sums.get(group) ?? 0) + meters);
   // A day with fewer than two places and no lodging leg has no route to wait for.
   const needsRoute = section.items.filter(hasPlace).length > 1 || !!route;
-  if (!recorded && route)
-    for (const leg of dayLegs(trip, section, section.items, route).all) add(legGroup(leg), leg.distanceMeters);
-  for (const way of ways) if ((way.source === 'timeline') === recorded) add(moveGroup(way.kind), way.distanceMeters);
+  const lines = new Map<string, LineDistance>();
+  const addLine = (line: Omit<LineDistance, 'meters' | 'key'> & { lineId: string }, meters: number) => {
+    const known = lines.get(line.lineId) ?? {
+      key: line.lineId,
+      name: line.name,
+      operator: line.operator,
+      color: line.color,
+      meters: 0,
+    };
+    known.meters += meters;
+    lines.set(line.lineId, known);
+  };
+  if (!recorded && route) {
+    for (const leg of dayLegs(trip, section, section.items, route).all) {
+      add(legGroup(leg), leg.distanceMeters);
+      // A leg's own way says nothing about lines: only the network's plan does.
+      if (leg.transit && !leg.track) {
+        for (const ride of leg.transit.rides) {
+          addLine(
+            { lineId: ride.lineId, name: ride.lineNameEn ?? ride.lineName, operator: ride.operator, color: ride.color },
+            lineLength(decodePolyline(ride.polyline)),
+          );
+        }
+      }
+    }
+  }
+  for (const way of ways) {
+    if ((way.source === 'timeline') !== recorded) continue;
+    add(moveGroup(way.kind), way.distanceMeters);
+    for (const line of way.lines ?? []) addLine({ ...line, name: line.lineNameEn ?? line.lineName }, line.meters);
+  }
   const flightMeters = sums.get('flight') ?? 0;
   sums.delete('flight');
   const byGroup = [...sums]
@@ -179,7 +222,19 @@ export function dayMovement(
     steps: counted ?? (onFoot > 0 ? Math.round(((onFoot / 1000) * STEPS_PER_KM) / 100) * 100 : null),
     stepsEstimated: counted === null && onFoot > 0,
     measuredMeters: measured,
+    byLine: [...lines.values()].sort((a, b) => b.meters - a.meters),
   };
+}
+
+/** Line distances added up per line, longest first. */
+function sumLines(parts: LineDistance[]): LineDistance[] {
+  const lines = new Map<string, LineDistance>();
+  for (const part of parts) {
+    const known = lines.get(part.key);
+    if (known) known.meters += part.meters;
+    else lines.set(part.key, { ...part });
+  }
+  return [...lines.values()].sort((a, b) => b.meters - a.meters);
 }
 
 /** How far each day went (see dayMovement), and the trip's distance per group. */
@@ -197,6 +252,7 @@ export function tripMovement(
     totals: MOVE_GROUPS.flatMap((group) => (totals.get(group) ? [{ group, meters: totals.get(group)! }] : [])),
     meters: days.reduce((sum, d) => sum + d.meters, 0),
     flightMeters: days.reduce((sum, d) => sum + d.flightMeters, 0),
+    byLine: sumLines(days.flatMap((d) => d.byLine)),
     recordedDays: days.filter((d) => d.source === 'recorded').length,
   };
 }

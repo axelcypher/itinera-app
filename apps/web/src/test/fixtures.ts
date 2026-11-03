@@ -45,6 +45,8 @@ export const section = (overrides: Partial<Section> = {}): Section => ({
   subtitle: '',
   date: null,
   stageTitle: null,
+  color: null,
+  stageScheme: null,
   position: 0,
   travelMode: 'DRIVE',
   items: [],

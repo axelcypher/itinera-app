@@ -160,6 +160,7 @@ describe('routeSignature', () => {
       durationSeconds: null,
       startAt: null,
       endAt: null,
+      lines: null,
       createdAt: '',
     };
     expect(routeSignature({ ...trip, tracks: [way] }, moving)).not.toBe(before);

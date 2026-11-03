@@ -1,26 +1,23 @@
-import type { Section, TripDetail, TripStage } from '@itinera/shared';
+import { DAY_COLORS, dayColors, type Section, type TripDetail, type TripStage } from '@itinera/shared';
 import { formatDayHeader, formatDayRange } from './format';
 
-// One colour per day, in the spirit of Wanderlog's map: distinct, readable on map tiles, white text on top.
-export const DAY_COLORS = [
-  '#f75940',
-  '#2f80ed',
-  '#27ae60',
-  '#9b51e0',
-  '#f2994a',
-  '#e0457b',
-  '#00a3a3',
-  '#5b6ee1',
-  '#b5832a',
-  '#d64545',
-];
+// The days' colours come from the shared dayColors (own colour, stage scheme, palette).
+export { DAY_COLORS } from '@itinera/shared';
 const LIST_COLORS = ['#475569', '#0f766e', '#7c3aed', '#be185d'];
 
+/**
+ * The day colours of a trip's sections, worked out once per sections array: every edit brings a new
+ * array (the trip comes from the server, never changed in place), so the cache cannot go stale.
+ */
+const computed = new WeakMap<readonly Section[], Map<string, string>>();
+function colorsOf(sections: readonly Section[]): Map<string, string> {
+  let colors = computed.get(sections);
+  if (!colors) computed.set(sections, (colors = dayColors(sections)));
+  return colors;
+}
+
 export function sectionColor(trip: Pick<TripDetail, 'sections'>, section: Section): string {
-  if (section.type === 'day') {
-    const index = dayIndex(trip, section);
-    return DAY_COLORS[index % DAY_COLORS.length]!;
-  }
+  if (section.type === 'day') return colorsOf(trip.sections).get(section.id) ?? DAY_COLORS[0];
   const lists = trip.sections.filter((s) => s.type !== 'day');
   return LIST_COLORS[Math.max(0, lists.indexOf(section)) % LIST_COLORS.length]!;
 }

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
-import { ChevronDown, Map as MapIcon, MoreHorizontal, Pencil, Ungroup } from 'lucide-react';
+import { ChevronDown, Map as MapIcon, MoreHorizontal, Palette, Pencil, Ungroup } from 'lucide-react';
 import clsx from 'clsx';
-import { MAX_STAGE_TITLE, type TripStage } from '@itinera/shared';
+import { MAX_STAGE_TITLE, type StageScheme, type TripStage } from '@itinera/shared';
 import { IconButton } from '../../components/ui/Button';
 import { InlineText } from '../../components/ui/InlineText';
 import { Menu } from '../../components/ui/Menu';
@@ -23,7 +23,15 @@ interface StageHeaderProps {
 const titleInput = (stageId: string) =>
   document.getElementById(anchorId('stage', stageId))?.querySelector<HTMLInputElement>('input') ?? null;
 
+/** How a stage may colour its days, from its first day's colour (set at that day's colour dot). */
+const SCHEMES: { scheme: StageScheme | null; label: string }[] = [
+  { scheme: null, label: 'Farben: jeder Tag eigen' },
+  { scheme: 'shades', label: 'Farben: Abstufungen der Farbe des 1. Tages' },
+  { scheme: 'harmony', label: 'Farben: passend zur Farbe des 1. Tages' },
+];
+
 /** The header before a stage's first day: its name (edited in place), its dates and size, and its menu. */
+
 export function StageHeader({ stage, previousStageId, actions, focusTitle, onFocused }: StageHeaderProps) {
   const ui = useTripUi();
   const toast = useToast();
@@ -102,6 +110,14 @@ export function StageHeader({ stage, previousStageId, actions, focusTitle, onFoc
             icon: <MapIcon className="h-4 w-4" />,
             onSelect: () => ui.setMapFilter(onMap ? null : { kind: 'stage', id: stage.id }),
           },
+          'divider',
+          // The stage's colours come from its first day's colour (see dayColors).
+          ...SCHEMES.map(({ scheme, label }) => ({
+            label,
+            icon: <Palette className="h-4 w-4" />,
+            checked: (stage.days[0]?.stageScheme ?? null) === scheme,
+            onSelect: () => void actions.updateSection(stage.id, { stageScheme: scheme }),
+          })),
           'divider',
           { label: 'Etappe auflösen', icon: <Ungroup className="h-4 w-4" />, onSelect: dissolve },
         ]}
