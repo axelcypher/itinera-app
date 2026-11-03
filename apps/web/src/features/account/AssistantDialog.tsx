@@ -103,7 +103,7 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
     event.preventDefault();
     setBusy(true);
     try {
-      const token = await api.createApiToken(name.trim(), readOnly);
+      const token = await api.createApiToken({ name: name.trim(), readOnly });
       queryClient.setQueryData<ApiToken[]>(keys.apiTokens, (list) => [token, ...(list ?? [])]);
       setCreated(token);
     } catch (error) {

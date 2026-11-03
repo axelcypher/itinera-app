@@ -283,13 +283,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
   const readOnly = request.readOnlyToken;
   const server = new McpServer(
     { name: 'itinera', version: '1.0.0' },
-    {
-      instructions: readOnly
-        ? `${INSTRUCTIONS}
-
-${READ_ONLY_NOTE}`
-        : INSTRUCTIONS,
-    },
+    { instructions: (readOnly ? [INSTRUCTIONS, READ_ONLY_NOTE] : [INSTRUCTIONS]).join('\n\n') },
   );
   const api = apiFor(app, request);
   const getTrip = (id: string) => api<TripDetail>('GET', tripPath(id));

@@ -1,5 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { API_TOKEN_PREFIX, MAX_API_TOKENS, type ApiToken, type CreatedApiToken, type User } from '@itinera/shared';
+import {
+  API_TOKEN_PREFIX,
+  MAX_API_TOKENS,
+  type ApiToken,
+  type CreateApiTokenInput,
+  type CreatedApiToken,
+  type User,
+} from '@itinera/shared';
 import type { Db } from '../db/database';
 import { StoreError } from '../trips/errors';
 import { hashToken } from './store';
@@ -16,12 +23,14 @@ interface ApiTokenRow {
   read_only: number;
 }
 
+const isReadOnly = (row: Pick<ApiTokenRow, 'read_only'>) => row.read_only === 1;
+
 const toApiToken = (row: ApiTokenRow): ApiToken => ({
   id: row.id,
   name: row.name,
   createdAt: row.created_at,
   lastUsedAt: row.last_used_at,
-  readOnly: row.read_only === 1,
+  readOnly: isReadOnly(row),
 });
 
 /** Who a Bearer token acts for, and whether it may only read. */
@@ -44,7 +53,7 @@ export class ApiTokenStore {
   }
 
   /** Returns the secret once; only its hash is stored, like session cookies. */
-  create(userId: string, name: string, readOnly = false): CreatedApiToken {
+  create(userId: string, { name, readOnly = false }: CreateApiTokenInput): CreatedApiToken {
     const token = `${API_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
     return this.db.transaction(() => {
       const count = (this.db.prepare('SELECT COUNT(*) AS n FROM api_tokens WHERE user_id = ?').get(userId) as { n: number }).n;
@@ -83,6 +92,6 @@ export class ApiTokenStore {
     if (!row.last_used_at || now - Date.parse(row.last_used_at) >= LAST_USED_RESOLUTION_MS) {
       this.db.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').run(new Date(now).toISOString(), row.token_id);
     }
-    return { user: { id: row.id, email: row.email, name: row.name }, readOnly: row.read_only === 1 };
+    return { user: { id: row.id, email: row.email, name: row.name }, readOnly: isReadOnly(row) };
   }
 }

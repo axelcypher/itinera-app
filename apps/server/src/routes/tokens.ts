@@ -12,9 +12,9 @@ export async function tokenRoutes(app: FastifyInstance, ctx: AppContext): Promis
 
   app.post('/api/tokens', async (request, reply): Promise<CreatedApiToken> => {
     const user = requireUser(request);
-    const { name, readOnly } = parse(createApiTokenSchema, request.body);
+    const input = parse(createApiTokenSchema, request.body);
     reply.status(201);
-    return ctx.tokens.create(user.id, name, readOnly);
+    return ctx.tokens.create(user.id, input);
   });
 
   app.delete('/api/tokens/:tokenId', async (request, reply) => {
