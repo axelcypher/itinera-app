@@ -13,6 +13,7 @@ import {
   type LodgingLegEnds,
   type RecommendationCategory,
   type Section,
+  type Track,
   type TripDetail,
   type TripMutationResult,
 } from '@itinera/shared';
@@ -24,6 +25,7 @@ export const keys = {
   me: ['me'] as const,
   trips: ['trips'] as const,
   trip: (id: string) => ['trip', id] as const,
+  activity: (tripId: string) => ['activity', tripId] as const,
   place: (placeId: string) => ['place', placeId] as const,
   route: (tripId: string, signature: string) => ['route', tripId, signature] as const,
   recommendations: (tripId: string, category: RecommendationCategory) => ['recommendations', tripId, category] as const,
@@ -37,6 +39,10 @@ export const keys = {
 export const useConfig = () => useQuery({ queryKey: keys.config, queryFn: api.config, staleTime: Infinity });
 
 export const useTrip = (tripId: string) => useQuery({ queryKey: keys.trip(tripId), queryFn: () => api.trip(tripId) });
+
+/** Ways of days and stays: loaded apart from the trip (Timeline lines can be large), when needed. */
+export const useTripActivity = (tripId: string) =>
+  useQuery({ queryKey: keys.activity(tripId), queryFn: () => api.tripActivity(tripId), staleTime: Infinity });
 
 export const usePlaceDetails = (placeId: string | null, enabled: boolean) =>
   useQuery({
@@ -68,11 +74,14 @@ function shownLodgingLegs(trip: Pick<TripDetail, 'reservations'>, section: Secti
   return { lodgings, start: shown(legs.start, section.startLeg), end: shown(legs.end, section.endLeg) };
 }
 
+/** What the legs of a day depend on beyond the day itself: its lodgings, and the ways set for legs. */
+type RouteTrip = Pick<TripDetail, 'reservations'> & { tracks?: Track[] };
+
 /**
  * Changes whenever the legs of a day would change: travel modes and times, which places follow each
  * other, and the legs to and from its lodgings (their ends and where those are).
  */
-export function routeSignature(trip: Pick<TripDetail, 'reservations'>, section: Section): string {
+export function routeSignature(trip: RouteTrip, section: Section): string {
   const modes = legModes(section);
   const minutes = legMinutes(section);
   const places = placesOf(section).map((p, i) => `${p.id}@${p.place.lat},${p.place.lng}:${modes[i] ?? ''}:${minutes[i] ?? ''}`);
@@ -80,7 +89,20 @@ export function routeSignature(trip: Pick<TripDetail, 'reservations'>, section: 
   const stop = ({ id, place }: LegStop) => `${id}@${place.lat},${place.lng}`;
   const lodging = (shown: ReturnType<typeof shownLodgingLegs>['start']) =>
     shown ? `${stop(shown.leg.from)}>${stop(shown.leg.to)}:${shown.mode ?? ''}:${shown.minutes ?? ''}` : '';
-  return `${section.id}|${section.travelMode}|${places.join(';')}|${lodging(start)}|${lodging(end)}`;
+  // A leg's own way (drawn, GPX, typed length) changes its length and line: the legs of this day that have one.
+  // Both ends of both lodging legs: on a day of moving on without places, the leg runs lodging to lodging.
+  const ends = new Set([
+    ...placesOf(section).map((p) => p.id),
+    start?.leg.from.id,
+    start?.leg.to.id,
+    end?.leg.from.id,
+    end?.leg.to.id,
+  ]);
+  const ways = (trip.tracks ?? [])
+    .filter((t) => t.fromId && ends.has(t.fromId))
+    .map((t) => `${t.fromId}>${t.toId}:${t.id}`)
+    .sort();
+  return `${section.id}|${section.travelMode}|${places.join(';')}|${lodging(start)}|${lodging(end)}|${ways.join(';')}`;
 }
 
 /**
@@ -88,7 +110,7 @@ export function routeSignature(trip: Pick<TripDetail, 'reservations'>, section: 
  * for right after an optimistic move never describes the order the server had a moment ago; so do
  * the lodgings it starts and ends at, and the modes and times of the legs there.
  */
-export const routeQueryOptions = (trip: Pick<TripDetail, 'id' | 'reservations'>, section: Section) => {
+export const routeQueryOptions = (trip: RouteTrip & Pick<TripDetail, 'id'>, section: Section) => {
   const tripId = trip.id;
   const lodging = shownLodgingLegs(trip, section);
   // Legs between places, or one to or from a lodging (a day with one place, or none, has those).
@@ -115,7 +137,7 @@ export const routeQueryOptions = (trip: Pick<TripDetail, 'id' | 'reservations'>,
   });
 };
 
-export const useSectionRoute = (trip: Pick<TripDetail, 'id' | 'reservations'>, section: Section) =>
+export const useSectionRoute = (trip: RouteTrip & Pick<TripDetail, 'id'>, section: Section) =>
   useQuery(routeQueryOptions(trip, section));
 
 /** In-flight trip mutations per query client and trip, to keep their responses in order. */

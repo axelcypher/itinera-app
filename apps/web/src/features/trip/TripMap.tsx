@@ -13,6 +13,7 @@ import clsx from 'clsx';
 import {
   dayGroups,
   decodePolyline,
+  encodePolyline,
   sectionAccepts,
   type LatLng,
   type LegStop,
@@ -27,9 +28,10 @@ import { Menu } from '../../components/ui/Menu';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { errorMessage } from '../../lib/api';
 import { formatRating } from '../../lib/format';
-import { routeQueryOptions, useConfig, usePlaceDetails } from '../../lib/queries';
+import { routeQueryOptions, useConfig, usePlaceDetails, useTripActivity } from '../../lib/queries';
 import { dayIndex, placeIdsInTrip, sectionColor, sectionLabel } from '../../lib/sections';
 import { dayLegs } from './dayLegs';
+import { DayWayLines, DrawToolbar, PathLine } from './MapWays';
 import { inScope, mapScope } from './mapScope';
 import { MONOCHROME_STYLE } from './mapStyles/monochrome';
 import { StatsPanel, StatsToggle, TripHeatmap, useMapStats } from './stats/MapStats';
@@ -388,11 +390,15 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   const days = trip.sections.filter((s) => s.type === 'day');
   const scope = useMemo(() => mapScope(trip, ui.mapFilter), [trip, ui.mapFilter]);
   const stats = useMapStats(trip, scope);
+  // Ways of days (imported, GPX, drawn): with the activity, loaded once and kept.
+  const activity = useTripActivity(trip.id).data;
 
   // The statistics get a map of their own: a raster map in greys (JSON styles do not apply to the
   // planner's vector map, whose look comes from the map ID's cloud style). Each map is created the
   // first time it is shown and then kept, hidden, so switching reloads neither map nor heat overlay.
-  const mode: MapMode = stats.open ? 'stats' : 'planner';
+  // Drawing happens on the planner map; the statistics stay switched on and come back afterwards.
+  const statsShown = stats.open && !ui.drawing;
+  const mode: MapMode = statsShown ? 'stats' : 'planner';
   const plannerMap = useMap(PLANNER_MAP);
   const statsMap = useMap(STATS_MAP);
   const shownMap = mode === 'stats' ? statsMap : plannerMap;
@@ -521,7 +527,63 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   const standIn = legs.find((l) => l.segment.polyline && l.segment.fallbackMode)?.segment;
   const estimated = legs.some((l) => !l.segment.polyline);
 
+  // Drawing a way: the clicked points (a leg's line runs from its start through them to its end).
+  const { drawing, setDrawing, setMobileMap } = ui;
+  const [drawPoints, setDrawPoints] = useState<LatLng[]>([]);
+  const [drawFor, setDrawFor] = useState(drawing);
+  const [savingWay, setSavingWay] = useState(false);
+  if (drawFor !== drawing) {
+    setDrawFor(drawing);
+    setDrawPoints([]);
+  }
+  const drawPath = useMemo(
+    () => (drawing?.leg ? [drawing.leg.from, ...drawPoints, drawing.leg.to] : drawPoints),
+    [drawing, drawPoints],
+  );
+  // A leg is drawn between its two ends: show both, wherever the map was.
+  const legToDraw = drawing?.leg;
+  useEffect(() => {
+    if (!legToDraw || !plannerMap) return;
+    // A frame later: on a phone the map has only just been shown and must know its size first.
+    const frame = requestAnimationFrame(() => {
+      const bounds = new google.maps.LatLngBounds();
+      bounds.extend(legToDraw.from);
+      bounds.extend(legToDraw.to);
+      plannerMap.fitBounds(bounds, 80);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [legToDraw, plannerMap]);
+  const finishDrawing = () => {
+    setDrawing(null);
+    // On a phone, back to the plan or the statistics the drawing was started from.
+    setMobileMap(false);
+  };
+  const saveWay = async () => {
+    if (!drawing) return;
+    setSavingWay(true);
+    const polyline = encodePolyline(drawPath);
+    const result = await actions.createTrack(
+      drawing.leg
+        ? { fromId: drawing.leg.fromId, toId: drawing.leg.toId, kind: drawing.kind, source: 'drawn', polyline }
+        : { date: drawing.date!, kind: drawing.kind, source: 'drawn', name: drawing.label, polyline },
+    );
+    setSavingWay(false);
+    if (result) finishDrawing();
+  };
+  // The ways of the days the map shows, in their days' colours.
+  const dayColor = useMemo(() => {
+    const shownDays = trip.sections.filter((s) => s.type === 'day' && inScope(scope, s.id));
+    const byDate = new Map(shownDays.map((d) => [d.date, sectionColor(trip, d)]));
+    return (date: string) => byDate.get(date) ?? null;
+  }, [trip, scope]);
+
   const onMapClick = (event: MapMouseEvent) => {
+    if (drawing) {
+      event.stop();
+      const at = event.detail.latLng;
+      if (at) setDrawPoints((points) => [...points, { lat: at.lat, lng: at.lng }]);
+      return;
+    }
     const placeId = event.detail.placeId;
     if (placeId) {
       // A Google POI: show our own card (with "Hinzufügen") instead of Google's info window.
@@ -565,6 +627,8 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
           >
             {mode === 'planner' && fitBounds}
             {mode === 'planner' && <PanToSelected position={selectedPosition} />}
+            {activity?.tracks && <DayWayLines tracks={activity.tracks} colorFor={dayColor} />}
+            {drawing && drawPath.length >= 2 && <PathLine path={drawPath} color="#f75940" />}
             {legs.map(({ key, segment, from, to, color }) => (
               <Polyline
                 key={key}
@@ -622,7 +686,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
       {/* Below the day chips, clear of the place card, the phone's list/map toggle and Google's logo.
           The toggle is the rightmost, so it stays under the pointer when the other button goes. */}
       <div className={clsx('absolute right-3 z-10 flex gap-2', days.length > 0 ? 'top-14' : 'top-3')}>
-        {!stats.open && places.length > 0 && (
+        {!statsShown && !drawing && places.length > 0 && (
           <button
             type="button"
             onClick={() => setFitRequest((n) => n + 1)}
@@ -633,9 +697,9 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
             <Scan className="h-5 w-5" aria-hidden />
           </button>
         )}
-        <StatsToggle open={stats.open} onToggle={toggleStats} />
+        {!drawing && <StatsToggle open={stats.open} onToggle={toggleStats} />}
       </div>
-      {!stats.open && (standIn || estimated) && (
+      {!statsShown && (standIn || estimated) && (
         <ul
           aria-label="Linien auf der Karte"
           className="pointer-events-none absolute left-3 top-14 z-10 space-y-0.5 rounded-lg bg-white/90 px-2 py-1 text-[11px] text-ink-muted shadow-card"
@@ -685,9 +749,19 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
           ))}
         </div>
       )}
-      {stats.open && <StatsPanel trip={trip} stats={stats} />}
+      {statsShown && <StatsPanel trip={trip} stats={stats} />}
+      {drawing && (
+        <DrawToolbar
+          target={drawing}
+          path={drawPath}
+          saving={savingWay}
+          onUndo={() => setDrawPoints((points) => points.slice(0, -1))}
+          onCancel={finishDrawing}
+          onSave={() => void saveWay()}
+        />
+      )}
 
-      {stats.open ? null : poiPlaceId ? (
+      {statsShown || drawing ? null : poiPlaceId ? (
         <PoiCard key={poiPlaceId} trip={trip} actions={actions} placeId={poiPlaceId} onClose={() => setPoiPlaceId(null)} />
       ) : (
         selected && (

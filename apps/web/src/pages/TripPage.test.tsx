@@ -60,6 +60,7 @@ function renderTrip(
       });
     if (url.includes('/recommendations') || url === '/api/saved-places') return json([]);
     if (url.includes('/route')) return route ? route(url) : json({ sectionId: '', mode: 'DRIVE', segments: [] });
+    if (url.endsWith('/activity')) return json({ tracks: [], visits: [] });
     return handler(url, init);
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -147,6 +148,7 @@ describe('TripPage', () => {
               estimated: false,
               fallbackMode: null,
               manual: false,
+              track: null,
             },
           ],
         }),
@@ -237,6 +239,7 @@ describe('TripPage', () => {
             distanceMeters: 2300,
             ...timing,
             manual: false,
+            track: null,
           },
         ],
         start: params.get('startLodging')
@@ -259,6 +262,7 @@ describe('TripPage', () => {
               distanceMeters: 700,
               ...timing,
               manual: false,
+              track: null,
             }
           : null,
       });
@@ -385,6 +389,7 @@ describe('TripPage', () => {
         ...timing,
         fallbackMode: null,
         manual: false,
+        track: null,
       };
       renderTrip(
         trip,

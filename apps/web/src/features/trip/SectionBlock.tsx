@@ -135,6 +135,16 @@ export function SectionBlock({
     if (result) toast.success('Route optimiert');
   };
 
+  /** A leg's ends and own way, for setting one by hand (typed, drawn, GPX). */
+  const legWays = new Map(trip.tracks.map((t) => [`${t.fromId}|${t.toId}`, t]));
+  const wayOf = (fromId: string, toId: string) => ({
+    fromId,
+    toId,
+    track: legWays.get(`${fromId}|${toId}`) ?? null,
+    timeZone: trip.timeZone,
+    actions,
+  });
+
   /** The leg from the lodging the day starts at, or to the one it ends at, with its mode and time. */
   const lodgingLeg = (side: 'start' | 'end') => {
     const leg = side === 'start' ? legs.start : legs.end;
@@ -163,6 +173,7 @@ export function SectionBlock({
             minutes ? { ...ends, legMinutes: minutes, legMinutesMode: mode } : { legMinutes: null },
           )
         }
+        way={wayOf(ends.from, ends.to)}
       />
     );
   };
@@ -390,6 +401,7 @@ export function SectionBlock({
                         onChangeMinutes={(minutes) =>
                           actions.setLegMinutes(item.id, minutes, next.id, legMode ?? section.travelMode)
                         }
+                        way={wayOf(item.id, next.id)}
                       />
                     )}
                   </Fragment>

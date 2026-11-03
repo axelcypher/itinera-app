@@ -109,6 +109,7 @@ describe('map statistics', () => {
       vi.fn(async (url: string) => {
         if (url.includes('/stats')) return json(stats.body, stats.status);
         if (url.includes('/saved-places')) return json([]);
+        if (url.endsWith('/activity')) return json({ tracks: [], visits: [] });
         return json({});
       }),
     );

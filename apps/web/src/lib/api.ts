@@ -1,4 +1,9 @@
 import type {
+  TripActivity,
+  CreateTrackInput,
+  DayMetricsInput,
+  ImportPayload,
+  ImportSource,
   ApiErrorBody,
   ApiToken,
   AppConfig,
@@ -249,6 +254,17 @@ export const api = {
     request<TripMutationResult>(`/trips/${tripId}/expenses/${id}`, { method: 'PATCH', body: patch }),
   deleteExpense: (tripId: string, id: string) =>
     request<TripMutationResult>(`/trips/${tripId}/expenses/${id}`, { method: 'DELETE' }),
+
+  tripActivity: (tripId: string) => request<TripActivity>(`/trips/${tripId}/activity`),
+  createTrack: (tripId: string, input: CreateTrackInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/tracks`, { method: 'POST', body: input }),
+  deleteTrack: (tripId: string, id: string) => request<TripMutationResult>(`/trips/${tripId}/tracks/${id}`, { method: 'DELETE' }),
+  setDayMetrics: (tripId: string, date: string, input: DayMetricsInput) =>
+    request<TripMutationResult>(`/trips/${tripId}/days/${date}/metrics`, { method: 'PUT', body: input }),
+  importActivity: (tripId: string, payload: ImportPayload) =>
+    request<TripMutationResult>(`/trips/${tripId}/imports`, { method: 'POST', body: payload }),
+  clearImport: (tripId: string, source: ImportSource) =>
+    request<TripMutationResult>(`/trips/${tripId}/imports/${source}`, { method: 'DELETE' }),
 
   uploadAttachment: (tripId: string, file: File, reservationId?: string) => {
     const form = new FormData();

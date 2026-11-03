@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Expense, Reservation } from '@itinera/shared';
 import { item, place, section, trip as makeTrip } from '../../../test/fixtures';
 import { tripSpending } from './spending';
-import { StatisticsView } from './StatisticsView';
+import { SpendingSection } from './StatisticsView';
 
 const expense = (id: string, amount: number, overrides: Partial<Expense> = {}): Expense => ({
   id,
@@ -93,9 +93,9 @@ describe('tripSpending', () => {
   });
 });
 
-describe('StatisticsView', () => {
+describe('SpendingSection', () => {
   it('shows the spending by day under the stages, by category and by place', () => {
-    render(<StatisticsView trip={buildTrip().trip} />);
+    render(<SpendingSection trip={buildTrip().trip} />);
     expect(screen.getByText('Ausgegeben (dein Anteil)').nextSibling).toHaveTextContent('245,50');
     expect(screen.getByText('Teuerster Tag').parentElement).toHaveTextContent('Tag 1');
     expect(screen.getByText('Pro Reisetag').parentElement).toHaveTextContent('58,50');
@@ -109,7 +109,7 @@ describe('StatisticsView', () => {
   });
 
   it('opens a day to list what it cost', async () => {
-    render(<StatisticsView trip={buildTrip().trip} />);
+    render(<SpendingSection trip={buildTrip().trip} />);
     const day1 = screen.getByRole('button', { name: /^Tag 1 ·/ });
     expect(day1).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByText('Eintritt')).not.toBeVisible();
@@ -131,7 +131,7 @@ describe('StatisticsView', () => {
       sections: [day1, day2],
       expenses: [expense('Tram', 3, { date: '2026-05-02' })],
     });
-    render(<StatisticsView trip={trip} />);
+    render(<SpendingSection trip={trip} />);
     expect(screen.queryByRole('button', { name: /^Tag 1 ·/ })).not.toBeInTheDocument();
     expect(screen.getByText(/^Tag 1 ·/).closest('li')).toHaveTextContent('0');
     expect(screen.getByRole('button', { name: /^Tag 2 ·/ })).toBeInTheDocument();
@@ -146,7 +146,7 @@ describe('StatisticsView', () => {
       sections: [day],
       expenses: day.items.map((it, i) => expense(`e${i}`, 100 - i, { itemId: it.id })),
     });
-    render(<StatisticsView trip={trip} />);
+    render(<SpendingSection trip={trip} />);
     const places = () => within(screen.getByText('Je Ort').parentElement!).getAllByRole('listitem');
     expect(places()).toHaveLength(10);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Alle 12 Orte anzeigen' }));
@@ -154,7 +154,7 @@ describe('StatisticsView', () => {
   });
 
   it('says when there is nothing to count yet', () => {
-    render(<StatisticsView trip={makeTrip()} />);
+    render(<SpendingSection trip={makeTrip()} />);
     expect(screen.getByText(/Noch keine Ausgaben/)).toBeInTheDocument();
   });
 
@@ -162,7 +162,7 @@ describe('StatisticsView', () => {
     const day = section({ type: 'day', date: '2026-05-01', title: '' });
     const invited = expense('Eingeladen', 80, { date: '2026-05-01', split: { share: 0 } });
     const { unmount } = render(
-      <StatisticsView
+      <SpendingSection
         trip={makeTrip({ startDate: '2026-05-01', endDate: '2026-05-01', sections: [day], expenses: [invited] })}
       />,
     );
@@ -170,7 +170,7 @@ describe('StatisticsView', () => {
     expect(screen.getByText('Ausgegeben (dein Anteil)').nextSibling).toHaveTextContent('0');
     unmount();
     render(
-      <StatisticsView
+      <SpendingSection
         trip={makeTrip({
           startDate: '2026-05-01',
           endDate: '2026-05-01',

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
+import type { LatLng, MoveKind } from '@itinera/shared';
 
 export type TripView = 'plan' | 'budget' | 'stats';
 
@@ -30,6 +31,19 @@ interface TripUiState {
   /** Which part of the plan is scrolled into view, for the left rail. */
   planBlock: PlanBlock;
   setPlanBlock: (block: PlanBlock) => void;
+  /** A way being drawn on the map (for a leg or a day); null when the map is not drawing. */
+  drawing: DrawTarget | null;
+  /** Starts drawing on the map (on a phone the map comes up); null stops without saving. */
+  setDrawing: (target: DrawTarget | null) => void;
+}
+
+/** What a way drawn on the map is for: a leg (its two ends, shown as the line's start and end) or a day. */
+export interface DrawTarget {
+  /** Shown while drawing, e.g. "Castelo → Alfama" or "Wanderung am 2. Mai". */
+  label: string;
+  kind: MoveKind;
+  leg?: { fromId: string; toId: string; from: LatLng; to: LatLng };
+  date?: string;
 }
 
 export type PlanBlock = 'overview' | 'itinerary';
@@ -58,6 +72,11 @@ export function TripUiProvider({ children }: { children: ReactNode }) {
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [mapFilter, setMapFilter] = useState<MapFilter | null>(null);
   const [mobileMap, setMobileMap] = useState(false);
+  const [drawing, setDrawingState] = useState<DrawTarget | null>(null);
+  const setDrawing = useCallback((target: DrawTarget | null) => {
+    setDrawingState(target);
+    if (target) setMobileMap(true);
+  }, []);
   const mapSectionId = mapFilter?.kind === 'day' ? mapFilter.id : null;
   const setMapSectionId = useCallback((id: string | null) => setMapFilter(id ? { kind: 'day', id } : null), []);
 
@@ -135,6 +154,8 @@ export function TripUiProvider({ children }: { children: ReactNode }) {
       setStageCollapsed,
       planBlock,
       setPlanBlock,
+      drawing,
+      setDrawing,
     }),
     [
       view,
@@ -149,6 +170,8 @@ export function TripUiProvider({ children }: { children: ReactNode }) {
       collapsedStages,
       setStageCollapsed,
       planBlock,
+      drawing,
+      setDrawing,
     ],
   );
   return (

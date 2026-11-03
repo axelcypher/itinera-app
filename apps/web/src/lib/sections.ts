@@ -52,6 +52,17 @@ export function placeIdsInTrip(trip: TripDetail): Set<string> {
   return ids;
 }
 
+/** Today's date where the trip is (its zone; the browser's without one). */
+export function todayIn(timeZone: string | null): string {
+  if (!timeZone) return today();
+  try {
+    // en-CA writes dates as YYYY-MM-DD.
+    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  } catch {
+    return today();
+  }
+}
+
 /** Today as a local calendar date, matching how trip dates are entered. */
 export function today(): string {
   const now = new Date();

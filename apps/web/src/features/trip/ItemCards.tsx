@@ -28,8 +28,9 @@ import { useToast } from '../../components/ui/Toast';
 import { api } from '../../lib/api';
 import { formatCount, formatMoney, formatRating } from '../../lib/format';
 import { useConfig } from '../../lib/queries';
-import { sectionLabel } from '../../lib/sections';
+import { sectionLabel, todayIn } from '../../lib/sections';
 import { useSavedPlaceActions, useSavedPlaces } from '../saved/savedPlaces';
+import { MyRating } from './MyRating';
 import { PlaceDetailsPanel } from './PlaceDetailsPanel';
 import { PlacePhotoStrip } from './PlacePhotos';
 import { anchorId, useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
@@ -371,6 +372,14 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
               onSave={(notes) => void actions.updateItem(item.id, { notes })}
               className="mt-1.5 text-sm text-ink"
             />
+            {/* Stars once the day has come (or when rated already): before, there is nothing to rate. */}
+            {(item.rating !== null || (date != null && date <= todayIn(trip.timeZone))) && (
+              <MyRating
+                value={item.rating}
+                placeName={place.name}
+                onChange={(rating) => void actions.updateItem(item.id, { rating })}
+              />
+            )}
             {library && (
               <PlacePhotoStrip trip={trip} photos={photos} placeName={place.name} webUrl={library.webUrl} actions={actions} />
             )}

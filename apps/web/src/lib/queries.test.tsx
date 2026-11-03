@@ -2,11 +2,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import type { TripDetail, TripMutationResult } from '@itinera/shared';
+import type { Reservation, Track, TripDetail, TripMutationResult } from '@itinera/shared';
 import { ToastProvider } from '../components/ui/Toast';
-import { trip as makeTrip } from '../test/fixtures';
+import { place, section, trip as makeTrip } from '../test/fixtures';
 import { ApiError } from './api';
-import { keys, useOptimisticTrip, useTripMutation } from './queries';
+import { keys, routeSignature, useOptimisticTrip, useTripMutation } from './queries';
 
 function setup(initial: TripDetail) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -119,5 +119,51 @@ describe('useTripMutation', () => {
       await result.current.mutate(() => Promise.reject(new Error('offline')));
     });
     expect(cached().title).toBe('A');
+  });
+});
+
+describe('routeSignature', () => {
+  it('changes when a leg gets a way of its own, also lodging to lodging on a day without places', () => {
+    const lodging = (id: string, startAt: string, endAt: string, at: string, lat: number): Reservation => ({
+      id,
+      type: 'lodging',
+      title: at,
+      confirmationCode: '',
+      startAt,
+      endAt,
+      place: place(at, lat, -9),
+      details: {},
+      cost: null,
+      costSplit: null,
+      notes: '',
+      createdAt: '',
+    });
+    const moving = section({ type: 'day', date: '2026-05-02' });
+    const trip = makeTrip({
+      sections: [moving],
+      reservations: [
+        lodging('lisbon', '2026-05-01T15:00', '2026-05-02T11:00', 'Hotel Lissabon', 38.7),
+        lodging('porto', '2026-05-02T15:00', '2026-05-04T11:00', 'Hotel Porto', 41.15),
+      ],
+    });
+    const before = routeSignature(trip, moving);
+    const way: Track = {
+      id: 'w',
+      date: null,
+      fromId: 'lisbon',
+      toId: 'porto',
+      kind: 'train',
+      source: 'manual',
+      name: '',
+      polyline: null,
+      distanceMeters: 313_000,
+      durationSeconds: null,
+      startAt: null,
+      endAt: null,
+      createdAt: '',
+    };
+    expect(routeSignature({ ...trip, tracks: [way] }, moving)).not.toBe(before);
+    // A way of another leg leaves this day's legs alone.
+    expect(routeSignature({ ...trip, tracks: [{ ...way, fromId: 'a', toId: 'b' }] }, moving)).toBe(before);
   });
 });

@@ -33,6 +33,7 @@ export const item = (sectionId: string, overrides: Partial<Item> = {}): Item => 
   legMinutesTo: null,
   legMinutesMode: null,
   hiddenOnMap: false,
+  rating: null,
   createdAt: '2026-01-01T00:00:00.000Z',
   ...overrides,
 });
@@ -72,6 +73,8 @@ export function trip(overrides: Partial<TripDetail> = {}): TripDetail {
     updatedAt: '2026-01-01T00:00:00.000Z',
     sections: [],
     reservations: [],
+    tracks: [],
+    dayMetrics: [],
     expenses: [],
     attachments: [],
     ...overrides,
