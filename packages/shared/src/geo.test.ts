@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodePolyline, haversineMeters, optimizeOrder, pathLength } from './geo';
+import { decodePolyline, encodePolyline, haversineMeters, lineLength, optimizeOrder, pathLength } from './geo';
 
 describe('haversineMeters', () => {
   it('measures Lisbon to Porto as roughly 274 km', () => {
@@ -56,5 +56,25 @@ describe('decodePolyline', () => {
 
   it('stops cleanly on truncated input', () => {
     expect(decodePolyline('_p~iF')).toEqual([]);
+  });
+});
+
+describe('encodePolyline', () => {
+  it('encodes the example from the Google documentation and round-trips', () => {
+    const points = [
+      { lat: 38.5, lng: -120.2 },
+      { lat: 40.7, lng: -120.95 },
+      { lat: 43.252, lng: -126.453 },
+    ];
+    expect(encodePolyline(points)).toBe('_p~iF~ps|U_ulLnnqC_mqNvxq`@');
+    expect(decodePolyline(encodePolyline(points))).toEqual(points);
+    expect(encodePolyline([])).toBe('');
+  });
+
+  it('measures a path along its points', () => {
+    const a = { lat: 38.7, lng: -9.1 };
+    const b = { lat: 38.71, lng: -9.1 };
+    expect(lineLength([a, b, a])).toBeCloseTo(2 * haversineMeters(a, b), 6);
+    expect(lineLength([a])).toBe(0);
   });
 });

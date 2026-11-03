@@ -173,6 +173,7 @@ describe('dayLegs', () => {
       estimated: false,
       fallbackMode: null,
       manual: false,
+      track: null,
     };
     const route = {
       sectionId: day.id,
@@ -203,6 +204,7 @@ describe('TravelLeg', () => {
     estimated: false,
     fallbackMode: null,
     manual: false,
+    track: null,
   };
 
   type LegProps = Partial<ComponentProps<typeof TravelLeg>>;
@@ -337,7 +339,9 @@ describe('TravelLeg', () => {
     expect(onChangeMinutes).toHaveBeenCalledWith(null);
     expect(screen.getByRole('status')).toHaveTextContent('Fahrzeit wieder automatisch');
     // The old answer (still the manual time) shows dimmed until the route's comes.
-    rerender(leg({ segment: { ...estimated, manual: true, durationSeconds: 8100 }, legMinutes: null, onChangeMinutes }));
+    rerender(
+      leg({ segment: { ...estimated, manual: true, track: null, durationSeconds: 8100 }, legMinutes: null, onChangeMinutes }),
+    );
     expect(screen.queryByText('manuell')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Fahrzeit .* ändern$/ })).toHaveFocus();
 

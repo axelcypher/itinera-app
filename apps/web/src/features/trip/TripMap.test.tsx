@@ -160,6 +160,7 @@ describe('TripMap', () => {
       'fetch',
       vi.fn(async (url: string) => {
         if (url.includes('/route')) return json({ sectionId: '', mode: 'DRIVE', segments: [] });
+        if (url.endsWith('/activity')) return json({ tracks: [], visits: [] });
         if (url.includes('/places/mock_pasteis_belem'))
           return json({ ...place('Pastéis de Belém'), placeId: 'mock_pasteis_belem', photos: [], openingHours: [] });
         return json({});
@@ -372,6 +373,7 @@ describe('TripMap', () => {
       estimated: false,
       fallbackMode: null,
       manual: false,
+      track: null,
     });
     vi.stubGlobal(
       'fetch',
@@ -438,6 +440,7 @@ describe('TripMap', () => {
       estimated: true,
       fallbackMode: null,
       manual: false,
+      track: null,
     });
     const segments = [leg(doha, castelo!), leg(castelo!, alfama!)];
     vi.stubGlobal(
@@ -531,6 +534,7 @@ describe('TripMap', () => {
         estimated: false,
         fallbackMode: null,
         manual: false,
+        track: null,
       };
       vi.stubGlobal(
         'fetch',

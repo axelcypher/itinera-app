@@ -95,6 +95,7 @@ describe('public presentation link', () => {
   afterEach(() => t.close());
 
   it('shows the places and photos without a session, and nothing private', async () => {
+    await owner.patch(`/api/trips/${trip.id}/items/${tower}`, { rating: 5 });
     const created = await share();
     expect(created.path).toMatch(/^\/share\/[A-Za-z0-9_-]{43}$/);
     expect(created.trip.publicShare).toEqual({ notes: false });
@@ -109,6 +110,7 @@ describe('public presentation link', () => {
     const items = shown.sections.flatMap((s) => s.items);
     expect(items.map((i) => i.type)).toEqual(['place']);
     expect(items[0]!.notes).toBe('');
+    expect(items[0]!.rating).toBeNull();
     // Photos by their own id only: the Immich asset ids stay on the server.
     expect(shown.photos).toHaveLength(1);
     expect(shown.photos[0]).toMatchObject({ itemId: tower, assetId: '' });

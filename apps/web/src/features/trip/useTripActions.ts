@@ -1,6 +1,11 @@
 import { useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import type {
   CreateItemInput,
+  CreateTrackInput,
+  DayMetricsInput,
+  ImportPayload,
+  ImportSource,
   Item,
   LodgingLegChoice,
   LodgingLegPatch,
@@ -12,7 +17,7 @@ import type {
 } from '@itinera/shared';
 import { useToast } from '../../components/ui/Toast';
 import { api } from '../../lib/api';
-import { useOptimisticTrip, useTripMutation } from '../../lib/queries';
+import { keys, useOptimisticTrip, useTripMutation } from '../../lib/queries';
 import { applyContainers, changedSections, moveToSection, sortByTime, toContainers, type Containers } from './order';
 
 const clearedMinutes: Pick<Item, 'legMinutes' | 'legMinutesTo' | 'legMinutesMode'> = {
@@ -45,8 +50,15 @@ export function useTripActions(tripId: string) {
   const mutate = useTripMutation(tripId);
   const optimistic = useOptimisticTrip(tripId);
   const toast = useToast();
+  const queryClient = useQueryClient();
 
   return useMemo(() => {
+    /** Ways of days and stays live in their own query: changed there, it loads again. */
+    const withActivity = async <T>(change: Promise<T>) => {
+      const result = await change;
+      if (result) void queryClient.invalidateQueries({ queryKey: keys.activity(tripId) });
+      return result;
+    };
     const applyOrder = (current: TripDetail, next: Containers) => {
       const sections = changedSections(current, next);
       if (sections.length === 0) return Promise.resolve(undefined);
@@ -123,8 +135,17 @@ export function useTripActions(tripId: string) {
         if (!section) return Promise.resolve(undefined);
         return applyOrder(current, { ...containers, [sectionId]: sortByTime(section.items).map((i) => i.id) });
       },
+      createTrack: (input: CreateTrackInput) => {
+        const created = mutate(() => api.createTrack(tripId, input));
+        return input.date ? withActivity(created) : created;
+      },
+      /** A way of a day or of a leg (only the former lives with the activity, but both are cheap to reload). */
+      deleteTrack: (trackId: string) => withActivity(mutate(() => api.deleteTrack(tripId, trackId))),
+      setDayMetrics: (date: string, input: DayMetricsInput) => mutate(() => api.setDayMetrics(tripId, date, input)),
+      importActivity: (payload: ImportPayload) => withActivity(mutate(() => api.importActivity(tripId, payload))),
+      clearImport: (source: ImportSource) => withActivity(mutate(() => api.clearImport(tripId, source))),
     };
-  }, [mutate, optimistic, toast, tripId]);
+  }, [mutate, optimistic, toast, tripId, queryClient]);
 }
 
 export type TripActions = ReturnType<typeof useTripActions>;

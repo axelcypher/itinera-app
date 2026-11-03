@@ -10,3 +10,4 @@ export * from './photos';
 export * from './stats';
 export * from './stages';
 export * from './budget';
+export * from './activity';

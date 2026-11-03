@@ -35,7 +35,7 @@ const publicPlacePhotoSchema = z.object({
 /**
  * The trip as the public link shows it, in the plan and the presentation alike: the days' places,
  * and places from lists only where they have photos (lists are ideas, often private ones). No notes
- * or to-dos, bookings, costs, files or trip notes; the places' notes only when the link was made
+ * or to-dos, bookings, costs, files, trip notes, own ratings or recorded ways and numbers; the places' notes only when the link was made
  * with them; the photos only while the owner may use the photo library, never the hidden ones, and
  * without their Immich ids (the link addresses them by their own id). An Immich cover follows the
  * photos (without its id, and not when it is a hidden one); an uploaded one is always shown.
@@ -49,7 +49,7 @@ export function toPublicTrip(trip: TripDetail, { notes, photos }: { notes: boole
     .map((section) => {
       const items = section.items
         .filter((item) => item.type === 'place' && item.place && (section.type === 'day' || withPhotos.has(item.id)))
-        .map((item) => ({ ...item, text: '', notes: notes ? item.notes : '' }));
+        .map((item) => ({ ...item, text: '', notes: notes ? item.notes : '', rating: null }));
       // An emptied list stays, as its order decides the colours of the remaining lists, but without
       // its name: "Geschenkideen für Anna" is nothing the link shows.
       const blank = section.type === 'list' && items.length === 0;

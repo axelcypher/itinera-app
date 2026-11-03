@@ -94,6 +94,7 @@ export interface ItemRow {
   leg_minutes_to: string | null;
   leg_minutes_mode: TravelMode | null;
   hidden_on_map: number;
+  rating: number | null;
   created_at: string;
 }
 
@@ -202,6 +203,7 @@ export const toItem = (row: ItemRow): Item => ({
   legMinutesTo: row.leg_minutes_to,
   legMinutesMode: row.leg_minutes_mode,
   hiddenOnMap: row.hidden_on_map === 1,
+  rating: row.rating,
   createdAt: row.created_at,
 });
 

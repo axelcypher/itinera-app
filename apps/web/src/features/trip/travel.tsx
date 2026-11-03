@@ -15,6 +15,7 @@ import {
 } from '@itinera/shared';
 import { Menu } from '../../components/ui/Menu';
 import { formatDistance, formatDuration } from '../../lib/format';
+import { LegWay, type LegWayProps } from './LegWay';
 
 export const TRAVEL_MODE_INFO: Record<TravelMode, { label: string; icon: LucideIcon }> = {
   DRIVE: { label: 'Auto', icon: Car },
@@ -85,6 +86,8 @@ interface TravelLegProps {
   onChangeMode: (mode: TravelMode | null) => void;
   /** Sets the leg's travel time by hand; null goes back to the route's. */
   onChangeMinutes: (minutes: number | null) => unknown;
+  /** The leg's ends and own way: the length then opens what can replace the route's (see LegWay). */
+  way?: Omit<LegWayProps, 'from' | 'to' | 'mode'>;
 }
 
 /**
@@ -102,6 +105,7 @@ export function TravelLeg({
   legMinutes,
   onChangeMode,
   onChangeMinutes,
+  way,
 }: TravelLegProps) {
   // The chosen mode, even while the segment still holds the previous answer (placeholder data).
   const shownMode = legMode ?? dayMode;
@@ -117,6 +121,8 @@ export function TravelLeg({
   const unsure = !manual && !stale && (!!segment.fallbackMode || segment.estimated);
   const flight = isFlightEstimate(segment.estimated, from, to);
   const legName = `${from.name} → ${to.name}`;
+  // With a time entered by hand, a flight estimate's distance is just the great circle; a way of its own is measured.
+  const distance = `${segment.estimated && !segment.track ? (manual && flight ? 'Luftlinie ' : 'ca. ') : ''}${formatDistance(segment.distanceMeters)}`;
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -306,9 +312,13 @@ export function TravelLeg({
         )}
         <Dot />
         <span className={clsx(stale && 'opacity-50')}>
-          {/* With a time entered by hand, a flight estimate's distance is just the great circle. */}
-          {segment.estimated && (manual && flight ? 'Luftlinie ' : 'ca. ')}
-          {formatDistance(segment.distanceMeters)}
+          {way ? (
+            <LegWay {...way} from={from} to={to} mode={shownMode}>
+              {distance}
+            </LegWay>
+          ) : (
+            distance
+          )}
         </span>
         <Dot />
         <a

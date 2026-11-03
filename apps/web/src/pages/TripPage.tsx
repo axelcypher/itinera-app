@@ -190,7 +190,7 @@ function TripLayout({ trip }: { trip: TripDetail }) {
               </div>
             </>
           ) : ui.view === 'stats' ? (
-            <StatisticsView trip={trip} />
+            <StatisticsView trip={trip} actions={actions} />
           ) : (
             <BudgetView
               trip={trip}

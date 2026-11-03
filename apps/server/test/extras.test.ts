@@ -172,7 +172,12 @@ describe('migration 17 (shared costs)', () => {
       `INSERT INTO expenses (id, trip_id, title, amount, category, created_at) VALUES ('e', 't', 'Essen', 90, 'food', 'now')`,
     );
     db.exec(`INSERT INTO reservations (id, trip_id, type, cost, created_at) VALUES ('r', 't', 'lodging', NULL, 'now')`);
-    expect(migrate(db)).toEqual([17]);
+    expect(
+      migrate(
+        db,
+        migrations.filter((m) => m.id <= 17),
+      ),
+    ).toEqual([17]);
     expect(db.prepare('SELECT split_people, split_share FROM expenses').get()).toEqual({ split_people: null, split_share: null });
 
     db.exec(`UPDATE expenses SET split_people = 3 WHERE id = 'e'`);

@@ -143,6 +143,13 @@ describe('MCP endpoint', () => {
     });
     expect(timed.data.item).toMatchObject({ startTime: '10:00', endTime: '11:30', legModeToNext: 'WALK' });
 
+    // The user's own stars, apart from Google's rating; notes cannot be rated.
+    const rated = await call('update_item', { tripId: trip.id, itemId: tower.id, myRating: 4 });
+    expect(rated.data.item).toMatchObject({ myRating: 4 });
+    expect((await call('update_item', { tripId: trip.id, itemId: note.data.item.id, myRating: 3 })).isError).toBe(true);
+    const unrated = await call('update_item', { tripId: trip.id, itemId: tower.id, myRating: null });
+    expect(unrated.data.item.myRating).toBeUndefined();
+
     const moved = await call('update_item', { tripId: trip.id, itemId: tower.id, sectionId: list.id });
     expect(moved.data.section).toMatchObject({ id: list.id });
     const after = (await client.get(`/api/trips/${trip.id}`)).json() as TripDetail;

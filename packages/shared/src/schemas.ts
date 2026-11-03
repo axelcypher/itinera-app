@@ -4,6 +4,15 @@ import { EXPENSE_CATEGORIES, RECOMMENDATION_CATEGORIES, RESERVATION_TYPES, RESER
 import { MAX_LEG_MINUTES } from './legs';
 import { MAX_STAGE_TITLE } from './stages';
 import { MAX_SPLIT_PEOPLE } from './budget';
+import {
+  MAX_IMPORT_DAYS,
+  MAX_IMPORT_TRACKS,
+  MAX_IMPORT_VISITS,
+  MAX_POLYLINE_LENGTH,
+  MAX_RATING,
+  MIN_RATING,
+  MOVE_KINDS,
+} from './activity';
 import { canonicalTimeZone } from './zones';
 
 // Request bodies. The server validates with these; the client uses them for forms.
@@ -202,6 +211,7 @@ export const updateItemSchema = z
     legMinutesTo: idSchema,
     legMinutesMode: travelModeSchema,
     hiddenOnMap: z.boolean(),
+    rating: z.number().int().min(MIN_RATING).max(MAX_RATING).nullable(),
   })
   .partial()
   .refine((v) => !v.legMode || !!v.legTo, { message: 'Zielort der Strecke fehlt', path: ['legTo'] })
@@ -437,3 +447,109 @@ export const autocompleteQuerySchema = z.object({
 export const recommendationQuerySchema = z.object({
   category: z.enum(RECOMMENDATION_CATEGORIES).default('attractions'),
 });
+
+// ------------------------------------------------------------ activity
+
+/** Characters of a Google encoded polyline (ASCII 63–126). */
+const polylineSchema = z
+  .string()
+  .min(4)
+  .max(MAX_POLYLINE_LENGTH)
+  .regex(/^[?-~]+$/, 'Ungültige Linie');
+const meters = z.number().finite().min(0).max(50_000_000);
+const seconds = z
+  .number()
+  .int()
+  .min(0)
+  .max(30 * 24 * 3600);
+
+/**
+ * A way drawn on the map, read from a GPX file or a length typed for a leg: for a leg (fromId and
+ * toId, its two ends) or a day (date). Without a line the length is required.
+ */
+export const createTrackSchema = z
+  .object({
+    fromId: idSchema.optional(),
+    toId: idSchema.optional(),
+    date: isoDateSchema.optional(),
+    kind: z.enum(MOVE_KINDS),
+    source: z.enum(['manual', 'drawn', 'gpx']),
+    name: shortText(200).optional(),
+    polyline: polylineSchema.optional(),
+    distanceMeters: meters.optional(),
+    durationSeconds: seconds.nullable().optional(),
+    startAt: localDateTimeSchema.nullable().optional(),
+    endAt: localDateTimeSchema.nullable().optional(),
+  })
+  .refine((v) => (v.fromId === undefined) === (v.toId === undefined), {
+    message: 'Eine Strecke braucht Start und Ziel',
+    path: ['toId'],
+  })
+  .refine((v) => (v.fromId !== undefined) !== (v.date !== undefined), {
+    message: 'Entweder eine Strecke oder ein Tag',
+    path: ['date'],
+  })
+  .refine((v) => v.polyline !== undefined || v.distanceMeters !== undefined, {
+    message: 'Linie oder Länge fehlt',
+    path: ['distanceMeters'],
+  })
+  .refine((v) => (v.source === 'manual') === (v.polyline === undefined), {
+    message: 'Nur eine von Hand eingetragene Länge kommt ohne Linie',
+    path: ['polyline'],
+  });
+export type CreateTrackInput = z.infer<typeof createTrackSchema>;
+
+/** A day's numbers typed by hand; null clears one. */
+export const dayMetricsSchema = z
+  .object({
+    steps: z.number().int().min(0).max(200_000).nullable(),
+    distanceMeters: z.number().finite().min(0).max(1_000_000).nullable(),
+    sleepStart: localDateTimeSchema.nullable(),
+    sleepEnd: localDateTimeSchema.nullable(),
+  })
+  .partial();
+export type DayMetricsInput = z.infer<typeof dayMetricsSchema>;
+
+const importedTimes = { startAt: localDateTimeSchema, endAt: localDateTimeSchema };
+
+/** What the browser read from export files (see ImportPayload). */
+export const importSchema = z.object({
+  source: z.enum(['samsung', 'fit', 'timeline']),
+  days: z
+    .array(
+      z.object({
+        date: isoDateSchema,
+        steps: z.number().int().min(0).max(200_000).optional(),
+        distanceMeters: z.number().finite().min(0).max(1_000_000).optional(),
+        sleepStart: localDateTimeSchema.optional(),
+        sleepEnd: localDateTimeSchema.optional(),
+      }),
+    )
+    .max(MAX_IMPORT_DAYS),
+  tracks: z
+    .array(
+      z.object({
+        date: isoDateSchema,
+        kind: z.enum(MOVE_KINDS),
+        polyline: polylineSchema,
+        distanceMeters: meters,
+        durationSeconds: seconds.nullable(),
+        startAt: localDateTimeSchema.nullable(),
+        endAt: localDateTimeSchema.nullable(),
+      }),
+    )
+    .max(MAX_IMPORT_TRACKS),
+  visits: z
+    .array(
+      z.object({
+        date: isoDateSchema,
+        name: shortText(200),
+        lat: z.number().min(-90).max(90),
+        lng: z.number().min(-180).max(180),
+        placeId: placeIdSchema.nullable(),
+        ...importedTimes,
+      }),
+    )
+    .max(MAX_IMPORT_VISITS),
+});
+export type ImportInput = z.infer<typeof importSchema>;

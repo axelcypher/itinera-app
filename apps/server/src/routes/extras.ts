@@ -102,6 +102,7 @@ export async function extrasRoutes(app: FastifyInstance, ctx: AppContext): Promi
     const existing = ctx.extras.findReservation(trip.id, idParam(request, 'reservationId'));
     if (!existing) throw notFound('Reservierung');
     ctx.extras.deleteReservation(existing.id);
+    ctx.activity.deleteLegTracksAt(trip.id, existing.id);
     return result(trip.id);
   });
 

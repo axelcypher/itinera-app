@@ -28,6 +28,7 @@
     "@vis.gl/react-google-maps": "^1.5.0",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
+    "fflate": "^0.8.2",
     "lucide-react": "^0.471.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

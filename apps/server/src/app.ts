@@ -23,6 +23,7 @@ import { PlacesService } from './places/service';
 import { authRoutes, SESSION_COOKIE, setSessionCookie } from './routes/auth';
 import { coverRoutes } from './routes/cover';
 import { exportRoutes } from './routes/export';
+import { activityRoutes } from './routes/activity';
 import { extrasRoutes } from './routes/extras';
 import { TOKEN_ROUTES } from './mcp/server';
 import { MCP_PATH, mcpRoutes } from './routes/mcp';
@@ -35,6 +36,7 @@ import { tokenRoutes } from './routes/tokens';
 import { SavedPlacesStore } from './saved/store';
 import { placesRoutes } from './routes/places';
 import { tripRoutes } from './routes/trips';
+import { TripActivityStore } from './trips/activity-store';
 import { TripExtrasStore } from './trips/extras-store';
 import { TripStore } from './trips/store';
 import { UploadStorage } from './uploads/storage';
@@ -143,6 +145,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     tokens: new ApiTokenStore(db),
     trips: new TripStore(db),
     extras: new TripExtrasStore(db),
+    activity: new TripActivityStore(db),
     places: new PlacesService(db, options.provider ?? createProvider(config), config.placesLanguage, app.log),
     saved: new SavedPlacesStore(db),
     photos: options.photos ?? (config.photos ? new ImmichLibrary(config.photos.url, config.photos.apiKey) : null),
@@ -281,6 +284,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     await placesRoutes(api, ctx);
     await tripRoutes(api, ctx);
     await extrasRoutes(api, ctx);
+    await activityRoutes(api, ctx);
     await exportRoutes(api, ctx);
     await photoRoutes(api, ctx);
     await coverRoutes(api, ctx);
