@@ -2,6 +2,8 @@
 
 import type { DayMetrics, Track, TrackSource } from './activity';
 import type { CostSplit } from './budget';
+import type { StageScheme } from './colors';
+import type { TransitPlan } from './transit';
 
 export const TRAVEL_MODES = ['DRIVE', 'WALK', 'BICYCLE', 'TRANSIT'] as const;
 export type TravelMode = (typeof TRAVEL_MODES)[number];
@@ -205,6 +207,10 @@ export interface Section {
    * stage before it (before the first stage it belongs to none). Always null for lists and checklists.
    */
   stageTitle: string | null;
+  /** Day sections: its own colour (#rrggbb); null takes the stage's scheme or the palette (see dayColors). */
+  color: string | null;
+  /** The day starting a stage: how the stage colours its days; null: each day by itself. */
+  stageScheme: StageScheme | null;
   position: number;
   travelMode: TravelMode;
   items: Item[];
@@ -428,6 +434,12 @@ export interface LegRoute {
    * from it instead of the route. Null: the route's.
    */
   track: { id: string; source: TrackSource } | null;
+  /**
+   * The leg by public transport on a network of our own (Tokyo, where Google has no transit): lines,
+   * transfers, an estimated time; time, distance and line above come from it unless set by hand or
+   * by the leg's own way. Null elsewhere, or for other modes.
+   */
+  transit: TransitPlan | null;
 }
 
 /** A leg between two consecutive places of a section. */

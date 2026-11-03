@@ -8,6 +8,7 @@ import type {
   MoveKind,
   Track,
   TrackSource,
+  TransitLineMatch,
   TripActivity,
   Visit,
 } from '@itinera/shared';
@@ -29,6 +30,7 @@ interface TrackRow {
   duration_seconds: number | null;
   start_at: string | null;
   end_at: string | null;
+  lines_json: string | null;
   created_at: string;
 }
 
@@ -71,6 +73,7 @@ const toTrack = (row: TrackRow): Track => ({
   durationSeconds: row.duration_seconds,
   startAt: row.start_at,
   endAt: row.end_at,
+  lines: row.lines_json ? (JSON.parse(row.lines_json) as TransitLineMatch[]) : null,
   createdAt: row.created_at,
 });
 
@@ -146,6 +149,8 @@ export interface TrackValues {
   durationSeconds: number | null;
   startAt: string | null;
   endAt: string | null;
+  /** Lines a recorded ride ran along (Timeline imports in Tokyo). */
+  lines?: TransitLineMatch[] | null;
 }
 
 /** A stay to store, with what it matched: a planned place, or one of the trip's lodgings. */
@@ -194,8 +199,8 @@ export class TripActivityStore {
     this.db
       .prepare(
         `INSERT INTO tracks (id, trip_id, date, from_id, to_id, kind, source, name, polyline, distance_meters, duration_seconds,
-           start_at, end_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           start_at, end_at, lines_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -211,6 +216,7 @@ export class TripActivityStore {
         values.durationSeconds,
         values.startAt,
         values.endAt,
+        values.lines?.length ? JSON.stringify(values.lines) : null,
         now(),
       );
   }
@@ -270,9 +276,15 @@ export class TripActivityStore {
    * Stores an import. Day numbers (Samsung Health, Google Fit) go to that source's own rows, replacing
    * the fields the export has and keeping the others (a later file with only the sleep). A Timeline
    * import replaces the trip's earlier Timeline ways and stays, so importing again never doubles
-   * anything. matchVisit links a stay to the plan's place or a lodging it matches.
+   * anything. matchVisit links a stay to the plan's place or a lodging it matches; linesOf names the
+   * lines a recorded ride ran along.
    */
-  importData(tripId: string, input: ImportInput, matchVisit: (visit: ImportInput['visits'][number]) => VisitMatch): void {
+  importData(
+    tripId: string,
+    input: ImportInput,
+    matchVisit: (visit: ImportInput['visits'][number]) => VisitMatch,
+    linesOf: (track: ImportInput['tracks'][number]) => TransitLineMatch[] | null = () => null,
+  ): void {
     this.db.transaction(() => {
       if (input.source !== 'timeline') {
         for (const day of input.days) {
@@ -288,7 +300,14 @@ export class TripActivityStore {
       }
       this.clearTimeline(tripId);
       for (const track of input.tracks) {
-        this.insertTrack(tripId, randomUUID(), { ...track, fromId: null, toId: null, source: 'timeline', name: '' });
+        this.insertTrack(tripId, randomUUID(), {
+          ...track,
+          fromId: null,
+          toId: null,
+          source: 'timeline',
+          name: '',
+          lines: linesOf(track),
+        });
       }
       const insertVisit = this.db.prepare(
         `INSERT INTO visits (id, trip_id, date, name, lat, lng, place_id, item_id, at_lodging, start_at, end_at, created_at)

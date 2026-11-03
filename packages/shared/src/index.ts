@@ -11,3 +11,5 @@ export * from './stats';
 export * from './stages';
 export * from './budget';
 export * from './activity';
+export * from './transit';
+export * from './colors';

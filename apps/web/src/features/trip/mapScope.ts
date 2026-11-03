@@ -34,3 +34,12 @@ export function mapScope(trip: { sections: Section[] }, filter: MapFilter | null
 
 /** Whether the map shows the section's places. */
 export const inScope = (scope: MapScope | null, sectionId: string) => !scope || scope.sectionIds.has(sectionId);
+
+/**
+ * The day whose route stands out among those shown: today's, else (or while today's is not shown) the
+ * picked place's. None with a single day shown, where there is nothing to stand out from.
+ */
+export function focusDayOf(shownIds: readonly string[], todayId?: string, pickedId?: string): string | null {
+  if (shownIds.length < 2) return null;
+  return [todayId, pickedId].find((id) => id !== undefined && shownIds.includes(id)) ?? null;
+}

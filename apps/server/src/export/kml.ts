@@ -1,4 +1,4 @@
-import { RESERVATION_TYPE_LABELS, type PlaceSnapshot, type Section, type TripDetail } from '@itinera/shared';
+import { dayColors, RESERVATION_TYPE_LABELS, type PlaceSnapshot, type Section, type TripDetail } from '@itinera/shared';
 
 // KML 2.2 export for Google Earth and Google My Maps: one folder per day and list, the places as
 // numbered points with their notes and times, each day's order as a line, and the booked places.
@@ -6,10 +6,9 @@ import { RESERVATION_TYPE_LABELS, type PlaceSnapshot, type Section, type TripDet
 // and lines. Booking notes and the trip's notes stay out: a map is often shared, and they tend to
 // hold codes and names.
 
-/** The planner's day colours (see the web app), as KML's aabbggrr. */
-const DAY_COLORS = ['f75940', '2f80ed', '27ae60', '9b51e0', 'f2994a', 'e0457b', '00a3a3', '5b6ee1', 'b5832a', 'd64545'];
-const LIST_COLOR = '475569';
-const kmlColor = (rgb: string) => `ff${rgb.slice(4, 6)}${rgb.slice(2, 4)}${rgb.slice(0, 2)}`;
+const LIST_COLOR = '#475569';
+/** #rrggbb as KML's aabbggrr. */
+const kmlColor = (hex: string) => `ff${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}`;
 /** A white pin that both Google Earth and My Maps tint with the style colour. */
 const PIN_ICON = 'https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png';
 const iconStyle = (color: string) => `<IconStyle><color>${color}</color><Icon><href>${PIN_ICON}</href></Icon></IconStyle>`;
@@ -51,18 +50,20 @@ function placemark(name: string, place: PlaceSnapshot, style: string, descriptio
 
 export function tripToKml(trip: TripDetail): string {
   const days = trip.sections.filter((s) => s.type === 'day');
+  // The planner's day colours (own colours and stage schemes included): one style per day.
+  const colors = dayColors(trip.sections);
   const styles = [
-    ...DAY_COLORS.map(
-      (rgb, i) =>
-        `<Style id="day-${i}">${iconStyle(kmlColor(rgb))}<LineStyle><color>${kmlColor(rgb)}</color><width>4</width></LineStyle></Style>`,
-    ),
+    ...days.map((day, i) => {
+      const color = kmlColor(colors.get(day.id)!);
+      return `<Style id="day-${i}">${iconStyle(color)}<LineStyle><color>${color}</color><width>4</width></LineStyle></Style>`;
+    }),
     `<Style id="list">${iconStyle(kmlColor(LIST_COLOR))}</Style>`,
     `<Style id="lodging">${iconStyle('ff282320')}</Style>`,
   ];
 
   const folders = trip.sections.map((section) => {
     const dayIndex = section.type === 'day' ? days.indexOf(section) : -1;
-    const style = dayIndex >= 0 ? `day-${dayIndex % DAY_COLORS.length}` : 'list';
+    const style = dayIndex >= 0 ? `day-${dayIndex}` : 'list';
     const places = section.items.filter((i) => i.place);
     if (places.length === 0) return '';
     const marks = places.map((item, n) => {

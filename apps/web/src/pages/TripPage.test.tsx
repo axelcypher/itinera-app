@@ -149,6 +149,7 @@ describe('TripPage', () => {
               fallbackMode: null,
               manual: false,
               track: null,
+              transit: null,
             },
           ],
         }),
@@ -240,6 +241,7 @@ describe('TripPage', () => {
             ...timing,
             manual: false,
             track: null,
+            transit: null,
           },
         ],
         start: params.get('startLodging')
@@ -263,6 +265,7 @@ describe('TripPage', () => {
               ...timing,
               manual: false,
               track: null,
+              transit: null,
             }
           : null,
       });
@@ -390,6 +393,7 @@ describe('TripPage', () => {
         fallbackMode: null,
         manual: false,
         track: null,
+        transit: null,
       };
       renderTrip(
         trip,
@@ -544,6 +548,26 @@ describe('TripPage', () => {
     const line = screen.getByText('Hotel Baixa').closest('button')!;
     expect(line).toHaveTextContent('auf 2 Personen geteilt');
     expect(line).toHaveTextContent(/von 200/);
+  });
+
+  it('shows the steps and the distance on foot in the day, from the step counter where there is one', async () => {
+    const trip = buildTrip();
+    trip.dayMetrics = [
+      {
+        date: '2026-05-01',
+        steps: 12345,
+        distanceMeters: 8500,
+        sleepStart: null,
+        sleepEnd: null,
+        sources: ['samsung'],
+        typed: null,
+      },
+    ];
+    renderTrip(trip, () => json(trip));
+    const day = screen.getByRole('region', { name: /Tag 1, Freitag, 1\. Mai/ });
+    const line = await within(day).findByText(/12\.345 Schritte/);
+    expect(line).toHaveTextContent('12.345 Schritte · 8,5 km zu Fuß');
+    expect(line).toHaveAttribute('title', 'Gemessen (Schrittzähler)');
   });
 
   it('opens a reservation from the day plan', async () => {

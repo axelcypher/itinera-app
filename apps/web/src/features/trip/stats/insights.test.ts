@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DayMetrics, RouteSegment, SectionRoute, Track, Visit } from '@itinera/shared';
+import { encodePolyline, type DayMetrics, type RouteSegment, type SectionRoute, type Track, type Visit } from '@itinera/shared';
 import { item, place, section, trip as makeTrip } from '../../../test/fixtures';
 import { minutesBetween, tripExperiences, tripMovement, tripPlaces, tripRhythm } from './insights';
 
@@ -14,6 +14,7 @@ const leg = (from: string, to: string, overrides: Partial<RouteSegment> = {}): R
   fallbackMode: null,
   manual: false,
   track: null,
+  transit: null,
   ...overrides,
 });
 
@@ -30,6 +31,7 @@ const way = (date: string, overrides: Partial<Track> = {}): Track => ({
   durationSeconds: 1200,
   startAt: `${date}T09:00`,
   endAt: `${date}T09:20`,
+  lines: null,
   createdAt: '',
   ...overrides,
 });
@@ -114,9 +116,13 @@ describe('tripMovement', () => {
       { group: 'walk', meters: 1000 },
       { group: 'transit', meters: 5000 },
     ]);
-    expect(d2!.byGroup.map((g) => g.group)).toEqual(['walk', 'flight']);
-    expect(d3).toMatchObject({ meters: 0, steps: null, byGroup: [] });
-    expect(movement.totals.map((t) => t.group)).toEqual(['walk', 'transit', 'flight']);
+    expect(d1).toMatchObject({ walkedMeters: 1000, walkedMeasured: false, flightMeters: 0 });
+    // The flight is no distance travelled: counted apart.
+    expect(d2).toMatchObject({ meters: 500, flightMeters: 8_000_000 });
+    expect(d2!.byGroup.map((g) => g.group)).toEqual(['walk']);
+    expect(d3).toMatchObject({ meters: 0, steps: null, byGroup: [], walkedMeters: 0 });
+    expect(movement.totals.map((t) => t.group)).toEqual(['walk', 'transit']);
+    expect(movement).toMatchObject({ meters: 6500, flightMeters: 8_000_000 });
   });
 
   it('takes recorded ways instead of the plan on a day with Timeline, and counted steps over estimates', () => {
@@ -138,6 +144,9 @@ describe('tripMovement', () => {
       steps: 15234,
       stepsEstimated: false,
       measuredMeters: 11000,
+      // The step counter's distance is what was walked.
+      walkedMeters: 11000,
+      walkedMeasured: true,
     });
     // A GPX way of a day without Timeline adds to the plan (the third day has none).
     expect(movement.days[2]).toMatchObject({ source: 'planned', meters: 4000, steps: 5300, stepsEstimated: true });
@@ -158,12 +167,62 @@ describe('tripMovement', () => {
       ...route,
       segments: [route.segments[0]!, { ...flight, distanceMeters: 6_700_000, track: { id: 't', source: 'manual' } }],
     });
-    expect(tripMovement(trip, none, routes).days[1]!.byGroup.map((g) => g.group)).toEqual(['walk', 'flight']);
+    expect(tripMovement(trip, none, routes).days[1]).toMatchObject({ meters: 500, flightMeters: 6_700_000 });
     routes.set(day2.id, {
       ...route,
       segments: [route.segments[0]!, { ...flight, estimated: false, polyline: 'abc', track: { id: 't', source: 'drawn' } }],
     });
     expect(tripMovement(trip, none, routes).days[1]!.byGroup.map((g) => g.group)).toEqual(['walk', 'car']);
+  });
+
+  it('adds up the rail lines ridden: recorded rides on their days, else the planned rides', () => {
+    const { trip, day1, day2, routes } = buildTrip();
+    const ginza = { lineId: 'ginza', lineName: '銀座線', lineNameEn: 'Ginza Line', operator: 'Tokyo Metro', color: '#ff9500' };
+    const ride = (lineId: string, polyline: string) => ({
+      ...ginza,
+      lineId,
+      kind: 'subway' as const,
+      fromStation: 'Shibuya',
+      toStation: 'Asakusa',
+      stops: 3,
+      minutes: 10,
+      polyline,
+    });
+    const plan = (rides: ReturnType<typeof ride>[]) => ({
+      network: 'tokyo' as const,
+      minutes: 20,
+      walkMeters: 300,
+      rides,
+      polyline: 'abc',
+      distanceMeters: 5000,
+    });
+    // About 1.1 km of track each; a drawn leg knows no lines.
+    const track = encodePolyline([
+      { lat: 35.68, lng: 139.76 },
+      { lat: 35.69, lng: 139.76 },
+    ]);
+    const day2Route = routes.get(day2.id)!;
+    routes.set(day2.id, {
+      ...day2Route,
+      segments: [
+        { ...day2Route.segments[0]!, mode: 'TRANSIT', transit: plan([ride('ginza', track), ride('yamanote', track)]) },
+        { ...day2Route.segments[1]!, transit: plan([ride('oedo', track)]), track: { id: 't', source: 'drawn' } },
+      ],
+    });
+    const tracks = [
+      way('2026-05-01', {
+        kind: 'subway',
+        lines: [{ ...ginza, meters: 4000 }],
+      }),
+    ];
+    const movement = tripMovement(trip, { tracks, visits: [] }, routes);
+    expect(movement.days.find((d) => d.section === day1)!.byLine).toEqual([
+      { key: 'ginza', name: 'Ginza Line', operator: 'Tokyo Metro', color: '#ff9500', meters: 4000 },
+    ]);
+    expect(movement.byLine.map((l) => [l.key, Math.round(l.meters / 100) * 100])).toEqual([
+      ['ginza', 5100],
+      ['yamanote', 1100],
+    ]);
   });
 });
 

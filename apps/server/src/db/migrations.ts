@@ -427,4 +427,18 @@ export const migrations: Migration[] = [
       CREATE INDEX visits_item ON visits(item_id);
     `,
   },
+  {
+    id: 19,
+    name: 'day colours, lines of recorded rides',
+    sql: `
+      -- A day's own colour (#rrggbb, lower case); NULL takes its stage's scheme or the palette.
+      ALTER TABLE sections ADD COLUMN color TEXT
+        CHECK (color IS NULL OR (type = 'day' AND color GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'));
+      -- On the day starting a stage: how the stage colours its days (shades of one colour, or matching ones).
+      ALTER TABLE sections ADD COLUMN stage_scheme TEXT
+        CHECK (stage_scheme IS NULL OR (stage_scheme IN ('shades', 'harmony') AND stage_title IS NOT NULL));
+      -- A recorded ride on rails, assigned to the lines of a network of ours (Tokyo) at import: JSON.
+      ALTER TABLE tracks ADD COLUMN lines_json TEXT;
+    `,
+  },
 ];

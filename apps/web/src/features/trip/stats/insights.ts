@@ -2,8 +2,10 @@ import {
   activityGroup,
   addDays,
   cuisine,
+  decodePolyline,
   FLIGHT_ESTIMATE_METERS,
   hasPlace,
+  lineLength,
   MODE_KINDS,
   plannedHours,
   type ActivityGroup,
@@ -94,22 +96,43 @@ export interface DayMovement {
   dayNumber: number;
   /** recorded: ways from Google Maps Timeline; planned: the plan's legs (and ways added to the day). */
   source: 'recorded' | 'planned';
-  /** Metres per group, only groups with any. */
+  /** Metres per group on the ground, only groups with any; flights are left out (see flightMeters). */
   byGroup: { group: MoveGroup; meters: number }[];
   meters: number;
-  /** The plan's legs are still loading for this day. */
+  /** Flown that day: not part of the distance travelled. */
+  flightMeters: number;
+  /** Walked that day: measured by a step counter where imported or typed, else the ways on foot. */
+  walkedMeters: number;
+  walkedMeasured: boolean;
+  /** The plan's legs (or the activity) are still loading for this day. */
   loading: boolean;
   /** Steps counted (Samsung Health, Google Fit, typed); otherwise estimated from the distance walked. */
   steps: number | null;
   stepsEstimated: boolean;
   /** The distance a step counter measured (walking and running), when imported or typed. */
   measuredMeters: number | null;
+  /** Rail lines ridden (Tokyo): recorded rides matched to lines, or the plan's rides. */
+  byLine: LineDistance[];
+}
+
+/** How far a line was ridden. */
+export interface LineDistance {
+  key: string;
+  name: string;
+  operator: string | null;
+  color: string | null;
+  meters: number;
 }
 
 export interface Movement {
   days: DayMovement[];
+  /** On the ground, by group; flights are left out. */
   totals: { group: MoveGroup; meters: number }[];
   meters: number;
+  /** Flown over the whole trip, said beside the distance. */
+  flightMeters: number;
+  /** Rail lines ridden over the trip, longest first. */
+  byLine: LineDistance[];
   /** Days whose ways are recorded rather than planned. */
   recordedDays: number;
 }
@@ -125,56 +148,112 @@ const legGroup = (leg: LegRoute): MoveGroup =>
     : moveGroup(MODE_KINDS[leg.mode]);
 
 /**
- * How far each day went, by group. A day with Timeline ways counts those only (what really happened,
- * a hike on it included); any other day counts its plan's legs (as the routes have them, own ways of
- * legs included) plus the ways added to it (a hike from a GPX file).
+ * How far a day went, by group. A day with Timeline ways counts those only (what really happened, a
+ * hike on it included); any other day counts its plan's legs (as the route has them, own ways of legs
+ * included) plus the ways added to it (a hike from a GPX file). Flights are counted apart: flying is
+ * no distance travelled in the sense of the day.
  */
+export function dayMovement(
+  trip: Pick<TripDetail, 'reservations' | 'dayMetrics'>,
+  section: Section & { date: string },
+  dayNumber: number,
+  /** Undefined while it loads: the day counts as loading. */
+  loadedActivity: TripActivity | undefined,
+  route: SectionRoute | undefined,
+): DayMovement {
+  const activity = loadedActivity ?? NO_ACTIVITY;
+  const metrics = trip.dayMetrics.find((m) => m.date === section.date);
+  const ways = activity.tracks.filter((t) => t.date === section.date);
+  const recorded = ways.some((t) => t.source === 'timeline');
+  const sums = new Map<MoveGroup, number>();
+  const add = (group: MoveGroup, meters: number) => sums.set(group, (sums.get(group) ?? 0) + meters);
+  // A day with fewer than two places and no lodging leg has no route to wait for.
+  const needsRoute = section.items.filter(hasPlace).length > 1 || !!route;
+  const lines = new Map<string, LineDistance>();
+  const addLine = (line: Omit<LineDistance, 'meters' | 'key'> & { lineId: string }, meters: number) => {
+    const known = lines.get(line.lineId) ?? {
+      key: line.lineId,
+      name: line.name,
+      operator: line.operator,
+      color: line.color,
+      meters: 0,
+    };
+    known.meters += meters;
+    lines.set(line.lineId, known);
+  };
+  if (!recorded && route) {
+    for (const leg of dayLegs(trip, section, section.items, route).all) {
+      add(legGroup(leg), leg.distanceMeters);
+      // A leg's own way says nothing about lines: only the network's plan does.
+      if (leg.transit && !leg.track) {
+        for (const ride of leg.transit.rides) {
+          addLine(
+            { lineId: ride.lineId, name: ride.lineNameEn ?? ride.lineName, operator: ride.operator, color: ride.color },
+            lineLength(decodePolyline(ride.polyline)),
+          );
+        }
+      }
+    }
+  }
+  for (const way of ways) {
+    if ((way.source === 'timeline') !== recorded) continue;
+    add(moveGroup(way.kind), way.distanceMeters);
+    for (const line of way.lines ?? []) addLine({ ...line, name: line.lineNameEn ?? line.lineName }, line.meters);
+  }
+  const flightMeters = sums.get('flight') ?? 0;
+  sums.delete('flight');
+  const byGroup = [...sums]
+    .map(([group, meters]) => ({ group, meters }))
+    .sort((a, b) => MOVE_GROUPS.indexOf(a.group) - MOVE_GROUPS.indexOf(b.group));
+  const onFoot = sums.get('walk') ?? 0;
+  const measured = metrics?.distanceMeters ?? null;
+  const counted = metrics?.steps ?? null;
+  return {
+    section,
+    date: section.date,
+    dayNumber,
+    source: recorded ? 'recorded' : 'planned',
+    byGroup,
+    meters: byGroup.reduce((sum, g) => sum + g.meters, 0),
+    flightMeters,
+    walkedMeters: measured ?? onFoot,
+    walkedMeasured: measured !== null,
+    loading: !loadedActivity || (!recorded && needsRoute && !route),
+    steps: counted ?? (onFoot > 0 ? Math.round(((onFoot / 1000) * STEPS_PER_KM) / 100) * 100 : null),
+    stepsEstimated: counted === null && onFoot > 0,
+    measuredMeters: measured,
+    byLine: [...lines.values()].sort((a, b) => b.meters - a.meters),
+  };
+}
+
+/** Line distances added up per line, longest first. */
+function sumLines(parts: LineDistance[]): LineDistance[] {
+  const lines = new Map<string, LineDistance>();
+  for (const part of parts) {
+    const known = lines.get(part.key);
+    if (known) known.meters += part.meters;
+    else lines.set(part.key, { ...part });
+  }
+  return [...lines.values()].sort((a, b) => b.meters - a.meters);
+}
+
+/** How far each day went (see dayMovement), and the trip's distance per group. */
 export function tripMovement(
   trip: TripDetail,
   /** Undefined while it loads: the days count as loading. */
   loadedActivity: TripActivity | undefined,
   routes: Map<string, SectionRoute | undefined>,
 ): Movement {
-  const activity = loadedActivity ?? NO_ACTIVITY;
-  const metrics = new Map(trip.dayMetrics.map((m) => [m.date, m]));
+  const days = daysOf(trip).map((section, i) => dayMovement(trip, section, i + 1, loadedActivity, routes.get(section.id)));
   const totals = new Map<MoveGroup, number>();
-  let recordedDays = 0;
-  const days = daysOf(trip).map((section, i): DayMovement => {
-    const ways = activity.tracks.filter((t) => t.date === section.date);
-    const recorded = ways.some((t) => t.source === 'timeline');
-    const sums = new Map<MoveGroup, number>();
-    const add = (group: MoveGroup, meters: number) => sums.set(group, (sums.get(group) ?? 0) + meters);
-    const route = routes.get(section.id);
-    // A day with fewer than two places and no lodging leg has no route to wait for.
-    const needsRoute = section.items.filter(hasPlace).length > 1 || !!route;
-    if (!recorded && route)
-      for (const leg of dayLegs(trip, section, section.items, route).all) add(legGroup(leg), leg.distanceMeters);
-    for (const way of ways) if ((way.source === 'timeline') === recorded) add(moveGroup(way.kind), way.distanceMeters);
-    if (recorded) recordedDays++;
-    const byGroup = [...sums]
-      .map(([group, meters]) => ({ group, meters }))
-      .sort((a, b) => MOVE_GROUPS.indexOf(a.group) - MOVE_GROUPS.indexOf(b.group));
-    for (const { group, meters } of byGroup) totals.set(group, (totals.get(group) ?? 0) + meters);
-    const walked = sums.get('walk') ?? 0;
-    const counted = metrics.get(section.date)?.steps ?? null;
-    return {
-      section,
-      date: section.date,
-      dayNumber: i + 1,
-      source: recorded ? 'recorded' : 'planned',
-      byGroup,
-      meters: byGroup.reduce((sum, g) => sum + g.meters, 0),
-      loading: !loadedActivity || (!recorded && needsRoute && !route),
-      steps: counted ?? (walked > 0 ? Math.round(((walked / 1000) * STEPS_PER_KM) / 100) * 100 : null),
-      stepsEstimated: counted === null && walked > 0,
-      measuredMeters: metrics.get(section.date)?.distanceMeters ?? null,
-    };
-  });
+  for (const day of days) for (const { group, meters } of day.byGroup) totals.set(group, (totals.get(group) ?? 0) + meters);
   return {
     days,
     totals: MOVE_GROUPS.flatMap((group) => (totals.get(group) ? [{ group, meters: totals.get(group)! }] : [])),
     meters: days.reduce((sum, d) => sum + d.meters, 0),
-    recordedDays,
+    flightMeters: days.reduce((sum, d) => sum + d.flightMeters, 0),
+    byLine: sumLines(days.flatMap((d) => d.byLine)),
+    recordedDays: days.filter((d) => d.source === 'recorded').length,
   };
 }
 

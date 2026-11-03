@@ -42,6 +42,8 @@ const section = (id: string, type: Section['type'], date: string | null, items: 
   subtitle: '',
   date,
   stageTitle: null,
+  color: null,
+  stageScheme: null,
   position: 0,
   travelMode: 'WALK',
   items: items.map((item) => ({ ...item, sectionId: id })),

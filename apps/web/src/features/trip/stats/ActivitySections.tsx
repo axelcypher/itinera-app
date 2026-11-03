@@ -5,6 +5,7 @@ import { useQueries } from '@tanstack/react-query';
 import {
   encodePolyline,
   MOVE_KINDS,
+  TRANSIT_ATTRIBUTION,
   type MoveKind,
   type SectionRoute,
   type Track,
@@ -37,6 +38,9 @@ import {
 import { Bar, BarRow, Block, ROW_GRID, Tile } from './parts';
 
 const count = (n: number) => n.toLocaleString('de-DE');
+
+/** Lines listed per trip; the rest are short rides. */
+const LINES_SHOWN = 12;
 
 /** "07:10", past midnight "00:40 (+1)". */
 export function clock(minutes: number): string {
@@ -216,7 +220,11 @@ export function MovementSection({
   return (
     <Section id="stats-movement" title="Unterwegs">
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Tile label="Zurückgelegt" value={formatDistance(movement.meters)} />
+        <Tile
+          label="Zurückgelegt"
+          value={formatDistance(movement.meters)}
+          detail={movement.flightMeters > 0 ? `ohne Flüge (${formatDistance(movement.flightMeters)})` : undefined}
+        />
         {movement.days.length > 0 && (
           <Tile
             label="Pro Reisetag"
@@ -258,9 +266,36 @@ export function MovementSection({
         </Block>
       )}
 
+      {movement.byLine.length > 0 && (
+        <Block
+          title="Je Linie"
+          note={`Bahnfahrten in Tokio: aus der Zeitachse den Linien zugeordnet (Zeitachsen von vor dieser Funktion erst nach erneutem Import), sonst die geplanten Verbindungen. Bahnnetz ${TRANSIT_ATTRIBUTION}.`}
+        >
+          <ul>
+            {movement.byLine.slice(0, LINES_SHOWN).map((line) => (
+              <BarRow
+                key={line.key}
+                label={line.name}
+                amount={line.meters}
+                max={movement.byLine[0]!.meters}
+                value={formatDistance(line.meters)}
+                hint={line.operator ?? undefined}
+                marker={
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full border border-gray-300"
+                    style={{ backgroundColor: line.color ?? 'transparent' }}
+                    aria-hidden
+                  />
+                }
+              />
+            ))}
+          </ul>
+        </Block>
+      )}
+
       <Block
         title="Je Tag"
-        note="Tage mit Google-Maps-Zeitachse zählen nur die aufgezeichneten Wege, die anderen die Strecken des Plans (mit eigenen Wegen) und hinzugefügte Wege (GPX, gezeichnet). Ein Tag öffnet sich zum Aufschlüsseln und für eigene Wege."
+        note="Flüge zählen nicht mit. Tage mit Google-Maps-Zeitachse zählen nur die aufgezeichneten Wege, die anderen die Strecken des Plans (mit eigenen Wegen) und hinzugefügte Wege (GPX, gezeichnet). Ein Tag öffnet sich zum Aufschlüsseln und für eigene Wege."
       >
         <ul>
           {movement.days.map((day) => {

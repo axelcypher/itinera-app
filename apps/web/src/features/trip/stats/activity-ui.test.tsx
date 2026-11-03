@@ -130,6 +130,7 @@ describe('leg ways', () => {
       durationSeconds: null,
       startAt: null,
       endAt: null,
+      lines: null,
       createdAt: '',
     };
     rerender(
@@ -322,6 +323,7 @@ describe('StatisticsView', () => {
           durationSeconds: 900,
           startAt: '2026-05-01T08:15',
           endAt: '2026-05-01T08:30',
+          lines: null,
           createdAt: '',
         },
       ],

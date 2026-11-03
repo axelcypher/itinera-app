@@ -7,6 +7,7 @@ import type { Reservation, TripDetail } from '@itinera/shared';
 import { ToastProvider } from '../../components/ui/Toast';
 import { keys } from '../../lib/queries';
 import { item, place, section, trip as makeTrip } from '../../test/fixtures';
+import { DAY_COLORS } from '../../lib/sections';
 import { MONOCHROME_STYLE } from './mapStyles/monochrome';
 import { TripMap } from './TripMap';
 import { TripUiProvider, useTripUi } from './TripUi';
@@ -351,6 +352,55 @@ describe('TripMap', () => {
     fakeMap.getBounds.mockReturnValue({ contains: () => true });
   });
 
+  it('makes the current day’s route stand out: today, else the day of the place picked', async () => {
+    const trip = buildTrip();
+    const day1 = trip.sections[1]!;
+    const day2 = section({ type: 'day', date: '2026-05-02', title: '' });
+    day2.items = [
+      item(day2.id, { place: place('Pena', 38.787, -9.39) }),
+      item(day2.id, { place: place('Regaleira', 38.796, -9.396) }),
+    ];
+    trip.sections.push(day2);
+    const legOf = (day: typeof day1) => ({
+      fromItemId: day.items[0]!.id,
+      toItemId: day.items[1]!.id,
+      mode: 'DRIVE',
+      durationSeconds: 600,
+      distanceMeters: 4000,
+      polyline: day === day1 ? '_p~iF~ps|U_ulLnnqC' : 'abcdEfghI',
+      estimated: false,
+      fallbackMode: null,
+      manual: false,
+      track: null,
+      transit: null,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/activity')) return json({ tracks: [], visits: [] });
+        const day = [day1, day2].find((d) => url.includes(`/sections/${d.id}/route`));
+        return json({ sectionId: '', mode: 'DRIVE', segments: day ? [legOf(day)] : [] });
+      }),
+    );
+    renderMap(trip);
+    await waitFor(() => expect(livePolylines.size).toBe(2));
+    const weights = () => [...livePolylines.values()].map((o) => o?.strokeWeight).sort();
+    // Before the trip, nothing picked: all alike.
+    expect(weights()).toEqual([4, 4]);
+    act(() => ui.selectItem(day2.items[0]!.id));
+    await waitFor(() => expect(weights()).toEqual([3, 7]));
+    const focus = [...livePolylines.values()].find((o) => o?.strokeWeight === 7)!;
+    expect(focus.strokeColor).toBe(DAY_COLORS[1]);
+    expect(focus.zIndex).toBeGreaterThan([...livePolylines.values()].find((o) => o?.strokeWeight === 3)!.zIndex!);
+    // While the trip runs, today wins over the place picked.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-05-01T10:00:00Z'));
+    act(() => ui.selectItem(day2.items[1]!.id));
+    const focused = () => [...livePolylines.values()].find((o) => o?.strokeWeight === 7)?.strokeColor;
+    await waitFor(() => expect(focused()).toBe(DAY_COLORS[0]));
+    vi.useRealTimers();
+  });
+
   it('shows a stage alone: its days’ markers and lines, fitted to them; a stage that goes shows everything again', async () => {
     const trip = buildTrip();
     const day1 = trip.sections[1]!;
@@ -374,6 +424,7 @@ describe('TripMap', () => {
       fallbackMode: null,
       manual: false,
       track: null,
+      transit: null,
     });
     vi.stubGlobal(
       'fetch',
@@ -441,6 +492,7 @@ describe('TripMap', () => {
       fallbackMode: null,
       manual: false,
       track: null,
+      transit: null,
     });
     const segments = [leg(doha, castelo!), leg(castelo!, alfama!)];
     vi.stubGlobal(
@@ -535,6 +587,7 @@ describe('TripMap', () => {
         fallbackMode: null,
         manual: false,
         track: null,
+        transit: null,
       };
       vi.stubGlobal(
         'fetch',

@@ -15,12 +15,15 @@ import {
   type Trip,
 } from '@itinera/shared';
 import { idParam, requireTrip, tripResult, type AppContext } from '../context';
+import { matchLines, transitArea } from '../transit';
 import { badRequest, notFound, parse } from '../http/errors';
 
 /** A Timeline import of a long trip with its paths: well above the default body limit. */
 const IMPORT_BODY_LIMIT = 16 * 1024 * 1024;
 /** A stay this close to a planned place of its day is that place. */
 const VISIT_MATCH_METERS = 150;
+/** Recorded kinds that ride on rails (or may: plain transit), worth matching to lines. */
+const RAIL_KINDS = new Set(['train', 'subway', 'tram', 'transit']);
 /** Closer than to a place: in a city the restaurant next door is no night at the hotel. */
 const LODGING_MATCH_METERS = 50;
 
@@ -137,7 +140,15 @@ export async function activityRoutes(app: FastifyInstance, ctx: AppContext): Pro
       if (lodgingMeters !== null && (!best || lodgingMeters <= best.meters)) return { itemId: null, atLodging: true };
       return { itemId: best?.id ?? null, atLodging: false };
     };
-    ctx.activity.importData(trip.id, kept, matchVisit);
+    // Rides on rails in a network of ours (Tokyo): the lines they ran along, for the statistics.
+    const linesOf = (track: ImportInput['tracks'][number]) => {
+      if (!RAIL_KINDS.has(track.kind)) return null;
+      const points = decodePolyline(track.polyline);
+      if (!points.some((p) => transitArea(p))) return null;
+      const lines = matchLines(points);
+      return lines.length > 0 ? lines : null;
+    };
+    ctx.activity.importData(trip.id, kept, matchVisit, linesOf);
     return result(trip.id);
   });
 

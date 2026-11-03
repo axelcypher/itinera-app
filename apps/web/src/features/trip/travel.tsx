@@ -16,6 +16,7 @@ import {
 import { Menu } from '../../components/ui/Menu';
 import { formatDistance, formatDuration } from '../../lib/format';
 import { LegWay, type LegWayProps } from './LegWay';
+import { TransitRides } from './TransitRides';
 
 export const TRAVEL_MODE_INFO: Record<TravelMode, { label: string; icon: LucideIcon }> = {
   DRIVE: { label: 'Auto', icon: Car },
@@ -116,7 +117,7 @@ export function TravelLeg({
   const stale = loading || (!manual && segment.manual);
   const duration = manual
     ? formatDuration(legMinutes * 60)
-    : `${segment.estimated ? 'ca. ' : ''}${formatDuration(segment.durationSeconds)}`;
+    : `${segment.estimated || segment.transit ? 'ca. ' : ''}${formatDuration(segment.durationSeconds)}`;
   // Google has no time of its own for this leg: point to where the real one is.
   const unsure = !manual && !stale && (!!segment.fallbackMode || segment.estimated);
   const flight = isFlightEstimate(segment.estimated, from, to);
@@ -335,6 +336,7 @@ export function TravelLeg({
           <ExternalLink className="h-3 w-3" aria-hidden />
         </a>
       </div>
+      {segment.transit && !stale && <TransitRides plan={segment.transit} />}
       {unsure && !editing && (
         <p className="mt-0.5">
           {segment.fallbackMode

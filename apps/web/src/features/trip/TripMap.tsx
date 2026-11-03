@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import {
   AdvancedMarker,
@@ -11,6 +11,7 @@ import {
 import { BedDouble, Flag, Loader2, MapPinOff, Plus, Scan, Star, X } from 'lucide-react';
 import clsx from 'clsx';
 import {
+  TRANSIT_ATTRIBUTION,
   dayGroups,
   decodePolyline,
   encodePolyline,
@@ -29,10 +30,10 @@ import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { errorMessage } from '../../lib/api';
 import { formatRating } from '../../lib/format';
 import { routeQueryOptions, useConfig, usePlaceDetails, useTripActivity } from '../../lib/queries';
-import { dayIndex, placeIdsInTrip, sectionColor, sectionLabel } from '../../lib/sections';
+import { dayIndex, placeIdsInTrip, sectionColor, sectionLabel, todayIn } from '../../lib/sections';
 import { dayLegs } from './dayLegs';
-import { DayWayLines, DrawToolbar, PathLine } from './MapWays';
-import { inScope, mapScope } from './mapScope';
+import { DayWayLines, DrawToolbar, LINE_STYLE, PathLine, type Emphasis } from './MapWays';
+import { focusDayOf, inScope, mapScope } from './mapScope';
 import { MONOCHROME_STYLE } from './mapStyles/monochrome';
 import { StatsPanel, StatsToggle, TripHeatmap, useMapStats } from './stats/MapStats';
 import { fallbackLabel } from './travel';
@@ -86,10 +87,25 @@ interface PolylineProps {
   color: string;
   /** Another mode's route stands in for the leg's own (the car route for transit). */
   fallback: boolean;
+  emphasis?: Emphasis;
 }
 
+/** A dashed or dotted pattern in a line's style: as light and as wide (relative to the normal line). */
+const styled = (pattern: typeof DASHES | typeof DOTS, style: (typeof LINE_STYLE)['normal']) => {
+  const lighter = style.opacity / LINE_STYLE.normal.opacity;
+  return {
+    ...pattern,
+    icon: {
+      ...pattern.icon,
+      scale: (pattern.icon.scale * style.weight) / LINE_STYLE.normal.weight,
+      strokeOpacity: pattern.icon.strokeOpacity * lighter,
+      ...('fillOpacity' in pattern.icon ? { fillOpacity: pattern.icon.fillOpacity * lighter } : {}),
+    },
+  };
+};
+
 /** One leg on the map. Decoding is memoised on the encoded string, so re-renders do not touch the map object. */
-function Polyline({ encoded, from, to, color, fallback }: PolylineProps) {
+function Polyline({ encoded, from, to, color, fallback, emphasis }: PolylineProps) {
   const map = useMap();
   const line = useRef<google.maps.Polyline | null>(null);
   const { lat: fromLat, lng: fromLng } = from;
@@ -118,14 +134,16 @@ function Polyline({ encoded, from, to, color, fallback }: PolylineProps) {
     // Estimated legs are straight lines: drawn dashed so they do not pass for real routes. A car route
     // standing in for transit follows the roads, but is dotted so it does not pass for a transit route.
     const pattern = !encoded ? DASHES : fallback ? DOTS : null;
+    const style = LINE_STYLE[emphasis ?? 'normal'];
     line.current?.setOptions({
       path,
       strokeColor: color,
-      strokeWeight: 4,
-      strokeOpacity: pattern ? 0 : 0.85,
-      icons: pattern ? [pattern] : [],
+      strokeWeight: style.weight,
+      strokeOpacity: pattern ? 0 : style.opacity,
+      icons: pattern ? [styled(pattern, style)] : [],
+      zIndex: style.zIndex,
     });
-  }, [path, color, encoded, fallback]);
+  }, [path, color, encoded, fallback, emphasis]);
   return null;
 }
 
@@ -506,7 +524,9 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     const between = [...shown.byItem.values()].flatMap((segment) => {
       const from = items.find((i) => i.id === segment.fromItemId)?.place;
       const to = items.find((i) => i.id === segment.toItemId)?.place;
-      return from && to ? [{ key: `${segment.fromItemId}-${segment.toItemId}`, segment, from, to, color }] : [];
+      return from && to
+        ? [{ key: `${segment.fromItemId}-${segment.toItemId}`, segment, from, to, color, sectionId: section.id }]
+        : [];
     });
     const drawn = (stop: LegStop) => stop.type === 'lodging' || items.some((i) => i.id === stop.id);
     const lodging = [shown.start, shown.end].flatMap((leg) =>
@@ -518,6 +538,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
               from: leg.ends.from.place,
               to: leg.ends.to.place,
               color,
+              sectionId: section.id,
             },
           ]
         : [],
@@ -526,6 +547,8 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   });
   const standIn = legs.find((l) => l.segment.polyline && l.segment.fallbackMode)?.segment;
   const estimated = legs.some((l) => !l.segment.polyline);
+  // Lines planned on the rail network from OpenStreetMap: credited on the map (ODbL).
+  const onNetwork = legs.some((l) => l.segment.transit);
 
   // Drawing a way: the clicked points (a leg's line runs from its start through them to its end).
   const { drawing, setDrawing, setMobileMap } = ui;
@@ -570,6 +593,24 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     setSavingWay(false);
     if (result) finishDrawing();
   };
+  // The current day stands out (focusDayOf); "today" is read on each render, which comes soon enough.
+  const today = todayIn(trip.timeZone);
+  const focusDay = focusDayOf(
+    visibleDays.map((d) => d.id),
+    trip.sections.find((s) => s.type === 'day' && s.date === today)?.id,
+    ui.selectedItemId
+      ? trip.sections.find((s) => s.type === 'day' && s.items.some((i) => i.id === ui.selectedItemId))?.id
+      : undefined,
+  );
+  const focusShown = focusDay !== null;
+  const emphasisOf = (sectionId: string): Emphasis | undefined =>
+    focusShown ? (sectionId === focusDay ? 'focus' : 'muted') : undefined;
+  const focusDate = focusShown ? trip.sections.find((s) => s.id === focusDay)?.date : undefined;
+  const dayEmphasis = useCallback(
+    (date: string): Emphasis | undefined => (focusDate === undefined ? undefined : date === focusDate ? 'focus' : 'muted'),
+    [focusDate],
+  );
+
   // The ways of the days the map shows, in their days' colours.
   const dayColor = useMemo(() => {
     const shownDays = trip.sections.filter((s) => s.type === 'day' && inScope(scope, s.id));
@@ -627,9 +668,9 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
           >
             {mode === 'planner' && fitBounds}
             {mode === 'planner' && <PanToSelected position={selectedPosition} />}
-            {activity?.tracks && <DayWayLines tracks={activity.tracks} colorFor={dayColor} />}
+            {activity?.tracks && <DayWayLines tracks={activity.tracks} colorFor={dayColor} emphasisFor={dayEmphasis} />}
             {drawing && drawPath.length >= 2 && <PathLine path={drawPath} color="#f75940" />}
-            {legs.map(({ key, segment, from, to, color }) => (
+            {legs.map(({ key, segment, from, to, color, sectionId }) => (
               <Polyline
                 key={key}
                 encoded={segment.polyline}
@@ -637,6 +678,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
                 to={to}
                 color={color}
                 fallback={!!segment.fallbackMode}
+                emphasis={emphasisOf(sectionId)}
               />
             ))}
 
@@ -699,7 +741,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
         )}
         {!drawing && <StatsToggle open={stats.open} onToggle={toggleStats} />}
       </div>
-      {!statsShown && (standIn || estimated) && (
+      {!statsShown && (standIn || estimated || onNetwork) && (
         <ul
           aria-label="Linien auf der Karte"
           className="pointer-events-none absolute left-3 top-14 z-10 space-y-0.5 rounded-lg bg-white/90 px-2 py-1 text-[11px] text-ink-muted shadow-card"
@@ -715,6 +757,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
               <LineSample pattern="dashes" /> Luftlinie, geschätzt
             </li>
           )}
+          {onNetwork && <li>Bahnnetz {TRANSIT_ATTRIBUTION}</li>}
         </ul>
       )}
       {/* Above the maps (z-10, like the other overlays): the maps' layers come first in the page. */}

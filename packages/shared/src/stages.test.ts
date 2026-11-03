@@ -11,6 +11,8 @@ const section = (id: string, type: Section['type'], date: string | null, stageTi
   subtitle: '',
   date,
   stageTitle,
+  color: null,
+  stageScheme: null,
   position: 0,
   travelMode: 'WALK',
   items: [],

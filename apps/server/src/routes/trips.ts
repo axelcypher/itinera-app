@@ -36,6 +36,7 @@ import {
 import { GOOGLE_RATE_LIMIT, idParam, requireTrip, requireUser, ROUTE_RATE_LIMIT, tripResult, type AppContext } from '../context';
 import { badRequest, notFound, parse } from '../http/errors';
 import { toSnapshot } from '../places/service';
+import { planTransit, transitArea } from '../transit';
 import { listLegTracks } from '../trips/activity-store';
 import { timeZoneAt } from '../trips/timezone';
 
@@ -152,6 +153,10 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const section = requireSection(trip.id, idParam(request, 'sectionId'));
     const patch = parse(updateSectionSchema, request.body);
     if (patch.stageTitle !== undefined && section.type !== 'day') throw badRequest('Etappen beginnen nur an Tagen');
+    if (patch.color !== undefined && section.type !== 'day') throw badRequest('Farben gibt es nur für Tage');
+    // A scheme belongs to a stage: the day must start one (now, or with this change).
+    const startsStage = patch.stageTitle !== undefined ? patch.stageTitle !== null : section.stageTitle !== null;
+    if (patch.stageScheme && !startsStage) throw badRequest('Ein Farbschema gibt es nur für Etappen');
     for (const [side, leg] of [
       ['start', patch.startLeg],
       ['end', patch.endLeg],
@@ -236,17 +241,30 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
       mode: TravelMode,
       manual: number | null,
     ): Promise<LegRoute> => {
-      const leg = await ctx.places.route(from, to, mode);
+      const google = await ctx.places.route(from, to, mode);
+      // Where Google has no public transport (Tokyo), the network of our own stands in for its car
+      // route or estimate: lines, transfers and an estimated time.
+      const transit =
+        mode === 'TRANSIT' && (google.estimated || google.fallbackMode) && transitArea(from) && transitArea(to)
+          ? planTransit(from, to)
+          : null;
+      const leg = transit
+        ? { ...google, durationSeconds: transit.minutes * 60, distanceMeters: transit.distanceMeters, polyline: transit.polyline }
+        : google;
       const track = legTracks.get(`${from.id}|${to.id}`);
+      // A way of the leg's own (typed, drawn, GPX) replaces the network's plan along with Google's.
+      const ownWay = !!track?.polyline;
+      const shownTransit = ownWay ? null : transit;
       return {
         mode,
         durationSeconds: manual ? manual * 60 : (track?.durationSeconds ?? leg.durationSeconds),
         distanceMeters: track ? track.distanceMeters : leg.distanceMeters,
         polyline: track?.polyline ?? leg.polyline,
-        estimated: track?.polyline ? false : leg.estimated,
-        fallbackMode: track?.polyline ? null : leg.fallbackMode,
+        estimated: ownWay || shownTransit ? false : leg.estimated,
+        fallbackMode: ownWay || shownTransit ? null : leg.fallbackMode,
         manual: !!manual,
         track: track ? { id: track.id, source: track.source } : null,
+        transit: shownTransit,
       };
     };
     const lodgingLeg = async (
