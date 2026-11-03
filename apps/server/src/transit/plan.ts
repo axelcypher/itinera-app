@@ -11,13 +11,38 @@ import {
   WALK_DETOUR,
   type Graph,
   type Service,
+  inWholeNetwork,
+  SHINKANSEN_REACH_METERS,
 } from './network';
 
-// Public transport between two points on the Tokyo network: walk to a station, ride (and change),
+// Public transport between two points on the Japanese rail network: walk to a station, ride (and change),
 // walk on. Times are estimates from distances and average speeds, not timetables.
 
 /** No station within this distance of an end: no plan (the caller keeps its own estimate). */
 const STATION_RADIUS_METERS = 1500;
+/**
+ * Outside the areas with a whole network only the Shinkansen stations are known: an end up to 3 km
+ * from one is reached by local bus, tram or taxi, which the data does not hold. Priced at 20 km/h
+ * on the detoured line plus 5 minutes of waiting.
+ */
+const LOCAL_ACCESS_METERS_PER_MINUTE = 20_000 / 60;
+const LOCAL_ACCESS_WAIT_MINUTES = 5;
+
+const localMinutes = (meters: number) => LOCAL_ACCESS_WAIT_MINUTES + (meters * WALK_DETOUR) / LOCAL_ACCESS_METERS_PER_MINUTE;
+/**
+ * Whether an end this far from its station is reached by local transport: only outside the areas
+ * with a whole network (inside them the next station is the network's), and only where that is
+ * faster than walking, so the time grows smoothly with the distance.
+ */
+const byLocalTransport = (meters: number, local: boolean) => local && localMinutes(meters) < walkMinutes(meters);
+/** Getting from a point to a station this far away (or back): on foot, or by local transport (see above). */
+const accessMinutes = (meters: number, local: boolean) =>
+  byLocalTransport(meters, local) ? localMinutes(meters) : walkMinutes(meters);
+/**
+ * How far stations are looked for around an end: walking reach inside Tokyo and Kansai (a point in
+ * their hills with no station within it gets no plan), Shinkansen reach outside them.
+ */
+const reachOf = (point: LatLng) => (inWholeNetwork(point) ? STATION_RADIUS_METERS : SHINKANSEN_REACH_METERS);
 /** Stations considered at each end, nearest first. */
 const MAX_END_STATIONS = 20;
 const MEMO_LIMIT = 5000;
@@ -142,8 +167,10 @@ type Usable = (line: number) => boolean;
 const anyLine: Usable = () => true;
 
 function search(graph: Graph, from: LatLng, to: LatLng, usable: Usable = anyLine): TransitPlan | null {
-  const starts = stationsNear(graph, from, STATION_RADIUS_METERS).slice(0, MAX_END_STATIONS);
-  const ends = stationsNear(graph, to, STATION_RADIUS_METERS).slice(0, MAX_END_STATIONS);
+  const starts = stationsNear(graph, from, reachOf(from)).slice(0, MAX_END_STATIONS);
+  const ends = stationsNear(graph, to, reachOf(to)).slice(0, MAX_END_STATIONS);
+  const localFrom = !inWholeNetwork(from);
+  const localTo = !inWholeNetwork(to);
   if (starts.length === 0 || ends.length === 0) return null;
   const walkAll = walkMinutes(haversineMeters(from, to));
 
@@ -152,10 +179,10 @@ function search(graph: Graph, from: LatLng, to: LatLng, usable: Usable = anyLine
   const prev = new Int32Array(nodeCount).fill(-1);
   const prevKind = new Uint8Array(nodeCount);
   const endWalk = new Map<number, number>();
-  for (const end of ends) endWalk.set(end.station, walkMinutes(end.meters));
+  for (const end of ends) endWalk.set(end.station, accessMinutes(end.meters, localTo));
   const heap = new Heap();
   for (const start of starts) {
-    const minutes = walkMinutes(start.meters);
+    const minutes = accessMinutes(start.meters, localFrom);
     if (minutes < dist[start.station]!) {
       dist[start.station] = minutes;
       heap.push(start.station, minutes);
@@ -214,8 +241,11 @@ function search(graph: Graph, from: LatLng, to: LatLng, usable: Usable = anyLine
   const startStation = path[0]!;
   const walkStart = haversineMeters(from, network.stations[startStation]!);
   const walkEnd = haversineMeters(network.stations[bestEnd]!, to);
-  let walkStraight = walkStart + walkEnd;
-  let minutes = walkMinutes(walkStart) + walkMinutes(walkEnd);
+  const localStart = byLocalTransport(walkStart, localFrom) ? walkStart : 0;
+  const localEnd = byLocalTransport(walkEnd, localTo) ? walkEnd : 0;
+  const localMeters = (localStart + localEnd) * WALK_DETOUR;
+  let walkStraight = walkStart + walkEnd - localStart - localEnd;
+  let minutes = accessMinutes(walkStart, localFrom) + accessMinutes(walkEnd, localTo);
   const points: LatLng[] = [from];
   // Rides on one line in a row (changed from a local to a rapid train) are one ride, the change in its time.
   const merged: { line: number; from: number; to: number; stops: number; minutes: number; track: LatLng[] }[] = [];
@@ -272,9 +302,10 @@ function search(graph: Graph, from: LatLng, to: LatLng, usable: Usable = anyLine
   });
   if (minutes >= walkAll) return null;
   return {
-    network: 'tokyo',
+    network: 'japan',
     minutes: Math.round(minutes),
     walkMeters: Math.round(walkStraight * WALK_DETOUR),
+    localMeters: Math.round(localMeters),
     rides,
     polyline: encodePolyline(points),
     distanceMeters: Math.round(lineLength(points)),
@@ -308,7 +339,7 @@ const lineIndexes = (graph: Graph, lineIds: readonly string[]) =>
   );
 
 /**
- * Public transport from one point to another on the Tokyo rail network, door to door. With lines
+ * Public transport from one point to another on the rail network (Tokyo, Kansai, Shinkansen), door to door. With lines
  * chosen for the leg it rides only those (walking between them as needed): `chosen` then says so;
  * without a connection on them the automatic plan comes back, `chosen` false. Null when an end lies
  * outside the network, has no station within 1.5 km, or walking is as fast: the caller keeps its own

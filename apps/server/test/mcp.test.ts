@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CreatedApiToken, TripDetail } from '@itinera/shared';
+import { transitLine } from '../src/transit';
 import { Client, createTestApp, type TestApp } from './helpers';
 
 interface ToolResult {
@@ -545,6 +546,9 @@ describe('MCP endpoint', () => {
     expect(stored.legLines).toEqual([{ fromId: tower!.id, toId: alfama!.id, lineIds: ['rm1139468', 'rm8026077'] }]);
     // "G" is the Ginza Line before Yokohama's Green Line; "JO" names several JR lines.
     expect((await call('set_leg_lines', { ...ends, lines: ['G'] })).data.lineIds).toEqual(['rm8026077']);
+    // Tokyo Metro written in Japanese or English: still Tokyo's Yurakucho Line, not Osaka's.
+    const yurakucho = transitLine((await call('set_leg_lines', { ...ends, lines: ['Y'] })).data.lineIds[0])!;
+    expect(`${yurakucho.operator} ${yurakucho.nameEn}`).toMatch(/東京|Tokyo/);
     const ambiguous = await call('set_leg_lines', { ...ends, lines: ['JO'] });
     expect(ambiguous.isError).toBe(true);
     expect(ambiguous.content[0]!.text).toContain('mehrdeutig');

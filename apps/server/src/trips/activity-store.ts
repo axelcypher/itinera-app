@@ -167,7 +167,7 @@ export interface TrackValues {
   durationSeconds: number | null;
   startAt: string | null;
   endAt: string | null;
-  /** Lines a recorded ride ran along (Timeline imports in Tokyo). */
+  /** Lines a recorded ride ran along (Timeline imports in Tokyo, Kansai, by Shinkansen). */
   lines?: TransitLineMatch[] | null;
 }
 

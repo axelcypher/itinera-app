@@ -65,7 +65,7 @@ export interface Track {
   /** Local date-times (YYYY-MM-DDTHH:mm) where known. */
   startAt: string | null;
   endAt: string | null;
-  /** For a recorded ride on rails in a network of ours (Tokyo): the lines it ran along. */
+  /** For a recorded ride on rails in a network of ours (Tokyo, Kansai, Shinkansen): the lines it ran along. */
   lines: TransitLineMatch[] | null;
   createdAt: string;
 }

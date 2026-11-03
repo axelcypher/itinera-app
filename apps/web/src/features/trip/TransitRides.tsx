@@ -65,7 +65,7 @@ function RideBadges({ plan }: { plan: TransitPlan }) {
 }
 
 /**
- * The lines of a leg by public transport on a network of ours (Tokyo), kept small beside the leg:
+ * The lines of a leg by public transport on a network of ours (Tokyo, Kansai, Shinkansen), kept small beside the leg:
  * each line's code as on the station signs, the stations, the walk; credited to OpenStreetMap. The
  * badges open the choice of the leg's lines.
  */
@@ -109,6 +109,7 @@ export function TransitRides({
         <span>
           {first.fromStation} → {plan.rides.at(-1)!.toStation}
           {plan.walkMeters > 0 && ` · ${formatDistance(plan.walkMeters)} zu Fuß`}
+          {plan.localMeters > 0 && ` · ${formatDistance(plan.localMeters)} mit Bus oder Taxi (geschätzt)`}
           {plan.chosen && ' · gewählt'}
         </span>
         <a
@@ -168,7 +169,7 @@ function LineChoice({
       setPicking(false);
       setBackFromPicker(true);
     };
-    return <LinePicker initial={lineChoice ?? linesOf(plan)} onApply={apply} onBack={back} />;
+    return <LinePicker target={target} initial={lineChoice ?? linesOf(plan)} onApply={apply} onBack={back} />;
   }
   return (
     <div className="w-72 space-y-1 text-sm">
@@ -222,15 +223,18 @@ function LineChoice({
 const PICKER_LIMIT = 40;
 
 function LinePicker({
+  target,
   initial,
   onApply,
   onBack,
 }: {
+  target: LineChoiceTarget;
   initial: string[];
   onApply: (lineIds: string[]) => void;
   onBack: () => void;
 }) {
-  const lines = useTransitLines(true);
+  // The server lists the lines stopping near the leg's ends first.
+  const lines = useTransitLines(target.from, target.to, true);
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<string[]>(initial.slice(0, MAX_LEG_LINES));
   const search = useRef<HTMLInputElement>(null);
@@ -282,6 +286,7 @@ function LinePicker({
                   </span>
                 )}
                 <span className="min-w-0 truncate">{line.nameEn ?? line.name}</span>
+                {line.near && !checked && <span className="ml-auto shrink-0 text-[10px] text-ink-muted">in der Nähe</span>}
                 {checked && <Check className="ml-auto h-3.5 w-3.5 shrink-0 text-brand-600" aria-hidden />}
               </label>
             </li>
