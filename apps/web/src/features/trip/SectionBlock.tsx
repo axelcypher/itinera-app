@@ -2,7 +2,17 @@ import { Fragment, useState, type ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { ArrowDownWideNarrow, ChevronDown, Flag, Map as MapIcon, MoreHorizontal, Route, Sparkles, Trash2 } from 'lucide-react';
+import {
+  ArrowDownWideNarrow,
+  ChevronDown,
+  Flag,
+  Footprints,
+  Map as MapIcon,
+  MoreHorizontal,
+  Route,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import clsx from 'clsx';
 import {
   effectiveLegMinutes,
@@ -21,7 +31,7 @@ import { Menu } from '../../components/ui/Menu';
 import { useToast } from '../../components/ui/Toast';
 import { api } from '../../lib/api';
 import { formatDayHeader, formatDistance, formatDuration } from '../../lib/format';
-import { useSectionRoute } from '../../lib/queries';
+import { useSectionRoute, useTripActivity } from '../../lib/queries';
 import { dayIndex, sectionColor } from '../../lib/sections';
 import { AddItemBar } from './AddItemBar';
 import { dayLegs, stopPlace, timelineLegs } from './dayLegs';
@@ -29,6 +39,7 @@ import { dayReservations, dayTimeline, type DayReservation, type TimelineRow } f
 import { NoteCard, PlaceCard, TodoRow, type HandleProps } from './ItemCards';
 import { sectionDropId } from './order';
 import { RESERVATION_INFO } from './reservationTypes';
+import { dayMovement } from './stats/insights';
 import { routeTotals, TRAVEL_MODE_INFO, TravelLeg } from './travel';
 import { anchorId, FOLDED_STAGE_ATTRIBUTE, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
@@ -123,6 +134,13 @@ export function SectionBlock({
   const segments = legs.all;
   const placeCount = items.filter((i) => i.place).length;
   const totals = routeTotals(segments);
+  // Steps and the distance on foot, as the statistics count them (step counter, Timeline, else the plan).
+  const activity = useTripActivity(trip.id).data;
+  const onFoot =
+    isDay && section.date
+      ? dayMovement(trip, { ...section, date: section.date }, dayIndex(trip, section) + 1, activity, route.data)
+      : null;
+  const showSteps = onFoot !== null && !onFoot.loading && (onFoot.steps !== null || onFoot.walkedMeters > 0);
   const hasTimes = items.some((i) => i.startTime);
   // Reservations of the day sit in the timeline by time (also while dragging, so nothing jumps).
   const entries = isDay && section.date ? dayReservations(trip, section.date) : [];
@@ -247,6 +265,23 @@ export function SectionBlock({
                   {formatDistance(totals.meters)}
                 </>
               )}
+            </p>
+          )}
+          {showSteps && (
+            <p
+              className="mt-0.5 flex items-center gap-1 text-xs text-ink-muted"
+              title={
+                onFoot.walkedMeasured
+                  ? 'Gemessen (Schrittzähler)'
+                  : onFoot.source === 'recorded'
+                    ? 'Aus der Google-Maps-Zeitachse'
+                    : 'Geschätzt aus den Fußwegen des Plans'
+              }
+            >
+              <Footprints className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              {onFoot.steps !== null && `${onFoot.stepsEstimated ? 'ca. ' : ''}${onFoot.steps.toLocaleString('de-DE')} Schritte`}
+              {onFoot.steps !== null && onFoot.walkedMeters > 0 && ' · '}
+              {onFoot.walkedMeters > 0 && `${formatDistance(onFoot.walkedMeters)} zu Fuß`}
             </p>
           )}
           {isDay && route.isError && !route.data && (

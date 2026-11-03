@@ -216,7 +216,11 @@ export function MovementSection({
   return (
     <Section id="stats-movement" title="Unterwegs">
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <Tile label="Zurückgelegt" value={formatDistance(movement.meters)} />
+        <Tile
+          label="Zurückgelegt"
+          value={formatDistance(movement.meters)}
+          detail={movement.flightMeters > 0 ? `ohne Flüge (${formatDistance(movement.flightMeters)})` : undefined}
+        />
         {movement.days.length > 0 && (
           <Tile
             label="Pro Reisetag"
@@ -260,7 +264,7 @@ export function MovementSection({
 
       <Block
         title="Je Tag"
-        note="Tage mit Google-Maps-Zeitachse zählen nur die aufgezeichneten Wege, die anderen die Strecken des Plans (mit eigenen Wegen) und hinzugefügte Wege (GPX, gezeichnet). Ein Tag öffnet sich zum Aufschlüsseln und für eigene Wege."
+        note="Flüge zählen nicht mit. Tage mit Google-Maps-Zeitachse zählen nur die aufgezeichneten Wege, die anderen die Strecken des Plans (mit eigenen Wegen) und hinzugefügte Wege (GPX, gezeichnet). Ein Tag öffnet sich zum Aufschlüsseln und für eigene Wege."
       >
         <ul>
           {movement.days.map((day) => {

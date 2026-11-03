@@ -114,9 +114,13 @@ describe('tripMovement', () => {
       { group: 'walk', meters: 1000 },
       { group: 'transit', meters: 5000 },
     ]);
-    expect(d2!.byGroup.map((g) => g.group)).toEqual(['walk', 'flight']);
-    expect(d3).toMatchObject({ meters: 0, steps: null, byGroup: [] });
-    expect(movement.totals.map((t) => t.group)).toEqual(['walk', 'transit', 'flight']);
+    expect(d1).toMatchObject({ walkedMeters: 1000, walkedMeasured: false, flightMeters: 0 });
+    // The flight is no distance travelled: counted apart.
+    expect(d2).toMatchObject({ meters: 500, flightMeters: 8_000_000 });
+    expect(d2!.byGroup.map((g) => g.group)).toEqual(['walk']);
+    expect(d3).toMatchObject({ meters: 0, steps: null, byGroup: [], walkedMeters: 0 });
+    expect(movement.totals.map((t) => t.group)).toEqual(['walk', 'transit']);
+    expect(movement).toMatchObject({ meters: 6500, flightMeters: 8_000_000 });
   });
 
   it('takes recorded ways instead of the plan on a day with Timeline, and counted steps over estimates', () => {
@@ -138,6 +142,9 @@ describe('tripMovement', () => {
       steps: 15234,
       stepsEstimated: false,
       measuredMeters: 11000,
+      // The step counter's distance is what was walked.
+      walkedMeters: 11000,
+      walkedMeasured: true,
     });
     // A GPX way of a day without Timeline adds to the plan (the third day has none).
     expect(movement.days[2]).toMatchObject({ source: 'planned', meters: 4000, steps: 5300, stepsEstimated: true });
@@ -158,7 +165,7 @@ describe('tripMovement', () => {
       ...route,
       segments: [route.segments[0]!, { ...flight, distanceMeters: 6_700_000, track: { id: 't', source: 'manual' } }],
     });
-    expect(tripMovement(trip, none, routes).days[1]!.byGroup.map((g) => g.group)).toEqual(['walk', 'flight']);
+    expect(tripMovement(trip, none, routes).days[1]).toMatchObject({ meters: 500, flightMeters: 6_700_000 });
     routes.set(day2.id, {
       ...route,
       segments: [route.segments[0]!, { ...flight, estimated: false, polyline: 'abc', track: { id: 't', source: 'drawn' } }],
