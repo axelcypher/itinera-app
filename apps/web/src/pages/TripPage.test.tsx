@@ -35,6 +35,7 @@ function buildTrip(): TripDetail {
         place: null,
         details: {},
         cost: 200,
+        costSplit: null,
         notes: '',
         createdAt: '',
       },
@@ -513,6 +514,31 @@ describe('TripPage', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Liste löschen' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Orte zum Besuchen' })).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole('button', { name: /Neue Liste/ })).toHaveFocus());
+  });
+
+  it('switches to the statistics and to the budget, which count the own part of a shared cost', async () => {
+    const trip = buildTrip();
+    trip.reservations[0]!.costSplit = { people: 2 };
+    renderTrip(trip, () => json(trip));
+    // The reservation keeps its whole cost and names the own part.
+    expect(screen.getByText(/dein Anteil 100/)).toBeInTheDocument();
+    const user = userEvent.setup();
+    // The header toggle (the narrow layout's) and the left rail's entry lead to the same view.
+    const statsToggle = screen.getAllByRole('button', { name: 'Statistik' }).find((b) => b.hasAttribute('aria-pressed'))!;
+    await user.click(statsToggle);
+    expect(statsToggle).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('heading', { name: 'Statistik' })).toBeInTheDocument();
+    expect(screen.getByText('Ausgegeben (dein Anteil)').nextSibling).toHaveTextContent('100');
+
+    const budgetToggle = screen.getAllByRole('button', { name: 'Budget' }).find((b) => b.hasAttribute('aria-pressed'))!;
+    await user.click(budgetToggle);
+    expect(statsToggle).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('heading', { name: 'Budget' })).toBeInTheDocument();
+    expect(screen.getByText('Ausgegeben (dein Anteil)').nextSibling).toHaveTextContent('100');
+    expect(screen.getByText(/Gesamt inkl\. Anteile anderer: 200/)).toBeInTheDocument();
+    const line = screen.getByText('Hotel Baixa').closest('button')!;
+    expect(line).toHaveTextContent('auf 2 Personen geteilt');
+    expect(line).toHaveTextContent(/von 200/);
   });
 
   it('opens a reservation from the day plan', async () => {

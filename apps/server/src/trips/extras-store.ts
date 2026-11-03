@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   isSameSpot,
   type Attachment,
+  type CostSplit,
   type CreateExpenseInput,
   type Expense,
   type PlaceSnapshot,
@@ -26,8 +27,15 @@ export interface ReservationValues {
   place?: PlaceSnapshot | null;
   details?: Record<string, string>;
   cost?: number | null;
+  costSplit?: CostSplit | null;
   notes?: string;
 }
+
+/** The columns of a split (undefined: unchanged). */
+const splitColumns = (split: CostSplit | null | undefined) =>
+  split === undefined
+    ? { people: undefined, share: undefined }
+    : { people: split && 'people' in split ? split.people : null, share: split && 'share' in split ? split.share : null };
 
 /** Reservations, expenses and attachments: everything of a trip that is not part of the day plan. */
 export class TripExtrasStore {
@@ -52,10 +60,12 @@ export class TripExtrasStore {
 
   createReservation(tripId: string, values: ReservationValues & { type: ReservationType }): Reservation {
     const id = randomUUID();
+    const split = splitColumns(values.cost == null ? null : values.costSplit);
     this.db
       .prepare(
-        `INSERT INTO reservations (id, trip_id, type, title, confirmation_code, start_at, end_at, place_json, details_json, cost, notes, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO reservations (id, trip_id, type, title, confirmation_code, start_at, end_at, place_json, details_json, cost,
+           cost_split_people, cost_split_share, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -68,6 +78,8 @@ export class TripExtrasStore {
         values.place ? JSON.stringify(values.place) : null,
         JSON.stringify(values.details ?? {}),
         values.cost ?? null,
+        split.people ?? null,
+        split.share ?? null,
         values.notes ?? '',
         now(),
       );
@@ -77,6 +89,8 @@ export class TripExtrasStore {
   updateReservation(tripId: string, id: string, values: ReservationValues): Reservation {
     return this.db.transaction(() => {
       const before = this.findReservation(tripId, id);
+      // Without a cost there is nothing left to share.
+      const split = splitColumns(values.cost === null ? null : values.costSplit);
       const changed = updateColumns(this.db, 'reservations', id, {
         type: values.type,
         title: values.title,
@@ -86,6 +100,8 @@ export class TripExtrasStore {
         place_json: values.place === undefined ? undefined : values.place ? JSON.stringify(values.place) : null,
         details_json: values.details === undefined ? undefined : JSON.stringify(values.details),
         cost: values.cost,
+        cost_split_people: split.people,
+        cost_split_share: split.share,
         notes: values.notes,
       });
       const reservation = this.findReservation(tripId, id);
@@ -133,10 +149,11 @@ export class TripExtrasStore {
 
   createExpense(tripId: string, input: CreateExpenseInput): Expense {
     const id = randomUUID();
+    const split = splitColumns(input.split);
     this.db
       .prepare(
-        `INSERT INTO expenses (id, trip_id, title, amount, category, date, item_id, notes, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO expenses (id, trip_id, title, amount, category, date, item_id, split_people, split_share, notes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -146,6 +163,8 @@ export class TripExtrasStore {
         input.category,
         input.date ?? null,
         input.itemId ?? null,
+        split.people ?? null,
+        split.share ?? null,
         input.notes ?? '',
         now(),
       );
@@ -153,12 +172,15 @@ export class TripExtrasStore {
   }
 
   updateExpense(tripId: string, id: string, input: UpdateExpenseInput): Expense {
+    const split = splitColumns(input.split);
     updateColumns(this.db, 'expenses', id, {
       title: input.title,
       amount: input.amount,
       category: input.category,
       date: input.date,
       item_id: input.itemId,
+      split_people: split.people,
+      split_share: split.share,
       notes: input.notes,
     });
     return this.findExpense(tripId, id)!;

@@ -82,6 +82,7 @@ describe('route requests with lodgings', () => {
     place: at,
     details: {},
     cost: null,
+    costSplit: null,
     notes: '',
     createdAt: '',
   });

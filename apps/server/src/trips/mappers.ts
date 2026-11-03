@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type {
   Attachment,
+  CostSplit,
   CoverKind,
   Expense,
   ExpenseCategory,
@@ -107,6 +108,8 @@ export interface ReservationRow {
   place_json: string | null;
   details_json: string;
   cost: number | null;
+  cost_split_people: number | null;
+  cost_split_share: number | null;
   notes: string;
   created_at: string;
 }
@@ -119,6 +122,8 @@ export interface ExpenseRow {
   category: ExpenseCategory;
   date: string | null;
   item_id: string | null;
+  split_people: number | null;
+  split_share: number | null;
   notes: string;
   created_at: string;
 }
@@ -225,6 +230,9 @@ export const toSection = (row: SectionRow, items: Item[]): Section => ({
   endLeg: toLegChoice(row, 'end_leg'),
 });
 
+const toSplit = (people: number | null, share: number | null): CostSplit | null =>
+  people !== null ? { people } : share !== null ? { share } : null;
+
 export const toReservation = (row: ReservationRow): Reservation => ({
   id: row.id,
   type: row.type,
@@ -235,6 +243,7 @@ export const toReservation = (row: ReservationRow): Reservation => ({
   place: parsePlace(row.place_json),
   details: JSON.parse(row.details_json) as Record<string, string>,
   cost: row.cost,
+  costSplit: toSplit(row.cost_split_people, row.cost_split_share),
   notes: row.notes,
   createdAt: row.created_at,
 });
@@ -246,6 +255,7 @@ export const toExpense = (row: ExpenseRow): Expense => ({
   category: row.category,
   date: row.date,
   itemId: row.item_id,
+  split: toSplit(row.split_people, row.split_share),
   notes: row.notes,
   createdAt: row.created_at,
 });

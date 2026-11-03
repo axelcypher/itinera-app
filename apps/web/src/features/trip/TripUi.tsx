@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
-export type TripView = 'plan' | 'budget';
+export type TripView = 'plan' | 'budget' | 'stats';
 
 interface TripUiState {
   view: TripView;

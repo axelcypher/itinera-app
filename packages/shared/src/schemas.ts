@@ -3,6 +3,7 @@ import { MAX_TRIP_DAYS, isIsoDate, tripLength } from './dates';
 import { EXPENSE_CATEGORIES, RECOMMENDATION_CATEGORIES, RESERVATION_TYPES, RESERVATION_ZONE_KEYS, TRAVEL_MODES } from './types';
 import { MAX_LEG_MINUTES } from './legs';
 import { MAX_STAGE_TITLE } from './stages';
+import { MAX_SPLIT_PEOPLE } from './budget';
 import { canonicalTimeZone } from './zones';
 
 // Request bodies. The server validates with these; the client uses them for forms.
@@ -50,6 +51,11 @@ export const timeZoneSchema = z
 export const currencySchema = z.string().regex(/^[A-Z]{3}$/, 'Währung als ISO-Code, z. B. EUR');
 const money = z.number().finite().min(0).max(100_000_000);
 const shortText = (max: number) => z.string().trim().max(max);
+/** Split evenly among people (the user included), or the user's own part as an amount. */
+export const costSplitSchema = z.union([
+  z.object({ people: z.number().int().min(2).max(MAX_SPLIT_PEOPLE) }).strict(),
+  z.object({ share: money }).strict(),
+]);
 
 export const registerSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
@@ -333,6 +339,8 @@ const reservationFields = {
       return result;
     }),
   cost: money.nullable(),
+  /** How the cost is shared; null: paid alone. */
+  costSplit: costSplitSchema.nullable(),
   notes: z.string().max(10_000),
 };
 
@@ -347,6 +355,8 @@ const expenseFields = {
   category: z.enum(EXPENSE_CATEGORIES),
   date: isoDateSchema.nullable(),
   itemId: idSchema.nullable(),
+  /** How the amount is shared; null: paid alone. */
+  split: costSplitSchema.nullable(),
   notes: z.string().max(10_000),
 };
 export const createExpenseSchema = z.object(expenseFields).partial().required({ title: true, amount: true, category: true });

@@ -195,9 +195,29 @@ describe('map statistics', () => {
     trip.sections = [trip.sections[0]!, { ...trip.sections[1]!, stageTitle: 'Altstadt' }, day3];
     trip.endDate = '2026-05-03';
     trip.expenses = [
-      { id: 'e1', title: 'Fado', amount: 40, category: 'food', date: '2026-05-02', itemId: null, notes: '', createdAt: '' },
-      { id: 'e2', title: 'Tram', amount: 3, category: 'transport', date: '2026-05-01', itemId: null, notes: '', createdAt: '' },
-      { id: 'e3', title: 'SIM', amount: 10, category: 'other', date: null, itemId: null, notes: '', createdAt: '' },
+      {
+        id: 'e1',
+        title: 'Fado',
+        amount: 40,
+        category: 'food',
+        date: '2026-05-02',
+        itemId: null,
+        split: null,
+        notes: '',
+        createdAt: '',
+      },
+      {
+        id: 'e2',
+        title: 'Tram',
+        amount: 3,
+        category: 'transport',
+        date: '2026-05-01',
+        itemId: null,
+        split: null,
+        notes: '',
+        createdAt: '',
+      },
+      { id: 'e3', title: 'SIM', amount: 10, category: 'other', date: null, itemId: null, split: null, notes: '', createdAt: '' },
     ];
     stats = {
       body: {

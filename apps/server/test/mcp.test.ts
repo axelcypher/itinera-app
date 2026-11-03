@@ -417,6 +417,13 @@ describe('MCP endpoint', () => {
     const { data } = await call('list_expenses', { tripId: trip.id });
     expect(data.summary).toMatchObject({ total: 350, reservationCostsTotal: 300, byCategory: { lodging: 300, food: 50 } });
     expect(Object.keys(data.summary.byCategory)).toEqual(['lodging', 'food']);
+    expect(data.summary.fullAmountsTotal).toBeUndefined();
+    // Shared costs count with the own part only; the whole amounts stay in the summary.
+    await call('update_reservation', { tripId: trip.id, reservationId, costSplit: { people: 3 } });
+    const shared = await call('update_expense', { tripId: trip.id, expenseId, split: { share: 20 } });
+    expect(shared.data.expense).toMatchObject({ amount: 50, split: { share: 20 }, ownAmount: 20 });
+    expect(shared.data.summary).toMatchObject({ total: 120, fullAmountsTotal: 350, byCategory: { lodging: 100, food: 20 } });
+    await call('update_reservation', { tripId: trip.id, reservationId, costSplit: null });
     expect((await call('delete_expense', { tripId: trip.id, expenseId })).data.summary.total).toBe(300);
     expect((await call('delete_reservation', { tripId: trip.id, reservationId })).data).toEqual({ deleted: reservationId });
     expect((await fetchTrip(trip.id)).reservations).toEqual([]);

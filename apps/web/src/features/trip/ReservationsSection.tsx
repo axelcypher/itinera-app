@@ -1,4 +1,4 @@
-import type { Reservation, ReservationType, TripDetail } from '@itinera/shared';
+import { ownShare, type Reservation, type ReservationType, type TripDetail } from '@itinera/shared';
 import { formatDateTime, formatMoney } from '../../lib/format';
 import { AttachmentList } from './Attachments';
 import { CollapsibleBlock } from './CollapsibleBlock';
@@ -27,7 +27,14 @@ function ReservationCard({ trip, reservation, onOpen }: { trip: TripDetail; rese
             )}
           </h4>
           {reservation.cost !== null && (
-            <span className="shrink-0 text-sm font-semibold">{formatMoney(reservation.cost, trip.currency)}</span>
+            <span className="shrink-0 text-right text-sm font-semibold">
+              {formatMoney(reservation.cost, trip.currency)}
+              {reservation.costSplit && (
+                <span className="block text-xs font-normal text-ink-muted">
+                  dein Anteil {formatMoney(ownShare(reservation.cost, reservation.costSplit), trip.currency)}
+                </span>
+              )}
+            </span>
           )}
         </div>
         <div className="mt-0.5 space-y-0.5 text-xs text-ink-muted">

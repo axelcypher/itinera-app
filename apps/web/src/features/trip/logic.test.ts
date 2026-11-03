@@ -45,8 +45,28 @@ describe('budget', () => {
   const trip = makeTrip({
     budget: 500,
     expenses: [
-      { id: 'e1', title: 'Tram', amount: 0.1, category: 'transport', date: '2026-05-01', itemId: null, notes: '', createdAt: '' },
-      { id: 'e2', title: 'Bus', amount: 0.2, category: 'transport', date: null, itemId: null, notes: '', createdAt: '' },
+      {
+        id: 'e1',
+        title: 'Tram',
+        amount: 0.1,
+        category: 'transport',
+        date: '2026-05-01',
+        itemId: null,
+        split: null,
+        notes: '',
+        createdAt: '',
+      },
+      {
+        id: 'e2',
+        title: 'Bus',
+        amount: 0.2,
+        category: 'transport',
+        date: null,
+        itemId: null,
+        split: null,
+        notes: '',
+        createdAt: '',
+      },
     ],
     reservations: [
       {
@@ -59,6 +79,7 @@ describe('budget', () => {
         place: null,
         details: {},
         cost: 300,
+        costSplit: null,
         notes: '',
         createdAt: '',
       },
@@ -72,6 +93,7 @@ describe('budget', () => {
         place: null,
         details: {},
         cost: null,
+        costSplit: null,
         notes: '',
         createdAt: '',
       },

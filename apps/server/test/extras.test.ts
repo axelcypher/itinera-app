@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { TripDetail } from '@itinera/shared';
+import { migrate, openDatabase } from '../src/db/database';
+import { migrations } from '../src/db/migrations';
 import { sanitizeFilename } from '../src/routes/extras';
 import { Client, createTestApp, multipart, type TestApp } from './helpers';
 
@@ -67,6 +69,46 @@ describe('reservations, expenses and attachments', () => {
     );
   });
 
+  it('keeps how an expense is shared and refuses a share above the amount', async () => {
+    const url = `/api/trips/${trip.id}/expenses`;
+    const created = await client.post(url, { title: 'Dinner', amount: 90, category: 'food', split: { people: 3 } });
+    expect(created.statusCode).toBe(201);
+    const { id } = created.json();
+    expect(created.json().trip.expenses[0]).toMatchObject({ amount: 90, split: { people: 3 } });
+
+    const share = await client.patch(`${url}/${id}`, { split: { share: 40 } });
+    expect(share.json().trip.expenses[0].split).toEqual({ share: 40 });
+    // Lowering the amount below the own part, or a part above the amount, is refused …
+    expect((await client.patch(`${url}/${id}`, { amount: 30 })).statusCode).toBe(400);
+    expect((await client.patch(`${url}/${id}`, { split: { share: 91 } })).statusCode).toBe(400);
+    // … as are a single person and both kinds at once.
+    expect((await client.patch(`${url}/${id}`, { split: { people: 1 } })).statusCode).toBe(400);
+    expect((await client.patch(`${url}/${id}`, { split: { people: 2, share: 10 } })).statusCode).toBe(400);
+
+    const alone = await client.patch(`${url}/${id}`, { split: null });
+    expect(alone.json().trip.expenses[0]).toMatchObject({ amount: 90, split: null });
+  });
+
+  it('shares a reservation cost and drops the split with the cost', async () => {
+    const url = `/api/trips/${trip.id}/reservations`;
+    expect((await client.post(url, { type: 'activity', costSplit: { people: 2 } })).statusCode).toBe(400);
+    const created = await client.post(url, { type: 'lodging', cost: 320, costSplit: { people: 2 } });
+    const { id } = created.json();
+    expect(created.json().trip.reservations[0]).toMatchObject({ cost: 320, costSplit: { people: 2 } });
+    expect((await client.patch(`${url}/${id}`, { costSplit: { share: 400 } })).statusCode).toBe(400);
+    await client.patch(`${url}/${id}`, { costSplit: { share: 100 } });
+    // A lower cost must still cover the own part.
+    expect((await client.patch(`${url}/${id}`, { cost: 90 })).statusCode).toBe(400);
+    expect((await client.patch(`${url}/${id}`, { cost: 100 })).json().trip.reservations[0]).toMatchObject({
+      cost: 100,
+      costSplit: { share: 100 },
+    });
+
+    const cleared = await client.patch(`${url}/${id}`, { cost: null });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json().trip.reservations[0]).toMatchObject({ cost: null, costSplit: null });
+  });
+
   it('stores uploads under random names and forces risky types to download', async () => {
     const upload = multipart('file', '../../boarding<pass>.html', 'text/html', '<script>alert(1)</script>');
     const created = await client.request({ method: 'POST', url: `/api/trips/${trip.id}/attachments`, ...upload });
@@ -113,5 +155,36 @@ describe('reservations, expenses and attachments', () => {
     expect(sanitizeFilename('C:\\Users\\x\\pass.pdf')).toBe('pass.pdf');
     expect(sanitizeFilename('a\u0000b"c.txt')).toBe('abc.txt');
     expect(sanitizeFilename('')).toBe('datei');
+  });
+});
+
+describe('migration 17 (shared costs)', () => {
+  it('leaves existing costs unshared and refuses splits that do not fit', () => {
+    const db = openDatabase(':memory:');
+    migrate(
+      db,
+      migrations.filter((m) => m.id <= 16),
+    );
+    db.exec(`INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u', 'a@b.c', 'A', 'x', 'now')`);
+    db.exec(`INSERT INTO trips (id, owner_id, title, destination_name, destination_lat, destination_lng, start_date, end_date, created_at, updated_at)
+             VALUES ('t', 'u', 'T', 'X', 0, 0, '2026-01-01', '2026-01-01', 'now', 'now')`);
+    db.exec(
+      `INSERT INTO expenses (id, trip_id, title, amount, category, created_at) VALUES ('e', 't', 'Essen', 90, 'food', 'now')`,
+    );
+    db.exec(`INSERT INTO reservations (id, trip_id, type, cost, created_at) VALUES ('r', 't', 'lodging', NULL, 'now')`);
+    expect(migrate(db)).toEqual([17]);
+    expect(db.prepare('SELECT split_people, split_share FROM expenses').get()).toEqual({ split_people: null, split_share: null });
+
+    db.exec(`UPDATE expenses SET split_people = 3 WHERE id = 'e'`);
+    db.exec(`UPDATE expenses SET split_people = NULL, split_share = 90 WHERE id = 'e'`);
+    expect(() => db.exec(`UPDATE expenses SET split_share = 91 WHERE id = 'e'`)).toThrow(/CHECK/);
+    expect(() => db.exec(`UPDATE expenses SET split_people = 2 WHERE id = 'e'`)).toThrow(/CHECK/);
+    expect(() => db.exec(`UPDATE expenses SET split_share = NULL, split_people = 1 WHERE id = 'e'`)).toThrow(/CHECK/);
+    // A reservation without a cost has nothing to share.
+    expect(() => db.exec(`UPDATE reservations SET cost_split_people = 2 WHERE id = 'r'`)).toThrow(/CHECK/);
+    expect(() => db.exec(`UPDATE reservations SET cost_split_share = 0 WHERE id = 'r'`)).toThrow(/CHECK/);
+    db.exec(`UPDATE reservations SET cost = 100, cost_split_share = 40 WHERE id = 'r'`);
+    expect(() => db.exec(`UPDATE reservations SET cost = 30 WHERE id = 'r'`)).toThrow(/CHECK/);
+    db.close();
   });
 });

@@ -44,6 +44,7 @@ function buildTrip(): TripDetail {
         place: null,
         details: { flightNumber: 'TP 571', from: 'FRA', to: 'LIS', seat: '14C', startZone: 'Europe/Berlin' },
         cost: 180,
+        costSplit: null,
         notes: '',
         createdAt: '',
       },
@@ -56,6 +57,7 @@ function buildTrip(): TripDetail {
         category: 'sightseeing',
         date: '2026-05-01',
         itemId: null,
+        split: null,
         notes: '',
         createdAt: '',
       },
@@ -363,6 +365,7 @@ describe('PrintPage', () => {
       place: place('Hotel Baixa', 38.7105, -9.1376),
       details: {},
       cost: null,
+      costSplit: null,
     });
     const timing = { polyline: null, estimated: false, fallbackMode: null, manual: false };
     renderAt(`/trips/${trip.id}/print`, trip, [], (url) =>

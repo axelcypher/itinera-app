@@ -62,6 +62,50 @@ describe('ExpenseDialog', () => {
     expect(body).toMatchObject({ title: 'Pastéis', amount: 12.5, category: 'food', date: '2026-05-01', itemId: null });
   });
 
+  it('splits an amount among people and shows the own part that counts', async () => {
+    const fetchMock = vi.fn(async () => json({ trip }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { actions } = fakeActions(trip);
+    const onClose = vi.fn();
+    wrap(<ExpenseDialog trip={trip} actions={actions} expense={null} onClose={onClose} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/Betrag/), '100');
+    await user.type(screen.getByLabelText('Wofür?'), 'Abendessen');
+    await user.click(screen.getByRole('button', { name: 'Gleichmäßig teilen' }));
+    await user.clear(screen.getByLabelText('Personen, du eingeschlossen'));
+    await user.type(screen.getByLabelText('Personen, du eingeschlossen'), '3');
+    expect(screen.getByText(/Ins Budget zählt dein Anteil/)).toHaveTextContent('33,33');
+    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body).toMatchObject({ amount: 100, split: { people: 3 } });
+  });
+
+  it('refuses an own part above the amount and keeps an existing split', async () => {
+    const expense = {
+      id: 'e1',
+      title: 'Taxi',
+      amount: 40,
+      category: 'transport' as const,
+      date: null,
+      itemId: null,
+      split: { share: 15 },
+      notes: '',
+      createdAt: '',
+    };
+    const { actions, mutate } = fakeActions(trip);
+    wrap(<ExpenseDialog trip={trip} actions={actions} expense={expense} onClose={vi.fn()} />);
+    const user = userEvent.setup();
+    expect(screen.getByRole('button', { name: 'Fester Anteil' })).toHaveAttribute('aria-pressed', 'true');
+    const share = screen.getByLabelText(/Dein Anteil/);
+    expect(share).toHaveValue('15');
+    await user.clear(share);
+    await user.type(share, '45');
+    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Dein Anteil ist höher als der Betrag');
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
   it('stays open when saving fails', async () => {
     vi.stubGlobal(
       'fetch',
@@ -115,6 +159,22 @@ describe('ReservationDialog', () => {
       details: { flightNumber: 'TP 571', from: 'FRA', to: 'LIS' },
     });
     expect(body).not.toHaveProperty('placeId');
+  });
+
+  it('offers to share a cost only once there is one', async () => {
+    const fetchMock = vi.fn(async () => json({ trip }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { actions } = fakeActions(trip);
+    const onClose = vi.fn();
+    wrap(<ReservationDialog trip={trip} actions={actions} reservation={null} type="lodging" onClose={onClose} />);
+    const user = userEvent.setup();
+    expect(screen.queryByRole('button', { name: 'Gleichmäßig teilen' })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Kosten/), '320');
+    await user.click(screen.getByRole('button', { name: 'Gleichmäßig teilen' }));
+    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body).toMatchObject({ cost: 320, costSplit: { people: 2 } });
   });
 
   it('takes zones for a flight, so it may land at an earlier local time', async () => {

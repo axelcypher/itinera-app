@@ -29,6 +29,7 @@ const reservation = (overrides: Partial<Reservation>): Reservation => ({
   place: null,
   details: {},
   cost: null,
+  costSplit: null,
   notes: '',
   createdAt: '',
   ...overrides,

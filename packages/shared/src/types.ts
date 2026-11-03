@@ -1,5 +1,7 @@
 // Data shapes exchanged between server and web client.
 
+import type { CostSplit } from './budget';
+
 export const TRAVEL_MODES = ['DRIVE', 'WALK', 'BICYCLE', 'TRANSIT'] as const;
 export type TravelMode = (typeof TRAVEL_MODES)[number];
 
@@ -268,6 +270,8 @@ export interface Reservation {
   place: PlaceSnapshot | null;
   details: Record<string, string>;
   cost: number | null;
+  /** How the cost is shared; null: paid alone. Only the own part counts towards the budget. */
+  costSplit: CostSplit | null;
   notes: string;
   createdAt: string;
 }
@@ -279,6 +283,8 @@ export interface Expense {
   category: ExpenseCategory;
   date: string | null;
   itemId: string | null;
+  /** How the amount is shared; null: paid alone. Only the own part counts towards the budget. */
+  split: CostSplit | null;
   notes: string;
   createdAt: string;
 }

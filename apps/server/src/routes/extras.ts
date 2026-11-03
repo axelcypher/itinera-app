@@ -6,8 +6,10 @@ import {
   endsBeforeStart,
   idSchema,
   reservationZones,
+  splitProblem,
   updateExpenseSchema,
   updateReservationSchema,
+  type CostSplit,
   type PlaceSnapshot,
   type Trip,
 } from '@itinera/shared';
@@ -58,9 +60,16 @@ export async function extrasRoutes(app: FastifyInstance, ctx: AppContext): Promi
     }
   };
 
+  /** A split must fit its amount; checked before anything is looked up or stored. */
+  const checkSplit = (amount: number | null, split: CostSplit | null) => {
+    const problem = splitProblem(amount, split);
+    if (problem) throw badRequest(problem);
+  };
+
   app.post('/api/trips/:tripId/reservations', GOOGLE_RATE_LIMIT, async (request, reply) => {
     const trip = requireTrip(ctx, request);
     const { placeId, sessionToken, ...input } = parse(createReservationSchema, request.body);
+    checkSplit(input.cost ?? null, input.costSplit ?? null);
     const place = await resolvePlace(placeId, sessionToken);
     checkOrder(trip, input.startAt ?? null, input.endAt ?? null, input.details ?? {}, place ?? null);
     const reservation = ctx.extras.createReservation(trip.id, { ...input, place });
@@ -72,6 +81,10 @@ export async function extrasRoutes(app: FastifyInstance, ctx: AppContext): Promi
     const existing = ctx.extras.findReservation(trip.id, idParam(request, 'reservationId'));
     if (!existing) throw notFound('Reservierung');
     const { placeId, sessionToken, ...input } = parse(updateReservationSchema, request.body);
+    const cost = input.cost === undefined ? existing.cost : input.cost;
+    // Clearing the cost drops the split with it (the store does), unless one is given explicitly.
+    const split = input.costSplit !== undefined ? input.costSplit : cost === null ? null : existing.costSplit;
+    checkSplit(cost, split);
     const place = await resolvePlace(placeId, sessionToken);
     checkOrder(
       trip,
@@ -101,6 +114,7 @@ export async function extrasRoutes(app: FastifyInstance, ctx: AppContext): Promi
   app.post('/api/trips/:tripId/expenses', async (request, reply) => {
     const trip = requireTrip(ctx, request);
     const input = parse(createExpenseSchema, request.body);
+    checkSplit(input.amount, input.split ?? null);
     checkItem(trip.id, input.itemId);
     const expense = ctx.extras.createExpense(trip.id, input);
     return reply.status(201).send(result(trip.id, expense.id));
@@ -111,6 +125,7 @@ export async function extrasRoutes(app: FastifyInstance, ctx: AppContext): Promi
     const existing = ctx.extras.findExpense(trip.id, idParam(request, 'expenseId'));
     if (!existing) throw notFound('Ausgabe');
     const input = parse(updateExpenseSchema, request.body);
+    checkSplit(input.amount ?? existing.amount, input.split === undefined ? existing.split : input.split);
     // An unchanged link is fine even when the place was deleted meanwhile (it can still be restored).
     if (input.itemId !== existing.itemId) checkItem(trip.id, input.itemId);
     ctx.extras.updateExpense(trip.id, existing.id, input);

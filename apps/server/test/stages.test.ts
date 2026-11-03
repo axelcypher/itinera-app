@@ -190,7 +190,12 @@ describe('migration 16 (stages)', () => {
              VALUES ('t', 'u', 'T', 'X', 0, 0, '2026-01-01', '2026-01-01', 'now', 'now')`);
     db.exec(`INSERT INTO sections (id, trip_id, type, date, position) VALUES ('d', 't', 'day', '2026-01-01', 0)`);
     db.exec(`INSERT INTO sections (id, trip_id, type, title, position) VALUES ('l', 't', 'list', 'Liste', 0)`);
-    expect(migrate(db)).toEqual([16]);
+    expect(
+      migrate(
+        db,
+        migrations.filter((m) => m.id <= 16),
+      ),
+    ).toEqual([16]);
     expect(db.prepare('SELECT stage_title FROM sections ORDER BY id').all()).toEqual([
       { stage_title: null },
       { stage_title: null },

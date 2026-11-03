@@ -62,6 +62,7 @@ const lodging = (id: string, startAt: string, endAt: string, at: PlaceSnapshot):
   place: at,
   details: {},
   cost: null,
+  costSplit: null,
   notes: '',
   createdAt: '',
 });
@@ -254,6 +255,7 @@ describe('stat cards', () => {
       category: 'other',
       date,
       itemId: null,
+      split: null,
       notes: '',
       createdAt: '',
     });
@@ -338,7 +340,17 @@ describe('stat cards', () => {
     const { trip } = buildTrip();
     trip.budget = 1000;
     trip.expenses = [
-      { id: 'e1', title: 'Essen', amount: 120.5, category: 'food', date: null, itemId: null, notes: '', createdAt: '' },
+      {
+        id: 'e1',
+        title: 'Essen',
+        amount: 120.5,
+        category: 'food',
+        date: null,
+        itemId: null,
+        split: null,
+        notes: '',
+        createdAt: '',
+      },
     ];
     trip.reservations = [
       {
@@ -351,6 +363,7 @@ describe('stat cards', () => {
         place: null,
         details: {},
         cost: 129.5,
+        costSplit: null,
         notes: '',
         createdAt: '',
       },
