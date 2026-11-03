@@ -192,9 +192,10 @@ describe('tripMovement', () => {
       polyline,
     });
     const plan = (rides: ReturnType<typeof ride>[]) => ({
-      network: 'tokyo' as const,
+      network: 'japan' as const,
       minutes: 20,
       walkMeters: 300,
+      localMeters: 0,
       rides,
       polyline: 'abc',
       distanceMeters: 5000,

@@ -112,7 +112,7 @@ export interface DayMovement {
   stepsEstimated: boolean;
   /** The distance a step counter measured (walking and running), when imported or typed. */
   measuredMeters: number | null;
-  /** Rail lines ridden (Tokyo): recorded rides matched to lines, or the plan's rides. */
+  /** Rail lines ridden (Tokyo, Kansai, Shinkansen): recorded rides matched to lines, or the plan's rides. */
   byLine: LineDistance[];
 }
 

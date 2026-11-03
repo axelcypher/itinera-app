@@ -270,7 +270,7 @@ export function MovementSection({
       {movement.byLine.length > 0 && (
         <Block
           title="Je Linie"
-          note={`Bahnfahrten in Tokio: aus der Zeitachse den Linien zugeordnet (Zeitachsen von vor dieser Funktion erst nach erneutem Import), sonst die geplanten Verbindungen. Bahnnetz ${TRANSIT_ATTRIBUTION}.`}
+          note={`Bahnfahrten in Tokio, Kansai und mit dem Shinkansen: aus der Zeitachse den Linien zugeordnet (Zeitachsen von vor dieser Funktion erst nach erneutem Import), sonst die geplanten Verbindungen. Bahnnetz ${TRANSIT_ATTRIBUTION}.`}
         >
           <ul>
             {movement.byLine.slice(0, LINES_SHOWN).map((line) => (

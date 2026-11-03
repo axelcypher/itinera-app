@@ -243,7 +243,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
       manual: number | null,
     ): Promise<LegRoute> => {
       const google = await ctx.places.route(from, to, mode);
-      // Where Google has no public transport (Tokyo), the network of our own stands in for its car
+      // Where Google has no public transport (Japan: Tokyo, Kansai, the Shinkansen), the network of our own stands in for its car
       // route or estimate: lines (the ones chosen for the leg, if any), transfers and an estimated time.
       const lineChoice = legLines.get(`${from.id}|${to.id}`) ?? null;
       const transit =

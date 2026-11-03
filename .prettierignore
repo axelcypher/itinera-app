@@ -5,4 +5,4 @@ package-lock.json
 data
 *.md
 .claude
-apps/server/src/transit/tokyo-network.json
+apps/server/src/transit/japan-network.json

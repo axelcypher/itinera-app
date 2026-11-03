@@ -25,6 +25,7 @@ import {
   type ApiErrorBody,
   type Expense,
   type LatLng,
+  type TransitLine,
   type LegRoute,
   type LegStopRef,
   type LodgingLegChoice,
@@ -44,7 +45,7 @@ import {
   type UpdateItemInput,
   type UpdateSectionInput,
 } from '@itinera/shared';
-import { transitLines } from '../transit';
+import { linesNear, transitLines } from '../transit';
 import type { AppContext } from '../context';
 import { HttpError } from '../http/errors';
 import {
@@ -78,7 +79,7 @@ Model:
 - Sections hold items in order: 'place' (a Google place with name, address, coordinates and placeId), 'note' (free text) and 'todo' (checklist entries only). Places and notes go into lists and days; todos only into checklists.
 - Times (startTime/endTime HH:MM) are local times in the trip's time zone. Reservation times (YYYY-MM-DDTHH:MM) are local at the reservation's place.
 - Between consecutive places of a section (notes in between are skipped) there is a travel leg. Its mode is the section's travelMode unless the place has its own legModeToNext.
-- Google's Routes API has no public transit for some regions (Japan, for one): such legs show the car route instead (fallbackMode) or a straight-line estimate. In greater Tokyo, legs by TRANSIT are planned on the rail network from OpenStreetMap instead (get_day_route: transit), with an estimated time. A real travel time (e.g. what the user reads in Google Maps) can be set per leg with update_item's legMinutes; it replaces the leg's duration while the same next place follows and the leg keeps its mode.
+- Google's Routes API has no public transit for some regions (Japan, for one): such legs show the car route instead (fallbackMode) or a straight-line estimate. In greater Tokyo, in Kansai (Kyoto, Osaka, Kobe, Nara) and between Shinkansen stations, legs by TRANSIT are planned on the rail network from OpenStreetMap instead (get_day_route: transit), with an estimated time. A real travel time (e.g. what the user reads in Google Maps) can be set per leg with update_item's legMinutes; it replaces the leg's duration while the same next place follows and the leg keeps its mode.
 - A day starts at the lodging of the night before and ends at the lodging of the night after (lodging reservations, by their check-in and check-out dates; get_trip names them per day as startLodging and endLodging). A lodging with a place adds a leg to the day's first place and one from its last place (on a day without places that moves on: one from the old lodging to the new); none leads to a place that is the lodging itself. Their mode and real travel time are set with update_section (startLegMode/startLegMinutes, endLegMode/endLegMinutes), bound to the leg like update_item's.
 - Days can be grouped into stages ("Etappen", e.g. Tokio, Kyoto): a stage starts at the day whose stageTitle is set (update_section) and runs until the next such day or the trip's end; get_trip lists them under stages.
 - Deleting an item hides it; restore_item brings it back within 24 hours.
@@ -165,24 +166,45 @@ function findItem(trip: TripDetail, itemId: string) {
   throw new ToolError('Eintrag nicht gefunden');
 }
 
-/** A line of the Tokyo network by its id, its code ("G", "JY") or its name, Japanese or English. */
-function resolveLine(query: string): string {
+/** Tokyo's subway operators, as the data spells them: their codes win where Tokyo's and Kansai's are alike. */
+const TOKYO_SUBWAY = /東京地下鉄|東京メトロ|tokyo metro|東京都交通局|toei/i;
+
+/**
+ * A line of the rail network by its id, its code ("G", "JY") or its name, Japanese or English. A code
+ * many lines share (Tokyo's "M" and Osaka's) means the one stopping near the leg's ends (`near`), else
+ * Tokyo's subway line.
+ */
+function resolveLine(query: string, near: ReadonlySet<string>): string {
   const lines = transitLines();
   const q = query.trim().toLowerCase();
   const byId = lines.find((line) => line.id === query.trim());
   if (byId) return byId.id;
-  const byRef = lines.filter((line) => line.ref?.toLowerCase() === q);
-  const byName = lines.filter((line) => [line.name, line.nameEn].some((name) => name?.toLowerCase() === q));
-  // A code several operators use ("G": Ginza Line and Yokohama's Green Line) means Tokyo's subway first.
-  const tokyoSubway = byRef.filter((line) => line.operator === '東京地下鉄' || line.operator === '東京都交通局');
-  const coded = tokyoSubway.length === 1 ? tokyoSubway : byRef;
+  const one = (candidates: TransitLine[]) => {
+    if (candidates.length <= 1) return candidates;
+    const close = candidates.filter((line) => near.has(line.id));
+    if (close.length > 0) return close;
+    const tokyo = candidates.filter((line) => TOKYO_SUBWAY.test(line.operator ?? ''));
+    return tokyo.length === 1 ? tokyo : candidates;
+  };
+  const byRef = one(lines.filter((line) => line.ref?.toLowerCase() === q));
+  const byName = one(lines.filter((line) => [line.name, line.nameEn].some((name) => name?.toLowerCase() === q)));
   const named =
-    coded.length > 0 ? coded : byName.length > 0 ? byName : lines.filter((line) => line.nameEn?.toLowerCase().includes(q));
+    byRef.length > 0 ? byRef : byName.length > 0 ? byName : one(lines.filter((line) => line.nameEn?.toLowerCase().includes(q)));
   if (named.length === 1) return named[0]!.id;
   if (named.length === 0) throw new ToolError(`Keine Linie „${query}“ im Netz`);
   const which = named.slice(0, 8).map((line) => `${line.id} (${line.nameEn ?? line.name})`);
   throw new ToolError(`„${query}“ ist mehrdeutig: ${which.join(', ')}`);
 }
+
+/** Where a leg's end lies: a place of the trip (item id) or a lodging (reservation id). */
+function legEnd(trip: TripDetail, id: string): LatLng | null {
+  const key = id.toLowerCase();
+  const item = trip.sections.flatMap((s) => s.items).find((i) => i.id === key);
+  return item?.place ?? trip.reservations.find((r) => r.id === key)?.place ?? null;
+}
+
+/** The lines stopping within 2 km of either end of a leg, which a code means first. */
+const NEAR_END_METERS = 2000;
 
 function itemView(trip: TripDetail, itemId: string) {
   const { item, section } = findItem(trip, itemId);
@@ -665,7 +687,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'get_day_route',
-    'Travel legs of a section (usually a day) as currently planned: mode, duration and distance per leg, and totals. A day starts at the lodging of the night before and ends at the lodging of the night after: its first leg (kind fromLodging) runs from that lodging to the first place, its last (kind toLodging) from the last place to the next lodging (on a day without places: from the old lodging to the new); their lodging ends name the reservation (reservationId). The legs in between connect consecutive places. estimated: no route was found and the values are a straight-line estimate (beyond 1000 km: a flight). fallbackMode: Google had no route for the mode (typically TRANSIT) and the car route stands in. manual: the duration is the travel time set by hand (update_item legMinutes, for lodging legs update_section startLegMinutes/endLegMinutes); distance, estimated and fallbackMode still describe the route. ownWay: the leg has its own way (typed length, drawn or GPX) that its distance comes from. transit: in Tokyo, where Google has no public transport, the connection on the rail network (from OpenStreetMap) with its rides (lineId, line code and name, stations, stops, minutes); the duration is then an estimate from it. chosenLines: lines chosen for the leg (set_leg_lines); transit.chosen false means no connection on them was found and the automatic one is shown.',
+    'Travel legs of a section (usually a day) as currently planned: mode, duration and distance per leg, and totals. A day starts at the lodging of the night before and ends at the lodging of the night after: its first leg (kind fromLodging) runs from that lodging to the first place, its last (kind toLodging) from the last place to the next lodging (on a day without places: from the old lodging to the new); their lodging ends name the reservation (reservationId). The legs in between connect consecutive places. estimated: no route was found and the values are a straight-line estimate (beyond 1000 km: a flight). fallbackMode: Google had no route for the mode (typically TRANSIT) and the car route stands in. manual: the duration is the travel time set by hand (update_item legMinutes, for lodging legs update_section startLegMinutes/endLegMinutes); distance, estimated and fallbackMode still describe the route. ownWay: the leg has its own way (typed length, drawn or GPX) that its distance comes from. transit: in greater Tokyo, Kansai and by Shinkansen, where Google has no public transport, the connection on the rail network (from OpenStreetMap) with its rides (lineId, line code and name, stations, stops, minutes), the walk to and from the stations (walkKm) and, outside Tokyo and Kansai, the stretch to a Shinkansen station by local bus or taxi (localTransportKm, estimated); the duration is then an estimate from it. chosenLines: lines chosen for the leg (set_leg_lines); transit.chosen false means no connection on them was found and the automatic one is shown.',
     READ_GOOGLE,
     { tripId, sectionId },
     async (args) => {
@@ -686,9 +708,11 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         ...(s.fallbackMode ? { fallbackMode: s.fallbackMode } : {}),
         ...(s.manual ? { manual: true } : {}),
         ...(s.track ? { ownWay: s.track.source } : {}),
-        // Tokyo, where Google has no transit: the connection on the network from OpenStreetMap.
+        // Tokyo, Kansai, Shinkansen, where Google has no transit: the connection on the network from OpenStreetMap.
         ...(s.transit
           ? {
+              walkKm: Math.round(s.transit.walkMeters / 100) / 10,
+              ...(s.transit.localMeters ? { localTransportKm: Math.round(s.transit.localMeters / 100) / 10 } : {}),
               transit: s.transit.rides.map((r) => ({
                 lineId: r.lineId,
                 ...(r.lineRef ? { code: r.lineRef } : {}),
@@ -734,7 +758,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'set_leg_lines',
-    'Chooses the lines a leg by public transport is planned on, in greater Tokyo (see get_day_route: transit). The leg is given by its ends as get_day_route names them: place item ids, or reservation ids for lodging legs. lines: line ids (from get_day_route), codes as on station signs ("G", "JY"; one shared with another operator means Tokyo Metro or Toei) or names ("Ginza Line"); the connection then rides only these, walking between them where needed. null: the automatic connection again.',
+    'Chooses the lines a leg by public transport is planned on, in greater Tokyo, Kansai or by Shinkansen (see get_day_route: transit). The leg is given by its ends as get_day_route names them: place item ids, or reservation ids for lodging legs. lines: line ids (from get_day_route), codes as on station signs ("G", "JY"; a code several lines share means the one stopping near the leg, else Tokyo Metro or Toei) or names ("Ginza Line"); the connection then rides only these, walking between them where needed. null: the automatic connection again.',
     EDIT,
     {
       tripId,
@@ -743,7 +767,10 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       lines: z.array(z.string().min(1)).min(1).max(MAX_LEG_LINES).nullable(),
     },
     async (args) => {
-      const lineIds = args.lines && args.lines.map(resolveLine);
+      const trip = await getTrip(args.tripId);
+      const ends = [legEnd(trip, args.fromId), legEnd(trip, args.toId)].filter((end) => end !== null);
+      const near = new Set(ends.flatMap((end) => [...linesNear(end, NEAR_END_METERS)]));
+      const lineIds = args.lines && args.lines.map((line) => resolveLine(line, near));
       await mutate('PUT', `${tripPath(args.tripId)}/leg-lines`, { fromId: args.fromId, toId: args.toId, lineIds });
       return { fromId: args.fromId, toId: args.toId, lineIds };
     },

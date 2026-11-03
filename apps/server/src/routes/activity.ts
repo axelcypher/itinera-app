@@ -16,7 +16,7 @@ import {
   type Trip,
 } from '@itinera/shared';
 import { idParam, requireTrip, requireUser, ROUTE_RATE_LIMIT, tripResult, type AppContext } from '../context';
-import { matchLines, transitArea, transitLine, transitLines, transitOptions } from '../transit';
+import { linesNear, matchLines, transitArea, transitLine, transitLines, transitOptions } from '../transit';
 import { badRequest, notFound, parse } from '../http/errors';
 
 /** A Timeline import of a long trip with its paths: well above the default body limit. */
@@ -30,7 +30,9 @@ const LODGING_MATCH_METERS = 50;
 
 const latitude = z.coerce.number().min(-90).max(90);
 const longitude = z.coerce.number().min(-180).max(180);
-const transitOptionsQuerySchema = z.object({ fromLat: latitude, fromLng: longitude, toLat: latitude, toLng: longitude });
+const transitEndsQuerySchema = z.object({ fromLat: latitude, fromLng: longitude, toLat: latitude, toLng: longitude });
+/** Lines stopping this close to a leg's ends are offered first. */
+const NEAR_END_METERS = 2000;
 
 /** The days numbers may belong to: the trip's, and the night before it (sleep before the first day). */
 const inRange = (trip: Trip, date: string) => date >= addDays(trip.startDate, -1) && date <= trip.endDate;
@@ -59,18 +61,29 @@ export async function activityRoutes(app: FastifyInstance, ctx: AppContext): Pro
     return activity;
   });
 
-  // ------------------------------------------------- lines of public transport (Tokyo)
+  // ------------------------------- lines of public transport (Tokyo, Kansai, Shinkansen)
 
-  /** The network's lines, to choose a leg's lines from. */
+  /**
+   * The network's lines, to choose a leg's lines from. With the leg's ends, the lines stopping near
+   * them come first (marked `near`), so a Kyoto leg does not list Tokyo's first.
+   */
   app.get('/api/transit/lines', async (request) => {
     requireUser(request);
-    return transitLines();
+    const q = parse(transitEndsQuerySchema.partial(), request.query);
+    const lines = transitLines();
+    if (q.fromLat === undefined || q.fromLng === undefined || q.toLat === undefined || q.toLng === undefined) return lines;
+    const near = new Set([
+      ...linesNear({ lat: q.fromLat, lng: q.fromLng }, NEAR_END_METERS),
+      ...linesNear({ lat: q.toLat, lng: q.toLng }, NEAR_END_METERS),
+    ]);
+    const marked = lines.map((line) => ({ ...line, near: near.has(line.id) }));
+    return [...marked.filter((line) => line.near), ...marked.filter((line) => !line.near)];
   });
 
   /** Connections to choose from between two points (where the network covers both). */
   app.get('/api/transit/options', ROUTE_RATE_LIMIT, async (request) => {
     requireUser(request);
-    const q = parse(transitOptionsQuerySchema, request.query);
+    const q = parse(transitEndsQuerySchema, request.query);
     return transitOptions({ lat: q.fromLat, lng: q.fromLng }, { lat: q.toLat, lng: q.toLng });
   });
 
@@ -184,12 +197,17 @@ export async function activityRoutes(app: FastifyInstance, ctx: AppContext): Pro
       if (lodgingMeters !== null && (!best || lodgingMeters <= best.meters)) return { itemId: null, atLodging: true };
       return { itemId: best?.id ?? null, atLodging: false };
     };
-    // Rides on rails in a network of ours (Tokyo): the lines they ran along, for the statistics.
+    // Rides on rails in a network of ours (Tokyo, Kansai, Shinkansen): the lines they ran along, for the statistics.
     const linesOf = (track: ImportInput['tracks'][number]) => {
       if (!RAIL_KINDS.has(track.kind)) return null;
       const points = decodePolyline(track.polyline);
       if (!points.some((p) => transitArea(p))) return null;
-      const lines = matchLines(points);
+      // The average speed tells a Shinkansen ride from a local train beside it (see matchLines).
+      const seconds =
+        track.durationSeconds ??
+        (track.startAt && track.endAt ? (Date.parse(`${track.endAt}Z`) - Date.parse(`${track.startAt}Z`)) / 1000 : null);
+      const kmh = seconds && seconds > 0 ? track.distanceMeters / 1000 / (seconds / 3600) : null;
+      const lines = matchLines(points, kmh);
       return lines.length > 0 ? lines : null;
     };
     ctx.activity.importData(trip.id, kept, matchVisit, linesOf);

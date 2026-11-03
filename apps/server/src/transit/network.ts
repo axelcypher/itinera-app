@@ -7,11 +7,12 @@ import {
   type TransitLineKind,
 } from '@itinera/shared';
 import { z } from 'zod';
-import networkFile from './tokyo-network.json';
+import networkFile from './japan-network.json';
 
-// The rail network of greater Tokyo from OpenStreetMap (scripts/build-tokyo-transit.mjs builds the
-// data file) and the graph public transport is routed over: stations, the stops of every service,
-// rides between consecutive stops, boarding and getting off, and short walks between stations.
+// The rail networks of greater Tokyo and Kansai and the Shinkansen lines of Japan from OpenStreetMap
+// (scripts/build-japan-transit.mjs builds the data file), and the graph public transport is routed
+// over: stations, the stops of every service, rides between consecutive stops, boarding and getting
+// off, and short walks between stations.
 
 /** Walking speed: 4.8 km/h. */
 export const WALK_METERS_PER_MINUTE = 80;
@@ -34,19 +35,25 @@ const SAME_NAME_TRANSFER_METERS = 800;
 /**
  * How a train runs from stop to stop, by line kind: minutes lost starting and braking per hop, and
  * the speed in between by the service's speed class (0 local, 1 rapid/express, 2 surcharged limited
- * express, 3 Shinkansen). Tuned on timetables: Ginza Line Shibuya → Asakusa 32 min, Yamanote loop
- * 62 min, Yokosuka Line Kamakura → Tokyo 56 min, Chūō Rapid Tokyo → Shinjuku 14 min.
+ * express, 3 Shinkansen, 4 the commuter lines' specials such as 新快速). Tuned on timetables:
+ * Ginza Line Shibuya → Asakusa 32 min, Yamanote loop 62 min, Yokosuka Line Kamakura → Tokyo 56 min,
+ * Chūō Rapid Tokyo → Shinjuku 14 min, Midōsuji Line Namba → Umeda 8 min, JR Special Rapid Kyoto →
+ * Osaka 29 min, Nozomi Tokyo → Shin-Osaka 2 h 27 min, Hayabusa Tokyo → Sendai 1 h 30 min.
  */
-const RUNNING: Record<TransitLineKind, { hopMinutes: number; kmh: readonly [number, number, number, number] }> = {
-  subway: { hopMinutes: 0.5, kmh: [60, 70, 70, 70] },
-  train: { hopMinutes: 0.7, kmh: [70, 80, 100, 130] },
-  monorail: { hopMinutes: 0.5, kmh: [50, 60, 60, 60] },
-  light_rail: { hopMinutes: 0.5, kmh: [35, 40, 40, 40] },
-  tram: { hopMinutes: 0.5, kmh: [22, 22, 22, 22] },
+const RUNNING: Record<TransitLineKind, { hopMinutes: number; kmh: readonly [number, number, number, number, number] }> = {
+  subway: { hopMinutes: 0.5, kmh: [60, 70, 70, 70, 80] },
+  train: { hopMinutes: 0.7, kmh: [70, 80, 100, 260, 100] },
+  monorail: { hopMinutes: 0.5, kmh: [50, 60, 60, 60, 60] },
+  light_rail: { hopMinutes: 0.5, kmh: [35, 40, 40, 40, 40] },
+  tram: { hopMinutes: 0.5, kmh: [22, 22, 22, 22, 22] },
 };
+const SHINKANSEN = 3;
 /** Limited expresses and Shinkansen run a few times an hour and want a reserved seat: a longer wait. */
-const EXTRA_WAIT_MINUTES = [0, 0, 8, 8] as const;
-const SHINKANSEN_HOP_MINUTES = 2;
+const EXTRA_WAIT_MINUTES = [0, 0, 8, 8, 0] as const;
+/** A Shinkansen takes minutes to reach its 260–320 km/h and to stop again. */
+const SHINKANSEN_HOP_MINUTES = 5.5;
+/** Points this close to a Shinkansen station are worth a plan outside the areas with a whole network. */
+export const SHINKANSEN_REACH_METERS = 3000;
 
 export const walkMinutes = (straightMeters: number) => (straightMeters * WALK_DETOUR) / WALK_METERS_PER_MINUTE;
 
@@ -64,7 +71,7 @@ export interface Line {
   kind: TransitLineKind;
   /** The code on station signs ("G", "JY"), where it has one. */
   ref: string | null;
-  /** Only limited expresses or Shinkansen run as this line (成田エクスプレス, 踊り子). */
+  /** Only limited expresses or Shinkansen run as this line (成田エクスプレス, 踊り子, のぞみ). */
   express: boolean;
 }
 
@@ -90,11 +97,12 @@ export interface Bbox {
   east: number;
 }
 
+const bboxSchema = z.tuple([z.number(), z.number(), z.number(), z.number()]);
 const fileSchema = z.object({
-  v: z.literal(1),
+  v: z.literal(2),
   osm: z.string().nullable(),
   attribution: z.string(),
-  bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  areas: z.array(z.object({ id: z.string(), bbox: bboxSchema, osm: z.string().nullable() })),
   stations: z.array(z.tuple([z.string(), z.string(), z.number(), z.number()])),
   lines: z.array(z.tuple([z.string(), z.string(), z.string(), z.string(), z.string(), z.enum(TRANSIT_LINE_KINDS), z.string()])),
   services: z.array(
@@ -112,7 +120,6 @@ const fileSchema = z.object({
 
 export interface Network {
   osmTimestamp: string | null;
-  bbox: Bbox;
   stations: Station[];
   lines: Line[];
   services: Service[];
@@ -127,7 +134,6 @@ function alongLine(points: LatLng[]): number[] {
 
 function readNetwork(): Network {
   const file = fileSchema.parse(networkFile);
-  const [south, west, north, east] = file.bbox;
   const tracks = file.geometries.map((encoded) => {
     const points = decodePolyline(encoded);
     return { points, along: alongLine(points) };
@@ -141,22 +147,22 @@ function readNetwork(): Network {
     kind,
     ref: ref || null,
     express:
-      file.services.some(([line]) => line === index) && file.services.every(([line, , speed]) => line !== index || speed >= 2),
+      file.services.some(([line]) => line === index) &&
+      file.services.every(([line, , speed]) => line !== index || speed === 2 || speed === SHINKANSEN),
   }));
   return {
     osmTimestamp: file.osm,
-    bbox: { south, west, north, east },
     stations: file.stations.map(([name, nameEn, lat, lng]) => ({ name, nameEn: nameEn || null, lat, lng })),
     lines,
     services: file.services.map(([line, , speed, stations, at, geometry]) => {
-      const speedClass = Math.min(3, Math.max(0, speed)) as 0 | 1 | 2 | 3;
+      const speedClass = Math.min(4, Math.max(0, speed)) as 0 | 1 | 2 | 3 | 4;
       const running = RUNNING[lines[line]!.kind];
       return {
         line,
         stations,
         at,
         track: geometry >= 0 ? tracks[geometry]! : null,
-        hopMinutes: (speedClass === 3 ? SHINKANSEN_HOP_MINUTES : running.hopMinutes) + DWELL_MINUTES,
+        hopMinutes: (speedClass === SHINKANSEN ? SHINKANSEN_HOP_MINUTES : running.hopMinutes) + DWELL_MINUTES,
         metersPerMinute: (running.kmh[speedClass] * 1000) / 60,
         boardMinutes: BOARD_MINUTES + EXTRA_WAIT_MINUTES[speedClass],
       };
@@ -340,14 +346,81 @@ export function transitLine(id: string): Line | null {
 }
 let lineIndex: Map<string, number> | null = null;
 
-/** The area the network covers, without reading the data. */
-export const TRANSIT_BBOX: Bbox = (() => {
-  const [south, west, north, east] = (networkFile as { bbox: number[] }).bbox;
-  return { south: south!, west: west!, north: north!, east: east! };
-})();
+/** The data file as imported, typed only as far as the area test needs it (no parsing, no graph). */
+const rawFile = networkFile as unknown as {
+  areas: { bbox: [number, number, number, number] }[];
+  stations: [string, string, number, number][];
+  services: [number, number, number, number[], number[], number][];
+};
 
-/** Whether the point lies in the area the network covers (greater Tokyo). */
+/** The areas whose whole rail network the data holds (greater Tokyo, Kansai). */
+export const TRANSIT_AREAS: Bbox[] = rawFile.areas.map(({ bbox: [south, west, north, east] }) => ({ south, west, north, east }));
+
+/** The Shinkansen stations by grid cell (about 1 km): read from the data file on first use. */
+let shinkansenCells: Map<string, LatLng[]> | null = null;
+function shinkansenStationsNear(point: LatLng): LatLng[] {
+  if (!shinkansenCells) {
+    const cells = new Map<string, LatLng[]>();
+    const seen = new Set<number>();
+    for (const [, , speed, stations] of rawFile.services) {
+      if (speed !== SHINKANSEN) continue;
+      for (const index of stations) {
+        if (seen.has(index)) continue;
+        seen.add(index);
+        const [, , lat, lng] = rawFile.stations[index]!;
+        const key = cellKey(lat, lng);
+        cells.set(key, [...(cells.get(key) ?? []), { lat, lng }]);
+      }
+    }
+    shinkansenCells = cells;
+  }
+  const reach = Math.ceil(SHINKANSEN_REACH_METERS / 111_000 / CELL_DEGREES / Math.cos((point.lat * Math.PI) / 180)) + 1;
+  const cy = Math.floor(point.lat / CELL_DEGREES);
+  const cx = Math.floor(point.lng / CELL_DEGREES);
+  const found: LatLng[] = [];
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) found.push(...(shinkansenCells.get(`${cy + dy}:${cx + dx}`) ?? []));
+  }
+  return found;
+}
+
+/** Whether the point lies in an area whose whole rail network the data holds (greater Tokyo, Kansai). */
+export const inWholeNetwork = (point: LatLng) =>
+  TRANSIT_AREAS.some((b) => point.lat >= b.south && point.lat <= b.north && point.lng >= b.west && point.lng <= b.east);
+
+/** Whether the point lies in Japan, roughly: no line of the data runs further out. */
+export const inJapan = (point: LatLng) => point.lat >= 30 && point.lat <= 46 && point.lng >= 128 && point.lng <= 146;
+
+/**
+ * Whether the network may have a plan from or to the point: inside an area with a whole network
+ * (greater Tokyo, Kansai), or within 3 km of a Shinkansen station anywhere in Japan. Cheap: the graph
+ * is not built for it.
+ */
 export function transitArea(point: LatLng): boolean {
-  const b = TRANSIT_BBOX;
-  return point.lat >= b.south && point.lat <= b.north && point.lng >= b.west && point.lng <= b.east;
+  if (inWholeNetwork(point)) return true;
+  if (!inJapan(point)) return false;
+  return shinkansenStationsNear(point).some((station) => haversineMeters(point, station) <= SHINKANSEN_REACH_METERS);
+}
+
+/** Which lines stop at each station (by index), built on first use. */
+let stationLines: Map<number, Set<number>> | null = null;
+
+/** The ids of the lines with a stop within `radius` metres of the point. */
+export function linesNear(point: LatLng, radius: number): Set<string> {
+  const graph = transitGraph();
+  if (!stationLines) {
+    stationLines = new Map();
+    for (const service of graph.network.services) {
+      for (const station of service.stations) {
+        const lines = stationLines.get(station) ?? new Set<number>();
+        lines.add(service.line);
+        stationLines.set(station, lines);
+      }
+    }
+  }
+  const ids = new Set<string>();
+  for (const { station } of stationsNear(graph, point, radius)) {
+    for (const line of stationLines.get(station) ?? []) ids.add(graph.network.lines[line]!.id);
+  }
+  return ids;
 }

@@ -36,13 +36,18 @@ export const keys = {
   apiTokens: ['api-tokens'] as const,
   albumPhotos: (albumId: string) => ['album-photos', albumId] as const,
   tripStats: (tripId: string, albumId: string | null) => ['trip-stats', tripId, albumId] as const,
-  transitLines: ['transit-lines'] as const,
+  transitLines: (from: LatLng, to: LatLng) => ['transit-lines', from.lat, from.lng, to.lat, to.lng] as const,
   transitOptions: (from: LatLng, to: LatLng) => ['transit-options', from.lat, from.lng, to.lat, to.lng] as const,
 };
 
-/** The lines of the Tokyo network, to choose a leg's lines from: the same for every leg, loaded once. */
-export const useTransitLines = (enabled: boolean) =>
-  useQuery({ queryKey: keys.transitLines, queryFn: api.transitLines, staleTime: Infinity, enabled });
+/** The lines of the rail network (Tokyo, Kansai, Shinkansen) to choose a leg's lines from, those near its ends first. */
+export const useTransitLines = (from: LatLng, to: LatLng, enabled: boolean) =>
+  useQuery({
+    queryKey: keys.transitLines(from, to),
+    queryFn: () => api.transitLines(from, to),
+    staleTime: Infinity,
+    enabled,
+  });
 
 /** Connections to choose from between two points, fastest first. */
 export const useTransitOptions = (from: LatLng, to: LatLng, enabled: boolean) =>

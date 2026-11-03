@@ -1,24 +1,23 @@
 #!/usr/bin/env node
 /* global process, console, fetch, setTimeout, URL, URLSearchParams, AbortSignal */
-// Builds apps/server/src/transit/tokyo-network.json: the rail network of greater Tokyo (subway, train,
-// monorail, tram, light rail) from OpenStreetMap via the Overpass API, for routing public transport
-// where Google's Routes API has none.
+// Builds apps/server/src/transit/japan-network.json: the rail networks of greater Tokyo and of Kansai
+// (Kyoto, Osaka, Kobe, Nara: subway, train, monorail, tram, light rail) and the Shinkansen lines of
+// all Japan, from OpenStreetMap via the Overpass API, for routing public transport where Google's
+// Routes API has none.
 //
-//   node scripts/build-tokyo-transit.mjs [--raw <file>] [--endpoint <url>]
+//   node scripts/build-japan-transit.mjs --cache <dir> [--refresh <source,…>] [--download-only] [--endpoint <url>]
 //
-// --raw keeps the Overpass response in a file and reuses it on the next run (no second download while
-// tuning the processing). The data is © OpenStreetMap contributors, licensed under the ODbL.
+// --cache keeps each source's Overpass response (<dir>/tokyo.json, kansai.json, shinkansen.json) and
+// reuses it on the next run: only missing sources, or those named by --refresh, are downloaded.
+// The data is © OpenStreetMap contributors, licensed under the ODbL.
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-const OUT = new URL('../apps/server/src/transit/tokyo-network.json', import.meta.url);
+const OUT = new URL('../apps/server/src/transit/japan-network.json', import.meta.url);
 const DEFAULT_ENDPOINT = 'https://overpass-api.de/api/interpreter';
-const USER_AGENT = 'Itinera trip planner build script (personal trip planner; one query per data refresh)';
+const USER_AGENT = 'Itinera trip planner build script (personal trip planner; a few queries per data refresh)';
 const ATTRIBUTION = '© OpenStreetMap-Mitwirkende (ODbL)';
-
-/** Routes are taken when they touch this area; stops outside the clip area are dropped. */
-const AREA = { south: 35.2, west: 139.0, north: 36.1, east: 140.45 };
-const CLIP = { south: 35.15, west: 138.95, north: 36.15, east: 140.5 };
 const KINDS = ['subway', 'train', 'monorail', 'tram', 'light_rail'];
 /**
  * A line code as station numbering shows it: one to three capital letters ("G", "JY", "TX"). Others
@@ -39,25 +38,86 @@ const option = (name) => {
   return index >= 0 ? args[index + 1] : undefined;
 };
 
-// ---------- download ----------
+// ---------- sources ----------
 
 const bbox = (b) => `${b.south},${b.west},${b.north},${b.east}`;
-const ROUTES = `rel(${bbox(AREA)})[type=route][route~"^(${KINDS.join('|')})$"]->.routes;`;
+const grow = (b, d) => ({ south: b.south - d, west: b.west - d, north: b.north + d, east: b.east + d });
+/** The area as a grid of tiles, so no single query runs long on a busy server. */
+const tiles = (b, rows, cols) =>
+  Array.from({ length: rows * cols }, (_, i) => {
+    const h = (b.north - b.south) / rows;
+    const w = (b.east - b.west) / cols;
+    const r = Math.floor(i / cols);
+    const c = i % cols;
+    return { south: b.south + r * h, west: b.west + c * w, north: b.south + (r + 1) * h, east: b.west + (c + 1) * w };
+  });
+
+/**
+ * The areas whose whole rail network is taken: routes touching the area, their stops within the
+ * clip area (a little larger) kept. Tokyo first, as before: line ids come from the relations.
+ */
+const AREAS = [
+  { id: 'tokyo', area: { south: 35.2, west: 139.0, north: 36.1, east: 140.45 } },
+  // Kyoto, Osaka, Kobe, Nara, Kansai Airport (34.43 N, 135.24 E).
+  { id: 'kansai', area: { south: 34.35, west: 134.95, north: 35.15, east: 136.05 } },
+].map((a) => ({ ...a, clip: grow(a.area, 0.05) }));
+const inAnyClip = (p) => AREAS.some(({ clip: c }) => p.lat >= c.south && p.lat <= c.north && p.lng >= c.west && p.lng <= c.east);
+
+/** Shinkansen trains as OpenStreetMap names their route relations ("のぞみ", "はやぶさ列車", "Toki: …"). */
+const SHINKANSEN_TRAINS = {
+  のぞみ: 'nozomi',
+  ひかり: 'hikari',
+  こだま: 'kodama',
+  みずほ: 'mizuho',
+  さくら: 'sakura',
+  つばめ: 'tsubame',
+  はやぶさ: 'hayabusa',
+  はやて: 'hayate',
+  やまびこ: 'yamabiko',
+  なすの: 'nasuno',
+  こまち: 'komachi',
+  つばさ: 'tsubasa',
+  とき: 'toki',
+  たにがわ: 'tanigawa',
+  あさま: 'asama',
+  かがやき: 'kagayaki',
+  はくたか: 'hakutaka',
+  つるぎ: 'tsurugi',
+};
+/**
+ * Mini-Shinkansen: beyond Fukushima and Morioka they run on narrow, slow lines the speeds here do not
+ * fit; the same tracks to there are the Tōhoku Shinkansen's own trains'. Left out.
+ */
+const MINI_SHINKANSEN = /こまち|つばさ|komachi|tsubasa/i;
+/** Japan without Korea's KTX (Busan lies at 129.0 E, Nagasaki at 129.9 E). */
+const JAPAN = { south: 30, west: 129.5, north: 46, east: 146 };
+
 // Modest limits: a busy server queues queries by the time and memory they ask for.
 const HEADER = '[out:json][timeout:180][maxsize:268435456];';
-/** The clip area in tiles, so no single query runs long on a busy server. */
-const TILES = [
-  { ...CLIP, north: 35.65, east: 139.75 },
-  { ...CLIP, north: 35.65, west: 139.75 },
-  { ...CLIP, south: 35.65, east: 139.75 },
-  { ...CLIP, south: 35.65, west: 139.75 },
-];
+const areaRoutes = (a) => `rel(${bbox(a.area)})[type=route][route~"^(${KINDS.join('|')})$"]->.routes;`;
+const SHINKANSEN_ROUTES =
+  `rel(${bbox(JAPAN)})[type=route][route=train]` +
+  `[~"^(name|name:en|service)$"~"新幹線|[Ss]hinkansen|^high_speed$|^(${Object.keys(SHINKANSEN_TRAINS).join('|')})"]->.routes;`;
+
 // Relations without geometry, then each member way once (ways are shared by many routes): far less
 // to send than every route with its own copy of the track.
-const QUERIES = [
-  `${HEADER}${ROUTES}.routes out body;rel(br.routes)[type=route_master];out body;`,
-  `${HEADER}${ROUTES}node(r.routes)(${bbox(CLIP)});out body;`,
-  ...TILES.map((tile) => `${HEADER}${ROUTES}way(r.routes)(${bbox(tile)});out geom;`),
+const SOURCES = [
+  ...AREAS.map((a) => ({
+    id: a.id,
+    queries: [
+      `${HEADER}${areaRoutes(a)}.routes out body;rel(br.routes)[type=route_master];out body;`,
+      `${HEADER}${areaRoutes(a)}node(r.routes)(${bbox(a.clip)});out body;`,
+      ...tiles(a.clip, 2, 2).map((tile) => `${HEADER}${areaRoutes(a)}way(r.routes)(${bbox(tile)});out geom;`),
+    ],
+  })),
+  {
+    id: 'shinkansen',
+    queries: [
+      `${HEADER}${SHINKANSEN_ROUTES}.routes out body;rel(br.routes)[type=route_master];out body;`,
+      `${HEADER}${SHINKANSEN_ROUTES}node(r.routes);out body;`,
+      ...tiles(JAPAN, 1, 5).map((tile) => `${HEADER}${SHINKANSEN_ROUTES}way(r.routes)(${bbox(tile)});out geom;`),
+    ],
+  },
 ];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -94,12 +154,12 @@ async function query(endpoint, data, label) {
   }
 }
 
-/** All queries one after the other, their elements merged into one Overpass response. */
-async function download(endpoint) {
+/** A source's queries one after the other, their elements merged into one Overpass response. */
+async function download(endpoint, source) {
   const elements = new Map();
   let osm3s = null;
-  for (const [i, data] of QUERIES.entries()) {
-    const result = await query(endpoint, data, `query ${i + 1}/${QUERIES.length}`);
+  for (const [i, data] of source.queries.entries()) {
+    const result = await query(endpoint, data, `${source.id} ${i + 1}/${source.queries.length}`);
     osm3s ??= result.osm3s;
     for (const element of result.elements) elements.set(`${element.type}${element.id}`, element);
     await sleep(5_000);
@@ -182,7 +242,6 @@ function encodePolyline(points) {
   return out;
 }
 
-const inClip = (p) => p.lat >= CLIP.south && p.lat <= CLIP.north && p.lng >= CLIP.west && p.lng <= CLIP.east;
 const round5 = (value) => Math.round(value * 1e5) / 1e5;
 
 /** Joins the route's way pieces into one line, turning each piece to continue where the last one ended. */
@@ -316,6 +375,16 @@ function lineName(name) {
   return n || null;
 }
 
+/** A line's name without the kind of train it is given for ("…線 普通" → "…線", "… Line Local" → "… Line"). */
+function withoutTrainKind(name) {
+  if (!name) return null;
+  const n = name
+    .replace(/(線)\s*(?:普通|各駅停車|準急|区間急行|急行|快速急行|特急|区間快速|快速|直通快速|新快速)$/, '$1')
+    .replace(/(Line)\s+(?:Local|Semi-Express|Express|Rapid Express|Limited Express|Rapid|Regional Rapid)$/i, '$1')
+    .trim();
+  return n || null;
+}
+
 // ---------- colours ----------
 
 const NAMED_COLOURS = {
@@ -363,55 +432,163 @@ function normaliseColour(value) {
  * Named trains with a surcharge and reserved seats (few a day or an hour): a train service rather
  * than a line ("東武日光線" is a line, "JR成田エクスプレス" a train).
  */
-const SURCHARGED =
-  /成田エクスプレス|narita express|スカイライナー|skyliner|シ[テティ]+イ?ライナー|cityliner|TJライナー|TJ liner|拝島ライナー|踊り子|odoriko|しおさい|shiosai|ふじさん|mt\.? ?fuji|はこね|hakone|さがみ|sagami|えのしま|enoshima|日光列車|nikko train|ロマンスカー|romance ?car|りょうもう|ryomo|けごん|kegon|きぬ|kinu|スペーシア|spacia|ひたち|hitachi|ときわ|tokiwa|わかしお|wakashio|さざなみ|sazanami|あずさ|azusa|かいじ|kaiji|ちちぶ|小江戸|koedo|むさし|ラビュー|laview|湘南ライナー|ホームライナー|home liner/i;
+const SURCHARGED = new RegExp(
+  [
+    // Tokyo
+    '成田エクスプレス|narita express|スカイライナー|skyliner|シ[テティ]+イ?ライナー|cityliner|TJライナー|TJ liner|拝島ライナー',
+    '踊り子|odoriko|しおさい|shiosai|ふじさん|mt\\.? ?fuji|はこね|hakone|さがみ|sagami|えのしま|enoshima|日光列車|nikko train',
+    'ロマンスカー|romance ?car|りょうもう|ryomo|けごん|kegon|きぬ|kinu|スペーシア|spacia|ひたち|hitachi|ときわ|tokiwa',
+    'わかしお|wakashio|さざなみ|sazanami|あずさ|azusa|かいじ|kaiji|ちちぶ|小江戸|koedo|むさし|ラビュー|laview',
+    '湘南ライナー|ホームライナー|home liner',
+    // Kansai
+    'ラピート|rapi:?t|はるか|haruka|サンダーバード|thunderbird|くろしお|kuroshio|こうのとり|kounotori|きのさき|kinosaki',
+    'はしだて|hashidate|まいづる|maizuru|はくと|hakuto|はまかぜ|hamakaze|びわこエクスプレス|らくラク|rakuraku|ひだ|hida',
+    'しなの|shinano|アーバンライナー|urban ?liner|ひのとり|hinotori|しまかぜ|shimakaze|伊勢志摩ライナー|さくらライナー',
+    '青の交響曲|あをによし|近鉄特急|kintetsu limited express|こうや|koya|りんかん|rinkan|サザン|southern',
+  ]
+    .join('|')
+    // Whole names only, and never a line's own name: "Odakyu Enoshima Line", "Hakone Tozan Line" and
+    // Nankai's "Koya Line" are local lines, not the limited expresses えのしま, はこね and こうや.
+    .replace(/^/, '(?<![a-z])(?:')
+    .concat(')(?![a-z])(?!\\s*(?:line|線|tozan|登山))'),
+  'i',
+);
+/** Specials of the commuter lines, as fast as limited expresses but without their surcharge. */
+const FAST = /新快速|特別快速|快速特急|快特|special rapid|commuter limited express/i;
 
-const SHINKANSEN =
-  /新幹線|shinkansen|のぞみ|nozomi|ひかり|hikari|こだま|kodama|かがやき|kagayaki|はくたか|hakutaka|あさま|asama|たにがわ|tanigawa|^とき$|^toki$|やまびこ|yamabiko|なすの|nasuno|はやぶさ|hayabusa|はやて|hayate|こまち|komachi|つばさ|tsubasa/i;
+const LOCAL = 0;
+const RAPID = 1;
+const SURCHARGED_CLASS = 2;
+const SHINKANSEN_CLASS = 3;
+const FAST_CLASS = 4;
 
-/** 0 local, 1 rapid/express, 2 surcharged limited express, 3 Shinkansen: how fast the service runs between its stops. */
-function speedClass(tags) {
-  const names = [tags.name ?? '', tags['name:en'] ?? ''].map((n) => n.normalize('NFKC').trim());
+/** A Shinkansen train's name ("のぞみ", "はやぶさ列車", "Toki", "Hayabusa Train"), or null. */
+function shinkansenTrain(name) {
+  const base = (lineName(name) ?? '').replace(/\s*(?:列車|号|train)$/i, '').toLowerCase();
+  for (const [ja, en] of Object.entries(SHINKANSEN_TRAINS)) if (base === ja || base === en) return { ja, en };
+  // "JR Shinkansen (Hayabusa Train)": the train in the brackets.
+  const bracket = /\(([a-z]+) train\)/i.exec(name ?? '');
+  return bracket ? shinkansenTrain(bracket[1]) : null;
+}
+
+const SHINKANSEN_LINES = {
+  東海道: 'Tōkaidō',
+  山陽: "San'yō",
+  九州: 'Kyūshū',
+  西九州: 'Nishi-Kyūshū',
+  東北: 'Tōhoku',
+  北海道: 'Hokkaidō',
+  上越: 'Jōetsu',
+  北陸: 'Hokuriku',
+};
+/** "北海道新幹線" → "Hokkaidō Shinkansen" where the data has no English name. */
+function shinkansenLineEn(name) {
+  const m = /^(.+)新幹線$/.exec(name ?? '');
+  return m && SHINKANSEN_LINES[m[1]] ? `${SHINKANSEN_LINES[m[1]]} Shinkansen` : null;
+}
+
+/** The share of a route's track (by length) on ways tagged highspeed=yes; null without track. */
+function highSpeedShare(members, ways) {
+  let all = 0;
+  let fast = 0;
+  for (const member of members) {
+    const way = member.type === 'way' && !/platform|stop/.test(member.role) ? ways.get(member.ref) : undefined;
+    const geometry = (way?.geometry ?? []).filter(Boolean);
+    let length = 0;
+    for (let i = 1; i < geometry.length; i++) {
+      length += haversine({ lat: geometry[i - 1].lat, lng: geometry[i - 1].lon }, { lat: geometry[i].lat, lng: geometry[i].lon });
+    }
+    all += length;
+    if (way?.tags?.highspeed === 'yes') fast += length;
+  }
+  return all > 0 ? fast / all : null;
+}
+
+/**
+ * How fast a service runs between its stops: 0 local, 1 rapid/express, 2 surcharged limited express,
+ * 3 Shinkansen, 4 the commuter lines' specials (新快速). A Shinkansen is a train route tagged as high
+ * speed, on high-speed track, or named as one; names are compared whole ("Hikarigaoka" in a subway
+ * route's name is no ひかり, "とき: 新潟 => 東京" is とき).
+ */
+function speedClass(tags, highSpeed) {
+  const names = [tags.name, tags['name:ja'], tags['name:en']].filter(Boolean).map((n) => n.normalize('NFKC').trim());
   const text = `${names.join(' ')} ${tags.service ?? ''}`;
-  if (tags.service === 'high_speed' || SHINKANSEN.test(text)) return 3;
-  const train = names.filter((n) => n && !/線$|\bline$/i.test(lineName(n) ?? n));
-  if (train.some((n) => SURCHARGED.test(lineName(n) ?? n))) return 2;
-  if (/快速|急行|特急|快特|rapid|express/i.test(text) || tags.service === 'long_distance') return 1;
-  return 0;
+  if (tags.route === 'train') {
+    if (tags.service === 'high_speed' || tags.highspeed === 'yes' || highSpeed >= 0.5) return SHINKANSEN_CLASS;
+    if (names.some((n) => /新幹線|\bshinkansen\b/i.test(n))) return SHINKANSEN_CLASS;
+    // A train name alone, on track without high-speed tags, is a limited express of old (かもめ).
+    if ((highSpeed === null || highSpeed >= 0.25) && names.some((n) => shinkansenTrain(n))) return SHINKANSEN_CLASS;
+    const trains = names.filter((n) => !/線$|\bline$/i.test(lineName(n) ?? n));
+    if (trains.some((n) => SURCHARGED.test(lineName(n) ?? n))) return SURCHARGED_CLASS;
+  }
+  if (FAST.test(text)) return FAST_CLASS;
+  if (/快速|急行|特急|rapid|express/i.test(text) || tags.service === 'long_distance') return RAPID;
+  return LOCAL;
 }
 
 // ---------- build ----------
 
-function build(raw) {
-  const data = JSON.parse(raw);
-  const timestamp = data.osm3s?.timestamp_osm_base ?? null;
+function build(raws) {
+  // The sources' elements together (the first copy of each), and which sources had each route.
   const routes = [];
+  const routeSources = new Map();
   const nodes = new Map();
   const ways = new Map();
-  const masters = [];
-  for (const element of data.elements) {
-    if (element.type === 'relation' && element.tags?.type === 'route') routes.push(element);
-    else if (element.type === 'relation' && element.tags?.type === 'route_master') masters.push(element);
-    else if (element.type === 'node') nodes.set(element.id, element);
-    else if (element.type === 'way') ways.set(element.id, element);
+  const masters = new Map();
+  const timestamps = {};
+  for (const { source, data } of raws) {
+    timestamps[source] = data.osm3s?.timestamp_osm_base ?? null;
+    for (const element of data.elements) {
+      if (element.type === 'relation' && element.tags?.type === 'route') {
+        if (!routeSources.has(element.id)) {
+          routeSources.set(element.id, []);
+          routes.push(element);
+        }
+        routeSources.get(element.id).push(source);
+      } else if (element.type === 'relation' && element.tags?.type === 'route_master') {
+        if (!masters.has(element.id)) masters.set(element.id, element);
+      } else if (element.type === 'node') {
+        if (!nodes.has(element.id)) nodes.set(element.id, element);
+      } else if (element.type === 'way') {
+        if (!ways.has(element.id)) ways.set(element.id, element);
+      }
+    }
   }
   const masterOf = new Map();
-  for (const master of masters) {
+  for (const master of masters.values()) {
     for (const member of master.members ?? []) {
       if (member.type === 'relation' && !masterOf.has(member.ref)) masterOf.set(member.ref, master);
     }
   }
-  console.log(`${routes.length} route relations, ${masters.length} route masters, OSM ${timestamp}`);
+  console.log(`${routes.length} route relations, ${masters.size} route masters, OSM ${JSON.stringify(timestamps)}`);
 
-  // Stops of every route, in order; null marks a stop outside the clip area.
+  // Stops of every route, in order; null marks a stop outside the clip areas (a Shinkansen keeps
+  // all its stops, wherever they lie).
   const services = [];
+  let shinkansenRoutes = 0;
   for (const route of routes) {
     const tags = route.tags ?? {};
     if (!KINDS.includes(tags.route)) continue;
+    if (/[가-힯]/.test(`${tags.name ?? ''}${tags.operator ?? ''}`)) continue; // Korea's KTX
     const members = route.members ?? [];
+    const speed = speedClass(tags, highSpeedShare(members, ways));
+    const sources = routeSources.get(route.id);
+    if (speed === SHINKANSEN_CLASS) {
+      if (MINI_SHINKANSEN.test(`${tags.name ?? ''} ${tags['name:en'] ?? ''}`)) continue;
+      shinkansenRoutes++;
+    } else if (!sources.some((source) => AREAS.some((a) => a.id === source))) {
+      continue; // found by the Shinkansen query, but no Shinkansen
+    }
+    const region = speed === SHINKANSEN_CLASS ? 'shinkansen' : sources.find((source) => source !== 'shinkansen');
+    const inClip = speed === SHINKANSEN_CLASS ? () => true : inAnyClip;
     const stopMembers = members.filter((m) => m.type === 'node' && /^stop(?:_entry_only|_exit_only)?$/.test(m.role));
     const platformMembers = members.filter((m) => /^platform(?:_entry_only|_exit_only)?$/.test(m.role));
-    const chosen = stopMembers.length >= 2 ? stopMembers : platformMembers;
+    // Some routes list their stations without a role (北大阪急行): nodes tagged as a stop or station.
+    const untagged = members.filter((m) => {
+      const t = m.type === 'node' && m.role === '' ? nodes.get(m.ref)?.tags : undefined;
+      return t && (/^(stop|station|halt)$/.test(t.railway ?? '') || /^(stop_position|station)$/.test(t.public_transport ?? ''));
+    });
+    const chosen = stopMembers.length >= 2 ? stopMembers : platformMembers.length >= 2 ? platformMembers : untagged;
     const stops = [];
     for (const member of chosen) {
       let point = null;
@@ -456,8 +633,9 @@ function build(raw) {
       }
       if (piece.length >= 2) pieces.push(piece);
     }
-    services.push({ route, tags, stops, pieces });
+    services.push({ route, tags, stops, pieces, speed, region });
   }
+  console.log(`${shinkansenRoutes} Shinkansen routes`);
 
   // Unnamed stops take the name of the nearest named stop close by.
   const named = services.flatMap((s) => s.stops.filter((p) => p?.name));
@@ -543,19 +721,30 @@ function build(raw) {
     const master = masterOf.get(route.id);
     const mtags = master?.tags ?? {};
     // The local name; route masters are sometimes named in English only ("Tokyo Metro Fukutoshin Line").
-    const names = [lineName(mtags['name:ja']), lineName(mtags.name), lineName(tags['name:ja']), lineName(tags.name)].filter(
-      Boolean,
-    );
+    // Outside Tokyo also without the kind of train ("近畿日本鉄道奈良線 普通", "… 急行": one line); Tokyo's
+    // lines keep the names their ids were grouped by.
+    const plain = (n) => (service.region === 'tokyo' ? lineName(n) : withoutTrainKind(lineName(n)));
+    const names = [plain(mtags['name:ja']), plain(mtags.name), plain(tags['name:ja']), plain(tags.name)].filter(Boolean);
     const name = names.find((n) => /[^ -~]/.test(n)) ?? names[0] ?? tags.ref ?? null;
     if (!name) continue;
     const ascii = names.find((n) => !/[^ -~]/.test(n)) ?? null;
     const operator = mtags.operator ?? tags.operator ?? null;
-    const key = master ? `rm${master.id}` : `${tags.route}|${operator ?? ''}|${tags.ref ?? lineName(tags.name)}`;
+    const key = master
+      ? `rm${master.id}`
+      : `${service.region}|${tags.route}|${operator ?? ''}|${tags.ref ?? lineName(tags.name)}`;
+    // A Shinkansen by its train ("のぞみ (東京 => 博多)", "はやぶさ列車" → 新幹線のぞみ, Shinkansen Hayabusa).
+    const train =
+      service.speed === SHINKANSEN_CLASS
+        ? [mtags.name, mtags['name:en'], tags.name, tags['name:ja'], tags['name:en']].map(shinkansenTrain).find(Boolean)
+        : null;
     if (!lines.has(key)) {
       lines.set(key, {
         id: master ? `rm${master.id}` : `r${route.id}`,
-        name,
-        nameEn: lineName(mtags['name:en']) ?? lineName(tags['name:en']) ?? (ascii !== name ? ascii : null),
+        name: train ? `新幹線${train.ja}` : name,
+        nameEn: train
+          ? `Shinkansen ${train.en[0].toUpperCase()}${train.en.slice(1)}`
+          : (plain(mtags['name:en']) ?? plain(tags['name:en']) ?? (ascii !== name ? ascii : null) ?? shinkansenLineEn(name)),
+        region: service.region,
         operator,
         colour: normaliseColour(mtags.colour ?? tags.colour),
         kind: KINDS.includes(mtags.route_master) ? mtags.route_master : tags.route,
@@ -566,7 +755,7 @@ function build(raw) {
     const line = lines.get(key);
     // The line's code on station signs ("G", "JY"): the route master's first, then its services'.
     for (const ref of [mtags.ref, tags.ref]) if (LINE_REF.test(ref ?? '')) line.refs.push(ref);
-    line.nameEn ??= lineName(tags['name:en']);
+    line.nameEn ??= plain(tags['name:en']);
     line.colour ??= normaliseColour(tags.colour);
     line.services.push(service);
   }
@@ -576,8 +765,8 @@ function build(raw) {
   const byName = new Map();
   const keyOf = new Map();
   for (const line of lines.values()) {
-    const keys = [`${line.kind}|${line.name}`];
-    if (line.nameEn && line.colour) keys.push(`${line.nameEn}|${line.colour}`);
+    const keys = [`${line.region}|${line.kind}|${line.name}`];
+    if (line.nameEn && line.colour) keys.push(`${line.region}|${line.nameEn}|${line.colour}`);
     const key = keys.map((k) => keyOf.get(k)).find(Boolean) ?? keys[0];
     for (const k of keys) keyOf.set(k, key);
     const same = byName.get(key);
@@ -671,7 +860,7 @@ function build(raw) {
     for (const service of line.services) {
       const track = simplify(chain(service.pieces), SIMPLIFY_METERS);
       const cumulative = track.length >= 2 ? measures(track) : null;
-      const speed = speedClass(service.tags);
+      const { speed } = service;
       // Split into runs at stops outside the area or without a station.
       let runs = [];
       let run = [];
@@ -727,7 +916,7 @@ function build(raw) {
       // A local train does not run 20 km without stopping: such a hop is a stop listed in the wrong
       // place or a gap in the data, and the service is split there instead of riding a shortcut.
       if (speed === 0) runs = runs.flatMap(splitAtJumps);
-      for (const r of runs) {
+      for (let r of runs) {
         let at = cumulative
           ? placeStops(
               track,
@@ -735,6 +924,14 @@ function build(raw) {
               r.map((s) => s.stop),
             )
           : r.map(() => -1);
+        if (cumulative) {
+          // A station listed twice (たにがわ: … 大宮, 東京, 上毛高原) where the second time has no place
+          // on the track: left out, rather than ridden straight across the country.
+          const keep = r.map((s, k) => at[k] >= 0 || r.filter((o) => o.station === s.station).length === 1);
+          r = r.filter((_, k) => keep[k]);
+          at = at.filter((_, k) => keep[k]);
+          if (r.length < 2) continue;
+        }
         let geometry = -1;
         const placed = at.filter((m) => m >= 0);
         if (placed.length >= 2) {
@@ -755,7 +952,7 @@ function build(raw) {
         hops += r.length - 1;
         kept.push({
           relation: service.route.id,
-          speed: speedClass(service.tags),
+          speed: service.speed,
           stations: r.map((s) => s.station),
           at,
           geometry,
@@ -841,13 +1038,24 @@ function build(raw) {
     `${outLines.length} lines, ${outServices.length} services (${withTrack} runs with track), ${outStations.length} stations, ${hops} hops; ` +
       `${reordered} services put in track order, ${inserted} missing stops added, ${jumps} split at a jump`,
   );
+  for (const [i, line] of outLines.entries()) {
+    const count = outServices.filter((s) => s[0] === i).length;
+    if (count === 0) console.log(`line without services: ${line[1]}`);
+  }
+  const osmTimes = Object.values(timestamps).filter(Boolean).sort();
   return {
-    v: 1,
-    network: 'tokyo',
-    osm: timestamp,
+    v: 2,
+    network: 'japan',
+    // The oldest of the sources' data.
+    osm: osmTimes[0] ?? null,
     attribution: ATTRIBUTION,
-    source: 'OpenStreetMap via Overpass API; built by scripts/build-tokyo-transit.mjs',
-    bbox: [AREA.south, AREA.west, AREA.north, AREA.east],
+    source: 'OpenStreetMap via Overpass API; built by scripts/build-japan-transit.mjs',
+    // The areas with their whole network (south, west, north, east); Shinkansen stations elsewhere.
+    areas: AREAS.map((a) => ({
+      id: a.id,
+      bbox: [a.area.south, a.area.west, a.area.north, a.area.east],
+      osm: timestamps[a.id] ?? null,
+    })),
     stations: outStations,
     lines: outLines,
     services: outServices,
@@ -855,16 +1063,27 @@ function build(raw) {
   };
 }
 
-const rawPath = option('--raw');
-let raw;
-if (rawPath && existsSync(rawPath)) {
-  console.log(`Reading the Overpass response from ${rawPath}`);
-  raw = readFileSync(rawPath, 'utf8');
-} else {
-  raw = await download(option('--endpoint') ?? DEFAULT_ENDPOINT);
-  if (rawPath) writeFileSync(rawPath, raw);
+const cacheDir = option('--cache');
+if (!cacheDir) throw new Error('--cache <dir> is required: the Overpass responses are kept there');
+mkdirSync(cacheDir, { recursive: true });
+const refresh = new Set((option('--refresh') ?? '').split(',').filter(Boolean));
+const raws = [];
+for (const source of SOURCES) {
+  const path = join(cacheDir, `${source.id}.json`);
+  if (existsSync(path) && !refresh.has(source.id)) console.log(`Reading ${source.id} from ${path}`);
+  else writeFileSync(path, await download(option('--endpoint') ?? DEFAULT_ENDPOINT, source));
+  raws.push({ source: source.id, data: JSON.parse(readFileSync(path, 'utf8')) });
 }
-const network = build(raw);
+if (args.includes('--download-only')) process.exit(0);
+
+const previous = existsSync(OUT) ? JSON.parse(readFileSync(OUT, 'utf8')) : null;
+const network = build(raws);
 const json = JSON.stringify(network);
 writeFileSync(OUT, json + '\n');
 console.log(`Wrote ${OUT.pathname} (${(json.length / 1024 / 1024).toFixed(2)} MB)`);
+// Users keep chosen lines by id: name those the new data no longer has.
+if (previous) {
+  const ids = new Set(network.lines.map((line) => line[0]));
+  const gone = previous.lines.filter((line) => !ids.has(line[0])).map((line) => `${line[0]} ${line[1]}`);
+  if (gone.length > 0) console.log(`Line ids gone since the last build: ${gone.join(', ')}`);
+}

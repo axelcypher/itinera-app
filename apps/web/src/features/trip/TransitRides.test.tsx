@@ -22,9 +22,10 @@ const ride = (lineId: string, lineRef: string | null, lineNameEn: string | null,
 });
 
 const plan = (rides: TransitRide[], minutes = 34, chosen = false): TransitPlan => ({
-  network: 'tokyo',
+  network: 'japan',
   minutes,
   walkMeters: 450,
+  localMeters: 0,
   rides,
   polyline: 'abc',
   distanceMeters: 9000,

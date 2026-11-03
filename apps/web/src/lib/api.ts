@@ -265,7 +265,9 @@ export const api = {
   deleteTrack: (tripId: string, id: string) => request<TripMutationResult>(`/trips/${tripId}/tracks/${id}`, { method: 'DELETE' }),
   setLegLines: (tripId: string, input: LegLinesInput) =>
     request<TripMutationResult>(`/trips/${tripId}/leg-lines`, { method: 'PUT', body: input }),
-  transitLines: () => request<TransitLine[]>('/transit/lines'),
+  /** With a leg's ends, the lines stopping near them come first. */
+  transitLines: (from: LatLng, to: LatLng) =>
+    request<TransitLine[]>(`/transit/lines?fromLat=${from.lat}&fromLng=${from.lng}&toLat=${to.lat}&toLng=${to.lng}`),
   transitOptions: (from: LatLng, to: LatLng) =>
     request<TransitPlan[]>(`/transit/options?fromLat=${from.lat}&fromLng=${from.lng}&toLat=${to.lat}&toLng=${to.lng}`),
   setDayMetrics: (tripId: string, date: string, input: DayMetricsInput) =>

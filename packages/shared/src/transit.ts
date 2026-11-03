@@ -1,4 +1,4 @@
-// Public transport where Google's Routes API has none (Tokyo): rides on the rail network from
+// Public transport where Google's Routes API has none (Japan: Tokyo, Kansai, the Shinkansen): rides on the rail network from
 // OpenStreetMap data, with lines, transfers and an estimated time.
 
 /** Shown wherever a plan or match from the network appears (the data is OpenStreetMap's, ODbL). */
@@ -32,10 +32,12 @@ export interface TransitRide {
 /** How a leg is travelled by public transport on the network: walk, ride(s), walk. */
 export interface TransitPlan {
   /** The network the plan comes from, for the attribution ("© OpenStreetMap-Mitwirkende"). */
-  network: 'tokyo';
+  network: 'japan';
   /** Door to door: walking to and from the stations, rides, transfers. */
   minutes: number;
   walkMeters: number;
+  /** Beyond walking reach of a Shinkansen station (outside Tokyo and Kansai): by local bus or taxi, estimated. */
+  localMeters: number;
   rides: TransitRide[];
   /** Door to door: walks and rides joined. */
   polyline: string;
@@ -54,6 +56,8 @@ export interface TransitLine {
   operator: string | null;
   color: string | null;
   kind: TransitLineKind;
+  /** Asked for with a leg's ends: the line stops near one of them (such lines come first). */
+  near?: boolean;
 }
 
 /** The lines chosen by hand for the leg between two places or lodgings (their ids). */

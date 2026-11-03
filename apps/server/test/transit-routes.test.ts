@@ -17,6 +17,7 @@ import { Client, createTestApp, type TestApp } from './helpers';
 const SHIBUYA = { lat: 35.658, lng: 139.7016 };
 const ASAKUSA = { lat: 35.7111, lng: 139.7976 };
 const SHINJUKU = { lat: 35.6896, lng: 139.7006 };
+const KIYOMIZU = { lat: 34.9949, lng: 135.785 };
 // Line ids of the network (OpenStreetMap route masters).
 const GINZA = 'rm8026077';
 const HANZOMON = 'rm8026157';
@@ -26,7 +27,7 @@ const TAMA_MONORAIL = 'rm9337953';
 /** Two places in Tokyo; like Google there, no transit route (the mock routes nothing at all). */
 class TokyoProvider extends MockPlacesProvider {
   override async details(placeId: string): Promise<PlaceDetails | null> {
-    const at = { tokyo_shibuya: SHIBUYA, tokyo_asakusa: ASAKUSA, tokyo_hotel: SHINJUKU }[placeId];
+    const at = { tokyo_shibuya: SHIBUYA, tokyo_asakusa: ASAKUSA, tokyo_hotel: SHINJUKU, kyoto_kiyomizu: KIYOMIZU }[placeId];
     const base = await super.details(at ? 'mock_castelo' : placeId);
     return at && base ? { ...base, placeId, name: placeId, ...at } : base;
   }
@@ -185,9 +186,27 @@ describe('public transport in Tokyo', () => {
     expect(((await client.get(`/api/trips/${trip.id}`)).json() as TripDetail).legLines).toEqual([]);
   });
 
+  it('goes on to Kyoto by Shinkansen and on Kyoto’s own lines', async () => {
+    await client.patch(`/api/trips/${trip.id}/sections/${day().id}`, { travelMode: 'TRANSIT' });
+    await client.post(`/api/trips/${trip.id}/sections/${day().id}/items`, { type: 'place', placeId: 'kyoto_kiyomizu' });
+    const leg = (await route()).segments[1]!;
+    expect(leg).toMatchObject({ mode: 'TRANSIT', estimated: false, transit: { network: 'japan' } });
+    const rides = leg.transit!.rides;
+    expect(rides.some((ride) => /Shinkansen|新幹線|Nozomi|のぞみ/.test(`${ride.lineName} ${ride.lineNameEn}`))).toBe(true);
+    expect(rides.at(-1)!.toStation).not.toMatch(/^Tokyo$/);
+    expect(leg.durationSeconds / 60).toBeGreaterThan(140);
+    expect(leg.durationSeconds / 60).toBeLessThan(240);
+  });
+
   it('offers the lines and connections to choose from', async () => {
     const lines = (await client.get('/api/transit/lines')).json() as TransitLine[];
     expect(lines.find((line) => line.id === GINZA)).toMatchObject({ ref: 'G', kind: 'subway', color: expect.any(String) });
+    // For a leg in Kyoto, Kyoto's lines come first.
+    const ends = `fromLat=${KIYOMIZU.lat}&fromLng=${KIYOMIZU.lng}&toLat=34.9858&toLng=135.7588`;
+    const kyoto = (await client.get(`/api/transit/lines?${ends}`)).json() as TransitLine[];
+    expect(kyoto[0]!.near).toBe(true);
+    expect(kyoto.findIndex((line) => !line.near)).toBeGreaterThan(0);
+    expect(kyoto.find((line) => line.id === GINZA)!.near).toBe(false);
     const q = `fromLat=${SHIBUYA.lat}&fromLng=${SHIBUYA.lng}&toLat=${ASAKUSA.lat}&toLng=${ASAKUSA.lng}`;
     const options = (await client.get(`/api/transit/options?${q}`)).json() as TransitPlan[];
     expect(options.length).toBeGreaterThanOrEqual(2);

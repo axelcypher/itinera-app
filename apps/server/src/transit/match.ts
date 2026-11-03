@@ -1,5 +1,5 @@
 import { haversineMeters, type LatLng, type TransitLineMatch } from '@itinera/shared';
-import { hopOnTrack, transitArea, transitGraph, type Network } from './network';
+import { hopOnTrack, inJapan, inWholeNetwork, transitArea, transitGraph, type Network } from './network';
 
 // Which lines a recorded way (a Google Maps Timeline activity by train, subway or tram) ran along:
 // the way sampled every 200 m, each sample near the tracks of some lines, each stretch given to the
@@ -104,11 +104,17 @@ function sample(points: LatLng[]): { point: LatLng; along: number }[] {
   return samples;
 }
 
+/** A recorded ride outside Tokyo and Kansai is a Shinkansen ride only this fast (the data has no other line there). */
+const SHINKANSEN_RIDE_KMH = 100;
+
 /**
  * The lines a recorded way ran along, longest first, with the metres travelled on each. Parts shorter
- * than 500 m are left out; empty when the way lies outside the network.
+ * than 500 m are left out; empty when the way lies outside the network. Outside the areas with a
+ * whole network only the Shinkansen is known: a ride there counts only at Shinkansen speed (`kmh`,
+ * its average; unknown counts as not), so a local train beside it is not taken for it.
  */
-export function matchLines(points: LatLng[]): TransitLineMatch[] {
+export function matchLines(points: LatLng[], kmh: number | null = null): TransitLineMatch[] {
+  const fast = kmh !== null && kmh >= SHINKANSEN_RIDE_KMH;
   if (points.length < 2 || !points.some(transitArea)) return [];
   const { network } = transitGraph();
   const { segments, cells } = segmentIndex(network);
@@ -117,7 +123,8 @@ export function matchLines(points: LatLng[]): TransitLineMatch[] {
   // Per sample: the lines near it and how near.
   const near = samples.map(({ point }) => {
     const found = new Map<number, number>();
-    if (!transitArea(point)) return found;
+    // Every sample along the way, not only near stations: the grid decides what is near a line.
+    if (!inJapan(point) || (!fast && !inWholeNetwork(point))) return found;
     const cy = Math.floor(point.lat / CELL_LAT);
     const cx = Math.floor(point.lng / CELL_LNG);
     const checked = new Set<number>();
