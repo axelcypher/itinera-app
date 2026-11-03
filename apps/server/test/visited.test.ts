@@ -128,13 +128,15 @@ describe('GET /api/visited-places', () => {
     }
   });
 
-  it('works with an access token and answers 401 without a valid one', async () => {
+  it('works with an access token, a read-only one too, and answers 401 without a valid one', async () => {
     await addPlace(day('2026-05-01').id, 'mock_belem_tower');
     at('2026-06-01T12:00:00Z');
-    const { token } = (await client.post('/api/tokens', { name: 'Website' })).json() as CreatedApiToken;
-    const response = await visited('?since=2026-05-01&until=2026-05-31', { authorization: `Bearer ${token}` });
-    expect(response.statusCode).toBe(200);
-    expect((response.json() as VisitedPlaces).places).toHaveLength(1);
+    for (const readOnly of [false, true]) {
+      const { token } = (await client.post('/api/tokens', { name: 'Website', readOnly })).json() as CreatedApiToken;
+      const response = await visited('?since=2026-05-01&until=2026-05-31', { authorization: `Bearer ${token}` });
+      expect(response.statusCode).toBe(200);
+      expect((response.json() as VisitedPlaces).places).toHaveLength(1);
+    }
     for (const headers of [{}, { authorization: 'Bearer itn_unbekannt' }, { authorization: 'Bearer' }] as Record<
       string,
       string

@@ -63,6 +63,7 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
   const toast = useToast();
   const tokens = useQuery({ queryKey: keys.apiTokens, queryFn: api.apiTokens, enabled: open });
   const [name, setName] = useState('Claude Code');
+  const [readOnly, setReadOnly] = useState(false);
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<CreatedApiToken | null>(null);
   const copyButton = useRef<HTMLButtonElement>(null);
@@ -102,7 +103,7 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
     event.preventDefault();
     setBusy(true);
     try {
-      const token = await api.createApiToken(name.trim());
+      const token = await api.createApiToken(name.trim(), readOnly);
       queryClient.setQueryData<ApiToken[]>(keys.apiTokens, (list) => [token, ...(list ?? [])]);
       setCreated(token);
     } catch (error) {
@@ -160,7 +161,7 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
           Über das Model Context Protocol (MCP) kann ein KI-Assistent wie Claude Code deine Reisen lesen und bearbeiten: Orte
           suchen und einplanen, Tage umsortieren und optimieren, Reservierungen, Ausgaben und die Merkliste pflegen. Mehr erlaubt
           der Token nicht: Reisen löschen oder teilen, Kalender-Abos, Exporte, Anhänge, Fotos, dein Konto und die Zugriffe selbst
-          gehen nur hier im Browser.
+          gehen nur hier im Browser. Ein Token „nur lesen“ ändert gar nichts.
         </p>
         <CopyField label="MCP-Adresse" value={mcpUrl()} copied="Adresse kopiert" />
 
@@ -170,13 +171,15 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
         </p>
         {created ? (
           <div className="space-y-3 rounded-xl border border-brand-100 bg-brand-50 p-4">
-            <p className="font-semibold">Token „{created.name}“ erstellt. Er wird nur jetzt angezeigt.</p>
+            <p className="font-semibold">
+              {created.readOnly ? 'Nur-Lese-Token' : 'Token'} „{created.name}“ erstellt. Er wird nur jetzt angezeigt.
+            </p>
             <CopyField label="Zugriffstoken" value={created.token} copied="Token kopiert" buttonRef={copyButton} />
             <CopyField label="Befehl für Claude Code" value={claudeCommand(created.token)} copied="Befehl kopiert" />
             <p className="text-ink-muted">
               Den Befehl im Terminal ausführen; danach kennt Claude Code den Server „itinera“ in jedem Ordner. Der Befehl samt
-              Token landet dabei im Verlauf der Shell. Wer den Token hat, kann deine Reisen ändern – gib ihn nicht weiter und
-              widerrufe ihn, wenn du ihn nicht mehr brauchst.
+              Token landet dabei im Verlauf der Shell. Wer den Token hat, kann deine Reisen{' '}
+              {created.readOnly ? 'lesen' : 'ändern'} – gib ihn nicht weiter und widerrufe ihn, wenn du ihn nicht mehr brauchst.
             </p>
           </div>
         ) : (
@@ -203,6 +206,21 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
             <p id={`${nameId}-hint`} className="text-ink-muted">
               Ein Name, an dem du den Zugriff später wiedererkennst, z. B. „Claude Code am Laptop“.
             </p>
+            <label className="flex items-start gap-2 pt-2">
+              <input
+                type="checkbox"
+                checked={readOnly}
+                onChange={(event) => setReadOnly(event.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-brand-500"
+              />
+              <span>
+                Nur lesen
+                <span className="block text-ink-muted">
+                  Der Token kann Reisen, Orte und die Merkliste ansehen, aber nichts ändern – etwa für die Karte der besuchten
+                  Orte auf deiner Website.
+                </span>
+              </span>
+            </label>
           </form>
         )}
 
@@ -221,7 +239,14 @@ export function AssistantDialog({ open, onClose }: { open: boolean; onClose: () 
               {list.map((token) => (
                 <li key={token.id} className="flex items-center gap-3 px-3 py-2">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">{token.name}</p>
+                    <p className="flex items-center gap-2 font-semibold">
+                      <span className="min-w-0 truncate">{token.name}</span>
+                      {token.readOnly ? (
+                        <span className="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-ink-muted">
+                          Nur lesen
+                        </span>
+                      ) : null}
+                    </p>
                     <p className="text-xs text-ink-muted">
                       Erstellt {formatTimestamp(token.createdAt)} ·{' '}
                       {token.lastUsedAt ? `zuletzt benutzt ${formatTimestamp(token.lastUsedAt)}` : 'noch nicht benutzt'}

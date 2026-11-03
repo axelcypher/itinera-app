@@ -401,8 +401,12 @@ export const MAX_API_TOKENS = 20;
 /** Marks the secret as an Itinera token (and lets secret scanners recognise it). */
 export const API_TOKEN_PREFIX = 'itn_';
 
-export const createApiTokenSchema = z.object({ name: shortText(100).min(1, 'Bitte einen Namen angeben') });
-export type CreateApiTokenInput = z.infer<typeof createApiTokenSchema>;
+export const createApiTokenSchema = z.object({
+  name: shortText(100).min(1, 'Bitte einen Namen angeben'),
+  /** Reads only: every writing method and every writing MCP tool is refused. */
+  readOnly: z.boolean().default(false),
+});
+export type CreateApiTokenInput = z.input<typeof createApiTokenSchema>;
 
 export const createShareSchema = z.object({ notes: z.boolean().default(false) });
 export type CreateShareInput = z.input<typeof createShareSchema>;

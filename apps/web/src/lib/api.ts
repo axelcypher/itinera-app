@@ -176,7 +176,8 @@ export const api = {
   oidcUnlink: () => request<void>('/auth/oidc/link', { method: 'DELETE' }),
 
   apiTokens: () => request<ApiToken[]>('/tokens'),
-  createApiToken: (name: string) => request<CreatedApiToken>('/tokens', { method: 'POST', body: { name } }),
+  createApiToken: (name: string, readOnly = false) =>
+    request<CreatedApiToken>('/tokens', { method: 'POST', body: { name, readOnly } }),
   deleteApiToken: (id: string) => request<void>(`/tokens/${id}`, { method: 'DELETE' }),
 
   autocomplete: (

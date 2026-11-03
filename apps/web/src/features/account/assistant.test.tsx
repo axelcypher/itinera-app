@@ -15,6 +15,7 @@ const laptop: ApiToken = {
   name: 'Laptop',
   createdAt: '2026-05-01T08:00:00.000Z',
   lastUsedAt: '2026-05-02T09:30:00.000Z',
+  readOnly: false,
 };
 
 function setup(initial: ApiToken[]) {
@@ -23,12 +24,13 @@ function setup(initial: ApiToken[]) {
     const method = init?.method ?? 'GET';
     if (url === '/api/tokens' && method === 'GET') return json(list);
     if (url === '/api/tokens' && method === 'POST') {
-      const { name } = JSON.parse(String(init!.body)) as { name: string };
+      const { name, readOnly } = JSON.parse(String(init!.body)) as { name: string; readOnly: boolean };
       const created = {
         id: '70ce0000-0000-4000-8000-000000000002',
         name,
         createdAt: '2026-05-03T10:00:00.000Z',
         lastUsedAt: null,
+        readOnly,
       };
       list = [created, ...list];
       return json({ ...created, token: SECRET }, 201);
@@ -93,7 +95,7 @@ describe('AI assistant (MCP) tokens', () => {
     expect(token).toHaveValue(SECRET);
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/tokens',
-      expect.objectContaining({ method: 'POST', body: '{"name":"Claude am Laptop"}' }),
+      expect.objectContaining({ method: 'POST', body: '{"name":"Claude am Laptop","readOnly":false}' }),
     );
     // Announced to screen readers.
     expect(screen.getByText('Zugriffstoken „Claude am Laptop“ erstellt.')).toHaveAttribute('role', 'status');
@@ -117,6 +119,32 @@ describe('AI assistant (MCP) tokens', () => {
     rerender(true);
     expect(await screen.findByLabelText('Neuer Zugriff')).toBeInTheDocument();
     expect(screen.queryByDisplayValue(SECRET)).not.toBeInTheDocument();
+  });
+
+  it('creates a read-only token when asked to, and marks it in the list', async () => {
+    const user = userEvent.setup();
+    const { fetchMock } = setup([laptop]);
+    expect(within(await screen.findByRole('list')).queryByText('Nur lesen')).not.toBeInTheDocument();
+    const name = screen.getByLabelText('Neuer Zugriff');
+
+    await user.clear(name);
+    await user.type(name, 'Website');
+    const readOnly = screen.getByRole('checkbox', { name: /Nur lesen/ });
+    expect(readOnly).not.toBeChecked();
+    await user.click(readOnly);
+    await user.click(screen.getByRole('button', { name: 'Token erstellen' }));
+
+    expect(await screen.findByLabelText('Zugriffstoken')).toHaveValue(SECRET);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/tokens',
+      expect.objectContaining({ method: 'POST', body: '{"name":"Website","readOnly":true}' }),
+    );
+    expect(screen.getByText(/Nur-Lese-Token „Website“ erstellt/)).toBeInTheDocument();
+    expect(screen.getByText(/kann deine Reisen lesen –/)).toBeInTheDocument();
+    const items = within(screen.getByRole('list')).getAllByRole('listitem');
+    expect(within(items[0]!).getByText('Website')).toBeInTheDocument();
+    expect(within(items[0]!).getByText('Nur lesen')).toBeInTheDocument();
+    expect(within(items[1]!).queryByText('Nur lesen')).not.toBeInTheDocument();
   });
 
   it('revokes a token after confirming', async () => {

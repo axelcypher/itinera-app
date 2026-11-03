@@ -59,6 +59,9 @@ const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
   '/api/public/:token/cover',
 ]);
 
+/** Methods that change nothing: all a read-only access token may use. */
+const READING_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+
 /** The credentials of an `Authorization: Bearer …` header ('' when empty); null for no or another scheme. */
 function bearerToken(header: string | undefined): string | null {
   const match = header ? /^Bearer(?:\s+(.*))?$/i.exec(header.trim()) : null;
@@ -235,6 +238,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
   await app.register(multipart, { limits: { fileSize: config.maxUploadBytes, files: 1, fields: 5 } });
 
   app.decorateRequest('user', null);
+  app.decorateRequest('readOnlyToken', false);
   app.addHook('onRequest', async (request, reply) => {
     // The matched route decides, not the raw URL: "/%61pi/…" reaches the same handlers as "/api/…".
     const route = request.routeOptions.url;
@@ -249,17 +253,24 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
       if (!mcp && !TOKEN_ROUTES.has(`${request.method} ${route}`)) {
         throw new HttpError(403, 'session_required', 'Nur mit einer Anmeldung im Browser möglich, nicht mit einem Zugriffstoken');
       }
-      const user = bearer ? ctx.tokens.resolve(bearer) : undefined;
-      if (!user) {
+      const resolved = bearer ? ctx.tokens.resolve(bearer) : undefined;
+      if (!resolved) {
         void reply.header('WWW-Authenticate', 'Bearer');
         throw new HttpError(401, 'invalid_token', bearer ? 'Zugriffstoken ungültig oder widerrufen' : 'Zugriffstoken fehlt');
       }
-      request.user = user;
+      // A read-only token writes nothing. MCP is always a POST: there it gets only the reading tools, and
+      // the API calls any tool makes come back through this guard with the same token, so a writing one
+      // would be refused here all the same.
+      if (resolved.readOnly && !mcp && !READING_METHODS.has(request.method)) {
+        throw new HttpError(403, 'read_only', 'Dieser Zugriffstoken darf nur lesen');
+      }
+      request.user = resolved.user;
+      request.readOnlyToken = resolved.readOnly;
       return;
     }
     // A custom header cannot be set cross-site without a CORS preflight, which this API never grants;
     // together with SameSite=Lax cookies that blocks CSRF on every state-changing call.
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && request.headers[CSRF_HEADER] !== CSRF_VALUE) {
+    if (!READING_METHODS.has(request.method) && request.headers[CSRF_HEADER] !== CSRF_VALUE) {
       throw new HttpError(403, 'csrf', 'Fehlender Anfrage-Header');
     }
     const token = request.cookies[SESSION_COOKIE];

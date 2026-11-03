@@ -525,6 +525,8 @@ export interface ApiToken {
   createdAt: string;
   /** Updated at most once a minute; null until the token is first used. */
   lastUsedAt: string | null;
+  /** Reads only: writing methods and writing MCP tools are refused. */
+  readOnly: boolean;
 }
 
 /** A new access token: the secret is only ever returned here. */

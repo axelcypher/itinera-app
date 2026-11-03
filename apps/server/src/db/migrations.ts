@@ -457,4 +457,13 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    id: 21,
+    name: 'read-only access tokens',
+    sql: `
+      -- A token that only reads (e.g. the owner's website showing the places visited): the request guard
+      -- refuses its writing methods, and the MCP endpoint offers it only the reading tools.
+      ALTER TABLE api_tokens ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1));
+    `,
+  },
 ];
