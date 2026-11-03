@@ -36,6 +36,7 @@ import {
 import { GOOGLE_RATE_LIMIT, idParam, requireTrip, requireUser, ROUTE_RATE_LIMIT, tripResult, type AppContext } from '../context';
 import { badRequest, notFound, parse } from '../http/errors';
 import { toSnapshot } from '../places/service';
+import { listLegTracks } from '../trips/activity-store';
 import { timeZoneAt } from '../trips/timezone';
 
 const RECOMMENDATION_QUERIES: Record<RecommendationCategory, (place: string) => string> = {
@@ -226,17 +227,26 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
           })
         : lodgingLegs(places, NO_DAY_LODGINGS);
 
-    // A time entered by hand replaces the route's; distance and line stay the route's.
-    const timing = async (from: LatLng, to: LatLng, mode: TravelMode, manual: number | null): Promise<LegRoute> => {
+    // A leg's own way (drawn, from a GPX file, a typed length) replaces the route's length, and its line
+    // where it has one; a time entered by hand replaces the route's (or the way's recorded) time.
+    const legTracks = new Map(listLegTracks(ctx.db, trip.id).map((track) => [`${track.fromId}|${track.toId}`, track]));
+    const timing = async (
+      from: LatLng & { id: string },
+      to: LatLng & { id: string },
+      mode: TravelMode,
+      manual: number | null,
+    ): Promise<LegRoute> => {
       const leg = await ctx.places.route(from, to, mode);
+      const track = legTracks.get(`${from.id}|${to.id}`);
       return {
         mode,
-        durationSeconds: manual ? manual * 60 : leg.durationSeconds,
-        distanceMeters: leg.distanceMeters,
-        polyline: leg.polyline,
-        estimated: leg.estimated,
-        fallbackMode: leg.fallbackMode,
+        durationSeconds: manual ? manual * 60 : (track?.durationSeconds ?? leg.durationSeconds),
+        distanceMeters: track ? track.distanceMeters : leg.distanceMeters,
+        polyline: track?.polyline ?? leg.polyline,
+        estimated: track?.polyline ? false : leg.estimated,
+        fallbackMode: track?.polyline ? null : leg.fallbackMode,
         manual: !!manual,
+        track: track ? { id: track.id, source: track.source } : null,
       };
     };
     const lodgingLeg = async (
@@ -251,7 +261,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
       return {
         from: { type: leg.from.type, id: leg.from.id },
         to: { type: leg.to.type, id: leg.to.id },
-        ...(await timing(leg.from.place, leg.to.place, mode, manual)),
+        ...(await timing({ ...leg.from.place, id: leg.from.id }, { ...leg.to.place, id: leg.to.id }, mode, manual)),
       };
     };
 
@@ -262,7 +272,11 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
         const chosen = modes ? modes[index] || null : effectiveLegMode(from, to.id);
         const mode = chosen ?? section.travelMode;
         const manual = minutes ? (minutes[index] ?? null) : effectiveLegMinutes(from, to.id, mode);
-        return { fromItemId: from.id, toItemId: to.id, ...(await timing(from.place, to.place, mode, manual)) };
+        return {
+          fromItemId: from.id,
+          toItemId: to.id,
+          ...(await timing({ ...from.place, id: from.id }, { ...to.place, id: to.id }, mode, manual)),
+        };
       }),
       lodgingLeg(ends.start, section.startLeg, query.startMode, query.startMinutes),
       lodgingLeg(ends.end, section.endLeg, query.endMode, query.endMinutes),
@@ -301,6 +315,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const start = patch.startTime === undefined ? item.startTime : patch.startTime;
     const end = patch.endTime === undefined ? item.endTime : patch.endTime;
     if (start && end && end < start) throw badRequest('Endzeit liegt vor der Startzeit');
+    if (patch.rating && !item.place) throw badRequest('Bewerten lassen sich nur Orte');
     if (patch.legMode) {
       // A leg starts at a place and goes to another place of this trip.
       const target = patch.legTo ? ctx.trips.findItem(trip.id, patch.legTo) : undefined;

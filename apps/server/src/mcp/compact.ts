@@ -117,6 +117,8 @@ export function compactItem(item: Item, nextPlaceId: string | null | undefined, 
     // The same for a travel time entered by hand: only while it fits the leg's next place and mode.
     legMinutes: item.place && nextPlaceId ? effectiveLegMinutes(item, nextPlaceId, legMode ?? sectionMode) : null,
     hiddenOnMap: item.hiddenOnMap,
+    // The user's own stars (the place's `rating` is Google's).
+    myRating: item.rating,
     photoCount: photoCount || null,
   });
 }

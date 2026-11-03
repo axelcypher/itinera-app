@@ -358,4 +358,73 @@ export const migrations: Migration[] = [
         CHECK (cost_split_share IS NULL OR (cost IS NOT NULL AND cost_split_share >= 0 AND cost_split_share <= cost AND cost_split_people IS NULL));
     `,
   },
+  {
+    id: 18,
+    name: 'ratings, ways, day numbers and stays',
+    sql: `
+      -- How a place was, in whole stars.
+      ALTER TABLE items ADD COLUMN rating INTEGER CHECK (rating BETWEEN 1 AND 5);
+
+      -- A way travelled. With from_id/to_id (a place's item id or a lodging's reservation id) it is a leg's
+      -- own way and replaces the route's length (and line) wherever that leg is planned; without, it is a
+      -- way of the day 'date' (imported from Google Maps Timeline, a GPX file of a hike). polyline is a
+      -- Google encoded line, NULL for a length typed by hand. Times are local (YYYY-MM-DDTHH:mm).
+      CREATE TABLE tracks (
+        id TEXT PRIMARY KEY,
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        date TEXT,
+        from_id TEXT,
+        to_id TEXT,
+        kind TEXT NOT NULL CHECK (kind IN ('walk', 'run', 'bicycle', 'car', 'bus', 'train', 'subway', 'tram', 'ferry', 'flight', 'transit', 'other')),
+        source TEXT NOT NULL CHECK (source IN ('manual', 'drawn', 'gpx', 'timeline')),
+        name TEXT NOT NULL DEFAULT '',
+        polyline TEXT,
+        distance_meters REAL NOT NULL CHECK (distance_meters >= 0),
+        duration_seconds INTEGER CHECK (duration_seconds >= 0),
+        start_at TEXT,
+        end_at TEXT,
+        created_at TEXT NOT NULL,
+        CHECK ((from_id IS NULL) = (to_id IS NULL)),
+        CHECK ((from_id IS NULL) = (date IS NOT NULL)),
+        CHECK (polyline IS NOT NULL OR source = 'manual')
+      );
+      -- One way per leg.
+      CREATE UNIQUE INDEX tracks_leg ON tracks(trip_id, from_id, to_id) WHERE from_id IS NOT NULL;
+      CREATE INDEX tracks_trip ON tracks(trip_id, date);
+
+      -- A day's own numbers (steps, distance, the night starting that evening), one row per source (an
+      -- export, or typed by hand): removing an import never takes another source's numbers with it. Read
+      -- merged, field by field: typed values first, then the newest import.
+      CREATE TABLE day_metrics (
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        steps INTEGER CHECK (steps >= 0),
+        distance_meters REAL CHECK (distance_meters >= 0),
+        sleep_start TEXT,
+        sleep_end TEXT,
+        source TEXT NOT NULL CHECK (source IN ('samsung', 'fit', 'manual')),
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (trip_id, date, source)
+      );
+
+      -- Stays Google Maps Timeline recorded, linked to the plan's place where one matches; at_lodging: at
+      -- one of the trip's lodgings (its nights are no activity).
+      CREATE TABLE visits (
+        id TEXT PRIMARY KEY,
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        name TEXT NOT NULL,
+        lat REAL NOT NULL,
+        lng REAL NOT NULL,
+        place_id TEXT,
+        item_id TEXT REFERENCES items(id) ON DELETE SET NULL,
+        at_lodging INTEGER NOT NULL DEFAULT 0 CHECK (at_lodging IN (0, 1)),
+        start_at TEXT NOT NULL,
+        end_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX visits_trip ON visits(trip_id, date);
+      CREATE INDEX visits_item ON visits(item_id);
+    `,
+  },
 ];

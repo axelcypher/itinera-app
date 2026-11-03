@@ -106,3 +106,34 @@ export function decodePolyline(encoded: string): LatLng[] {
   }
   return points;
 }
+
+/** Encodes points as a Google encoded polyline (precision 5), the inverse of decodePolyline. */
+export function encodePolyline(points: LatLng[]): string {
+  let out = '';
+  let lastLat = 0;
+  let lastLng = 0;
+  const encode = (delta: number) => {
+    let value = delta < 0 ? ~(delta << 1) : delta << 1;
+    while (value >= 0x20) {
+      out += String.fromCharCode((0x20 | (value & 0x1f)) + 63);
+      value >>= 5;
+    }
+    out += String.fromCharCode(value + 63);
+  };
+  for (const point of points) {
+    const lat = Math.round(point.lat * 1e5);
+    const lng = Math.round(point.lng * 1e5);
+    encode(lat - lastLat);
+    encode(lng - lastLng);
+    lastLat = lat;
+    lastLng = lng;
+  }
+  return out;
+}
+
+/** The length of a path through the points in their order, in metres. */
+export function lineLength(points: LatLng[]): number {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) total += haversineMeters(points[i - 1]!, points[i]!);
+  return total;
+}

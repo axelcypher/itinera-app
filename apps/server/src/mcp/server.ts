@@ -278,7 +278,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'get_trip',
-    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), its stages (title, the day it starts at, first and last date, number of days), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating, startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, photoCount), for days also the lodgings they start and end at (startLodging, endLodging; withoutPlace: no leg leads there) and the modes and times set for the legs there (startLegMode, startLegMinutes, endLegMode, endLegMinutes), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
+    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), its stages (title, the day it starts at, first and last date, number of days), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating (Google’s), startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, myRating (the user’s own stars), photoCount), for days also the lodgings they start and end at (startLodging, endLodging; withoutPlace: no leg leads there) and the modes and times set for the legs there (startLegMode, startLegMinutes, endLegMode, endLegMinutes), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
     READ,
     { tripId },
     async (args) => compactTrip(await getTrip(args.tripId)),
@@ -512,7 +512,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'update_item',
-    "Changes an item: its text (notes and todos), notes (places), times, checked (todos), legModeToNext (the travel mode from this place to the next place of its section; null: the section's mode), legMinutes (the real travel time of that leg), hiddenOnMap (keeps a far-away place off the map), or moves it to another section and/or position. Only the given fields change.",
+    "Changes an item: its text (notes and todos), notes (places), times, checked (todos), legModeToNext (the travel mode from this place to the next place of its section; null: the section's mode), legMinutes (the real travel time of that leg), hiddenOnMap (keeps a far-away place off the map), myRating (the user's own 1–5 stars after the visit), or moves it to another section and/or position. Only the given fields change.",
     EDIT,
     {
       tripId,
@@ -530,10 +530,18 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
           'Travel time in minutes (1–5999) from this place to the next place of its section, replacing the route duration: use it to record real times, e.g. a train ride the user looked up in Google Maps, where Google’s API has no transit (Japan) or only estimates. It belongs to the leg as it is after this call (the next place and the leg’s mode) and stops applying when either changes. null: the route’s duration again.',
         ),
       hiddenOnMap: z.boolean().optional(),
+      myRating: z
+        .number()
+        .int()
+        .min(1)
+        .max(5)
+        .nullable()
+        .optional()
+        .describe("The user's own rating of a place after the visit, 1–5 stars; null removes it"),
       sectionId: sectionId.optional().describe('Moves the item to this section (at the end unless position is given)'),
       position,
     },
-    async ({ tripId: id, itemId: iid, legModeToNext, legMinutes, sectionId: target, position: index, ...fields }) => {
+    async ({ tripId: id, itemId: iid, legModeToNext, legMinutes, myRating, sectionId: target, position: index, ...fields }) => {
       const trip = await getTrip(id);
       const { item, section: from } = findItem(trip, iid);
       const to = target === undefined ? from : findSection(trip, target);
@@ -549,7 +557,8 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       if (moving) order.splice(Math.min(index ?? order.length, order.length), 0, item);
       else order.splice(to.items.indexOf(item), 0, item);
 
-      const patch: UpdateItemInput = { ...fields };
+      const patch: UpdateItemInput = { ...fields, rating: myRating };
+      if (myRating !== undefined && !item.place) throw new ToolError('Bewerten lassen sich nur Orte');
       if (legModeToNext !== undefined) {
         if (!item.place) throw new ToolError('Strecken gibt es nur zwischen zwei Orten dieser Reise');
         // A leg mode belongs to the pair of places it was chosen for: the place that follows after the move.

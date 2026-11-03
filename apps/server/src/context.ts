@@ -9,6 +9,7 @@ import { HttpError } from './http/errors';
 import type { PhotoLibrary } from './photos/immich';
 import type { PlacesService } from './places/service';
 import type { SavedPlacesStore } from './saved/store';
+import type { TripActivityStore } from './trips/activity-store';
 import type { TripExtrasStore } from './trips/extras-store';
 import type { TripStore } from './trips/store';
 import type { UploadStorage } from './uploads/storage';
@@ -20,6 +21,7 @@ export interface AppContext {
   tokens: ApiTokenStore;
   trips: TripStore;
   extras: TripExtrasStore;
+  activity: TripActivityStore;
   places: PlacesService;
   saved: SavedPlacesStore;
   /** Null when no photo library is set up. */

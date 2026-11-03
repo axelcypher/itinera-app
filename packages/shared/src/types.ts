@@ -1,5 +1,6 @@
 // Data shapes exchanged between server and web client.
 
+import type { DayMetrics, Track, TrackSource } from './activity';
 import type { CostSplit } from './budget';
 
 export const TRAVEL_MODES = ['DRIVE', 'WALK', 'BICYCLE', 'TRANSIT'] as const;
@@ -170,6 +171,8 @@ export interface Item {
    * another continent; it stays in the plan.
    */
   hiddenOnMap: boolean;
+  /** How it was, in whole stars (1–5); null: not rated. */
+  rating: number | null;
   createdAt: string;
 }
 
@@ -357,6 +360,10 @@ export interface TripDetail extends Trip {
   reservations: Reservation[];
   expenses: Expense[];
   attachments: Attachment[];
+  /** The legs' own ways: typed, drawn or from GPX files (see Track). Ways of days come with TripActivity. */
+  tracks: Track[];
+  /** Steps, distance and sleep per day, imported or typed; days without numbers are left out. */
+  dayMetrics: DayMetrics[];
 }
 
 /** Every change inside a trip answers with the whole updated trip; creations also name the new record. */
@@ -416,6 +423,11 @@ export interface LegRoute {
    * distance and polyline still come from the route (or the estimate, or the stand-in route).
    */
   manual: boolean;
+  /**
+   * The leg has its own way (see Track): distance and, unless only a length was typed, the line come
+   * from it instead of the route. Null: the route's.
+   */
+  track: { id: string; source: TrackSource } | null;
 }
 
 /** A leg between two consecutive places of a section. */

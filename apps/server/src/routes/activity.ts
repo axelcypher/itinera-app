@@ -1,0 +1,150 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import {
+  addDays,
+  createTrackSchema,
+  dayMetricsSchema,
+  decodePolyline,
+  hasPlace,
+  haversineMeters,
+  IMPORT_SOURCES,
+  importSchema,
+  isoDateSchema,
+  lineLength,
+  type ImportInput,
+  type Trip,
+} from '@itinera/shared';
+import { idParam, requireTrip, tripResult, type AppContext } from '../context';
+import { badRequest, notFound, parse } from '../http/errors';
+
+/** A Timeline import of a long trip with its paths: well above the default body limit. */
+const IMPORT_BODY_LIMIT = 16 * 1024 * 1024;
+/** A stay this close to a planned place of its day is that place. */
+const VISIT_MATCH_METERS = 150;
+/** Closer than to a place: in a city the restaurant next door is no night at the hotel. */
+const LODGING_MATCH_METERS = 50;
+
+/** The days numbers may belong to: the trip's, and the night before it (sleep before the first day). */
+const inRange = (trip: Trip, date: string) => date >= addDays(trip.startDate, -1) && date <= trip.endDate;
+
+export async function activityRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
+  const result = (tripId: string, id?: string) => tripResult(ctx, tripId, id);
+
+  /** A leg end: a place of the trip (its item id) or a lodging (its reservation id). */
+  const isLegEnd = (tripId: string, id: string) =>
+    !!ctx.trips.findItem(tripId, id)?.place || ctx.extras.findReservation(tripId, id)?.type === 'lodging';
+
+  /** The ways of days and the stays, apart from the trip (Timeline lines can be large). */
+  app.get('/api/trips/:tripId/activity', async (request) => {
+    const trip = requireTrip(ctx, request);
+    return ctx.activity.getActivity(trip.id);
+  });
+
+  // ---------------------------------------------------------------- ways
+
+  app.post('/api/trips/:tripId/tracks', async (request, reply) => {
+    const trip = requireTrip(ctx, request);
+    const input = parse(createTrackSchema, request.body);
+    if (input.fromId && (!isLegEnd(trip.id, input.fromId) || !isLegEnd(trip.id, input.toId!))) {
+      throw badRequest('Die Strecke gehört nicht zu dieser Reise');
+    }
+    if (input.date && !inRange(trip, input.date)) throw badRequest('Der Tag liegt nicht in der Reise');
+    const points = input.polyline ? decodePolyline(input.polyline) : [];
+    if (input.polyline && points.length < 2) throw badRequest('Eine Linie braucht mindestens zwei Punkte');
+    const track = ctx.activity.createTrack(trip.id, {
+      date: input.date ?? null,
+      fromId: input.fromId ?? null,
+      toId: input.toId ?? null,
+      kind: input.kind,
+      source: input.source,
+      name: input.name ?? '',
+      polyline: input.polyline ?? null,
+      distanceMeters: input.distanceMeters ?? Math.round(lineLength(points)),
+      durationSeconds: input.durationSeconds ?? null,
+      startAt: input.startAt ?? null,
+      endAt: input.endAt ?? null,
+    });
+    return reply.status(201).send(result(trip.id, track.id));
+  });
+
+  app.delete('/api/trips/:tripId/tracks/:trackId', async (request) => {
+    const trip = requireTrip(ctx, request);
+    const track = ctx.activity.findTrack(trip.id, idParam(request, 'trackId'));
+    if (!track) throw notFound('Weg');
+    ctx.activity.deleteTrack(track.id);
+    return result(trip.id);
+  });
+
+  // ---------------------------------------------------------- day numbers
+
+  app.put('/api/trips/:tripId/days/:date/metrics', async (request) => {
+    const trip = requireTrip(ctx, request);
+    const date = parse(z.object({ date: isoDateSchema }), request.params).date;
+    if (!inRange(trip, date)) throw badRequest('Der Tag liegt nicht in der Reise');
+    const input = parse(dayMetricsSchema, request.body);
+    // The night as it will be stored (what is sent, else what was typed before): whole, and in order.
+    const typed = ctx.activity.typedDay(trip.id, date);
+    const sleepStart = input.sleepStart !== undefined ? input.sleepStart : (typed?.sleepStart ?? null);
+    const sleepEnd = input.sleepEnd !== undefined ? input.sleepEnd : (typed?.sleepEnd ?? null);
+    if ((sleepStart === null) !== (sleepEnd === null)) throw badRequest('Bitte Einschlafen und Aufwachen angeben');
+    if (sleepStart && sleepEnd && sleepEnd <= sleepStart) throw badRequest('Das Aufwachen liegt vor dem Einschlafen');
+    ctx.activity.setDayMetrics(trip.id, date, input);
+    return result(trip.id);
+  });
+
+  // -------------------------------------------------------------- imports
+
+  app.post('/api/trips/:tripId/imports', { bodyLimit: IMPORT_BODY_LIMIT }, async (request) => {
+    const trip = requireTrip(ctx, request);
+    const input = parse(importSchema, request.body);
+    // The browser already keeps to the trip; anything outside is dropped here as well.
+    const kept: ImportInput = {
+      source: input.source,
+      days: input.days.filter((d) => inRange(trip, d.date)),
+      tracks: input.tracks.filter((t) => inRange(trip, t.date)),
+      visits: input.visits.filter((v) => inRange(trip, v.date)),
+    };
+    const detail = ctx.trips.getTripDetail(trip.id);
+    const places = detail.sections.flatMap((section) =>
+      section.items.filter(hasPlace).map((item) => ({ item, date: section.type === 'day' ? section.date : null })),
+    );
+    const lodgings = detail.reservations.flatMap((r) =>
+      r.type === 'lodging' && r.place && r.startAt
+        ? [{ place: r.place, from: r.startAt.slice(0, 10), to: (r.endAt ?? r.startAt).slice(0, 10) }]
+        : [],
+    );
+    // A stay is the planned place with its Google id (on its day first), else the nearest place planned
+    // that day within VISIT_MATCH_METERS; a stay at a lodging is marked as such (its nights are no activity).
+    const matchVisit = (visit: ImportInput['visits'][number]) => {
+      // At a lodging: one booked for that day (check-in to check-out), by its Google id or very close.
+      let lodgingMeters: number | null = null;
+      for (const { place, from, to } of lodgings) {
+        if (visit.date < from || visit.date > to) continue;
+        const meters = visit.placeId && place.placeId === visit.placeId ? 0 : haversineMeters(visit, place);
+        if (meters <= LODGING_MATCH_METERS && (lodgingMeters === null || meters < lodgingMeters)) lodgingMeters = meters;
+      }
+      const sameId = visit.placeId ? places.filter((p) => p.item.place.placeId === visit.placeId) : [];
+      const byId = sameId.find((p) => p.date === visit.date) ?? sameId[0];
+      // A planned place it matched by its Google id is what the stay was: no night at the lodging.
+      if (byId) return { itemId: byId.item.id, atLodging: false };
+      let best: { id: string; meters: number } | null = null;
+      for (const p of places) {
+        if (p.date !== visit.date) continue;
+        const meters = haversineMeters(visit, p.item.place);
+        if (meters <= VISIT_MATCH_METERS && (!best || meters < best.meters)) best = { id: p.item.id, meters };
+      }
+      // Nearer the lodging than any planned place: back at the hotel, not at the café down the road.
+      if (lodgingMeters !== null && (!best || lodgingMeters <= best.meters)) return { itemId: null, atLodging: true };
+      return { itemId: best?.id ?? null, atLodging: false };
+    };
+    ctx.activity.importData(trip.id, kept, matchVisit);
+    return result(trip.id);
+  });
+
+  app.delete('/api/trips/:tripId/imports/:source', async (request) => {
+    const trip = requireTrip(ctx, request);
+    const { source } = parse(z.object({ source: z.enum(IMPORT_SOURCES) }), request.params);
+    ctx.activity.clearImport(trip.id, source);
+    return result(trip.id);
+  });
+}

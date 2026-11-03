@@ -39,6 +39,7 @@ const place = (lat: number, lng: number, overrides: Partial<Item> = {}): Item =>
   legMinutesTo: null,
   legMinutesMode: null,
   hiddenOnMap: false,
+  rating: null,
   createdAt: '',
   ...overrides,
 });
