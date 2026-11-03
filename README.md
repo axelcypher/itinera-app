@@ -210,7 +210,7 @@ Profilseite der Website ([axelcypher/website#15](https://github.com/axelcypher/w
 ```
 
 - `place`: Orte in Tagesabschnitten eigener Reisen, nicht gelöscht, sobald der Tag in der Zeitzone der Reise vorbei ist
-- `lodging`: Unterkünfte mit Ort, am Check-in-Tag, ebenfalls erst nach diesem Tag
+- `lodging`: Unterkünfte mit Ort, am Check-in-Tag
 - `visit`: von der Google-Timeline aufgezeichnete Aufenthalte, auch vom laufenden Tag
 
 Keine Namen, keine Ids, ungerundete Koordinaten (gerundet wird auf der Website). Fehler: `400 invalid_date`, `401`, jeweils

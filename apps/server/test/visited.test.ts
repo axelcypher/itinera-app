@@ -101,13 +101,28 @@ describe('GET /api/visited-places', () => {
   it("counts a planned day once it is over in the trip's time zone", async () => {
     expect(trip.timeZone).toBe('Europe/Lisbon');
     await addPlace(day('2026-05-02').id, 'mock_castelo');
-    const dates = async () =>
+    const count = async () =>
       ((await client.get('/api/visited-places?since=2026-05-01&until=2026-05-03')).json() as VisitedPlaces).places.length;
     // 23:30 UTC is 00:30 the next day in Lisbon (UTC+1 in May): the 2nd is over there, not yet in UTC.
     at('2026-05-02T22:30:00Z');
-    expect(await dates()).toBe(0);
+    expect(await count()).toBe(0);
     at('2026-05-02T23:30:00Z');
-    expect(await dates()).toBe(1);
+    expect(await count()).toBe(1);
+  });
+
+  it('counts a lodging on its check-in day, also today, while a place planned today waits', async () => {
+    await addPlace(day('2026-05-03').id, 'mock_jeronimos');
+    await client.post(`/api/trips/${trip.id}/reservations`, {
+      type: 'lodging',
+      placeId: 'mock_time_out_market',
+      startAt: '2026-05-03T15:00',
+      endAt: '2026-05-04T11:00',
+    });
+    at('2026-05-03T12:00:00Z');
+    const response = await client.get('/api/visited-places?since=2026-05-03&until=2026-05-03');
+    expect((response.json() as VisitedPlaces).places).toEqual([
+      { date: '2026-05-03', lat: 38.7069, lng: -9.1459, kind: 'lodging' },
+    ]);
   });
 
   it('answers malformed or reversed dates with invalid_date', async () => {
