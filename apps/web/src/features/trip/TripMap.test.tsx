@@ -373,6 +373,7 @@ describe('TripMap', () => {
       manual: false,
       track: null,
       transit: null,
+      lineChoice: null,
     });
     vi.stubGlobal(
       'fetch',
@@ -425,6 +426,7 @@ describe('TripMap', () => {
       manual: false,
       track: null,
       transit: null,
+      lineChoice: null,
     });
     vi.stubGlobal(
       'fetch',
@@ -493,6 +495,7 @@ describe('TripMap', () => {
       manual: false,
       track: null,
       transit: null,
+      lineChoice: null,
     });
     const segments = [leg(doha, castelo!), leg(castelo!, alfama!)];
     vi.stubGlobal(
@@ -588,6 +591,7 @@ describe('TripMap', () => {
         manual: false,
         track: null,
         transit: null,
+        lineChoice: null,
       };
       vi.stubGlobal(
         'fetch',

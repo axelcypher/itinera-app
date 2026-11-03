@@ -12,6 +12,7 @@ import { dayReservations, dayTimeline, type TimelineRow } from './dayReservation
 import { ReservationDialog } from './ReservationDialog';
 import { TravelLeg } from './travel';
 import { useDragOrder } from './useDragOrder';
+import { TripUiProvider } from './TripUi';
 import { useTripActions, type TripActions } from './useTripActions';
 
 const json = (body: unknown, status = 200) =>
@@ -175,6 +176,7 @@ describe('dayLegs', () => {
       manual: false,
       track: null,
       transit: null,
+      lineChoice: null,
     };
     const route = {
       sectionId: day.id,
@@ -207,6 +209,7 @@ describe('TravelLeg', () => {
     manual: false,
     track: null,
     transit: null,
+    lineChoice: null,
   };
 
   type LegProps = Partial<ComponentProps<typeof TravelLeg>>;
@@ -248,6 +251,21 @@ describe('TravelLeg', () => {
     expect(screen.queryByText(/Auto-Route/)).not.toBeInTheDocument();
     rerender(leg({ segment: fallback, dayMode: 'TRANSIT', legMode: 'WALK' }));
     expect(screen.queryByText(/Auto-Route/)).not.toBeInTheDocument();
+  });
+
+  it('keeps a choice of lines in sight while the leg has no rail connection, to undo it', async () => {
+    const setLegLines = vi.fn(async () => undefined);
+    const way = { fromId: 'a', toId: 'b', track: null, timeZone: null, actions: { setLegLines } as unknown as TripActions };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastProvider>
+          <TripUiProvider>{leg({ segment: { ...segment, lineChoice: ['g'] }, way })}</TripUiProvider>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(/Linien gewählt, gerade ohne Bahnverbindung/)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Linienwahl aufheben' }));
+    expect(setLegLines).toHaveBeenCalledWith('a', 'b', null);
   });
 
   it('opens exactly this leg in Google Maps, in the mode it shows', () => {
@@ -343,7 +361,7 @@ describe('TravelLeg', () => {
     // The old answer (still the manual time) shows dimmed until the route's comes.
     rerender(
       leg({
-        segment: { ...estimated, manual: true, track: null, transit: null, durationSeconds: 8100 },
+        segment: { ...estimated, manual: true, track: null, transit: null, lineChoice: null, durationSeconds: 8100 },
         legMinutes: null,
         onChangeMinutes,
       }),

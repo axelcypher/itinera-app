@@ -20,6 +20,7 @@ import { todayIn } from '../../../lib/sections';
 import { simplifyPath } from '../imports/common';
 import { parseGpx } from '../imports/gpx';
 import { WAY_SOURCE_LABEL } from '../LegWay';
+import { LineBadge } from '../LineBadge';
 import { useTripUi } from '../TripUi';
 import type { TripActions } from '../useTripActions';
 import { DayNumbersDialog } from './DayNumbersDialog';
@@ -281,11 +282,17 @@ export function MovementSection({
                 value={formatDistance(line.meters)}
                 hint={line.operator ?? undefined}
                 marker={
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full border border-gray-300"
-                    style={{ backgroundColor: line.color ?? 'transparent' }}
-                    aria-hidden
-                  />
+                  line.ref ? (
+                    <span aria-hidden>
+                      <LineBadge line={line} />
+                    </span>
+                  ) : (
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full border border-gray-300"
+                      style={{ backgroundColor: line.color ?? 'transparent' }}
+                      aria-hidden
+                    />
+                  )
                 }
               />
             ))}

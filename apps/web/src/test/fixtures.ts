@@ -76,6 +76,7 @@ export function trip(overrides: Partial<TripDetail> = {}): TripDetail {
     sections: [],
     reservations: [],
     tracks: [],
+    legLines: [],
     dayMetrics: [],
     expenses: [],
     attachments: [],

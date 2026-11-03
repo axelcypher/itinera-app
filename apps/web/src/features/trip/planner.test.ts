@@ -56,6 +56,7 @@ describe('legsByItem', () => {
     manual: false,
     track: null,
     transit: null,
+    lineChoice: null,
   });
 
   it('keeps legs only between places that really follow each other', () => {

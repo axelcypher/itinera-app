@@ -5,6 +5,7 @@ import { MAX_LEG_MINUTES } from './legs';
 import { MAX_STAGE_TITLE } from './stages';
 import { MAX_SPLIT_PEOPLE } from './budget';
 import { HEX_COLOR, STAGE_SCHEMES } from './colors';
+import { MAX_LEG_LINES } from './transit';
 import {
   MAX_IMPORT_DAYS,
   MAX_IMPORT_TRACKS,
@@ -507,6 +508,14 @@ export const createTrackSchema = z
     path: ['polyline'],
   });
 export type CreateTrackInput = z.infer<typeof createTrackSchema>;
+
+/** The lines to plan a leg by public transport on; null goes back to the automatic connection. */
+export const legLinesSchema = z.object({
+  fromId: idSchema,
+  toId: idSchema,
+  lineIds: z.array(z.string().min(1).max(40)).min(1).max(MAX_LEG_LINES).nullable(),
+});
+export type LegLinesInput = z.infer<typeof legLinesSchema>;
 
 /** A day's numbers typed by hand; null clears one. */
 export const dayMetricsSchema = z

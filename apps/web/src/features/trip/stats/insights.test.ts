@@ -15,6 +15,7 @@ const leg = (from: string, to: string, overrides: Partial<RouteSegment> = {}): R
   manual: false,
   track: null,
   transit: null,
+  lineChoice: null,
   ...overrides,
 });
 
@@ -178,9 +179,11 @@ describe('tripMovement', () => {
   it('adds up the rail lines ridden: recorded rides on their days, else the planned rides', () => {
     const { trip, day1, day2, routes } = buildTrip();
     const ginza = { lineId: 'ginza', lineName: '銀座線', lineNameEn: 'Ginza Line', operator: 'Tokyo Metro', color: '#ff9500' };
+    const coded = { lineRef: 'G', lineKind: 'subway' as const };
     const ride = (lineId: string, polyline: string) => ({
       ...ginza,
       lineId,
+      lineRef: 'G',
       kind: 'subway' as const,
       fromStation: 'Shibuya',
       toStation: 'Asakusa',
@@ -195,6 +198,7 @@ describe('tripMovement', () => {
       rides,
       polyline: 'abc',
       distanceMeters: 5000,
+      chosen: false,
     });
     // About 1.1 km of track each; a drawn leg knows no lines.
     const track = encodePolyline([
@@ -212,12 +216,12 @@ describe('tripMovement', () => {
     const tracks = [
       way('2026-05-01', {
         kind: 'subway',
-        lines: [{ ...ginza, meters: 4000 }],
+        lines: [{ ...ginza, ...coded, meters: 4000 }],
       }),
     ];
     const movement = tripMovement(trip, { tracks, visits: [] }, routes);
     expect(movement.days.find((d) => d.section === day1)!.byLine).toEqual([
-      { key: 'ginza', name: 'Ginza Line', operator: 'Tokyo Metro', color: '#ff9500', meters: 4000 },
+      { key: 'ginza', name: 'Ginza Line', operator: 'Tokyo Metro', color: '#ff9500', ref: 'G', kind: 'subway', meters: 4000 },
     ]);
     expect(movement.byLine.map((l) => [l.key, Math.round(l.meters / 100) * 100])).toEqual([
       ['ginza', 5100],

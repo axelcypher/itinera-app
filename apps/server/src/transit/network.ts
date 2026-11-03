@@ -1,4 +1,11 @@
-import { decodePolyline, haversineMeters, TRANSIT_LINE_KINDS, type LatLng, type TransitLineKind } from '@itinera/shared';
+import {
+  decodePolyline,
+  haversineMeters,
+  TRANSIT_LINE_KINDS,
+  type LatLng,
+  type TransitLine,
+  type TransitLineKind,
+} from '@itinera/shared';
 import { z } from 'zod';
 import networkFile from './tokyo-network.json';
 
@@ -55,6 +62,8 @@ export interface Line {
   operator: string | null;
   color: string | null;
   kind: TransitLineKind;
+  /** The code on station signs ("G", "JY"), where it has one. */
+  ref: string | null;
   /** Only limited expresses or Shinkansen run as this line (成田エクスプレス, 踊り子). */
   express: boolean;
 }
@@ -87,7 +96,7 @@ const fileSchema = z.object({
   attribution: z.string(),
   bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]),
   stations: z.array(z.tuple([z.string(), z.string(), z.number(), z.number()])),
-  lines: z.array(z.tuple([z.string(), z.string(), z.string(), z.string(), z.string(), z.enum(TRANSIT_LINE_KINDS)])),
+  lines: z.array(z.tuple([z.string(), z.string(), z.string(), z.string(), z.string(), z.enum(TRANSIT_LINE_KINDS), z.string()])),
   services: z.array(
     z.tuple([
       z.number().int(),
@@ -123,13 +132,14 @@ function readNetwork(): Network {
     const points = decodePolyline(encoded);
     return { points, along: alongLine(points) };
   });
-  const lines: Line[] = file.lines.map(([id, name, nameEn, operator, color, kind], index) => ({
+  const lines: Line[] = file.lines.map(([id, name, nameEn, operator, color, kind, ref], index) => ({
     id,
     name,
     nameEn: nameEn || null,
     operator: operator || null,
     color: color || null,
     kind,
+    ref: ref || null,
     express:
       file.services.some(([line]) => line === index) && file.services.every(([line, , speed]) => line !== index || speed >= 2),
   }));
@@ -307,6 +317,28 @@ export function transitGraph(): Graph {
   graph ??= buildGraph(readNetwork());
   return graph;
 }
+
+/** The network's lines, for choosing a leg's lines by hand. */
+export function transitLines(): TransitLine[] {
+  return transitGraph().network.lines.map(({ id, ref, name, nameEn, operator, color, kind }) => ({
+    id,
+    ref,
+    name,
+    nameEn,
+    operator,
+    color,
+    kind,
+  }));
+}
+
+/** A line by its id, or null when the network has none of that id (any more). */
+export function transitLine(id: string): Line | null {
+  const graph = transitGraph();
+  lineIndex ??= new Map(graph.network.lines.map((line, i) => [line.id, i]));
+  const index = lineIndex.get(id);
+  return index === undefined ? null : graph.network.lines[index]!;
+}
+let lineIndex: Map<string, number> | null = null;
 
 /** The area the network covers, without reading the data. */
 export const TRANSIT_BBOX: Bbox = (() => {

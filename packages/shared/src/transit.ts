@@ -18,6 +18,8 @@ export interface TransitRide {
   /** The line's colour (#rrggbb), where the data has one. */
   color: string | null;
   kind: TransitLineKind;
+  /** The line's code on station signs ("G", "JY"), where it has one. */
+  lineRef: string | null;
   fromStation: string;
   toStation: string;
   /** Stops travelled (not counting the one boarded at). */
@@ -38,7 +40,37 @@ export interface TransitPlan {
   /** Door to door: walks and rides joined. */
   polyline: string;
   distanceMeters: number;
+  /** Planned on the lines chosen for the leg (LegLines); false: found without them. */
+  chosen: boolean;
 }
+
+/** A line of the network, as offered for choosing a leg's lines. */
+export interface TransitLine {
+  id: string;
+  /** The code on station signs ("G", "JY"), where it has one. */
+  ref: string | null;
+  name: string;
+  nameEn: string | null;
+  operator: string | null;
+  color: string | null;
+  kind: TransitLineKind;
+}
+
+/** The lines chosen by hand for the leg between two places or lodgings (their ids). */
+export interface LegLines {
+  fromId: string;
+  toId: string;
+  lineIds: string[];
+}
+
+/** At most this many lines may be chosen for one leg. */
+export const MAX_LEG_LINES = 6;
+
+/**
+ * How a line's code is framed, as on Tokyo's station signs: subway lines in a circle (Tokyo Metro,
+ * Toei, Yokohama), railways in a rounded square (JR, the private railways).
+ */
+export const lineBadgeShape = (kind: TransitLineKind): 'circle' | 'square' => (kind === 'subway' ? 'circle' : 'square');
 
 /** A recorded way assigned to the lines it ran along (Timeline imports), longest part first. */
 export interface TransitLineMatch {
@@ -47,5 +79,8 @@ export interface TransitLineMatch {
   lineNameEn: string | null;
   operator: string | null;
   color: string | null;
+  /** The line's code and kind (for its badge); added when read, so older imports have them too. */
+  lineRef: string | null;
+  lineKind: TransitLineKind | null;
   meters: number;
 }

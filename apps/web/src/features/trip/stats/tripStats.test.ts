@@ -42,6 +42,7 @@ const leg = (from: string, to: string, overrides: Partial<RouteSegment> = {}): R
   manual: false,
   track: null,
   transit: null,
+  lineChoice: null,
   ...overrides,
 });
 

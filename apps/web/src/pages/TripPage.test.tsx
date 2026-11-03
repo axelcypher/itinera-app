@@ -150,6 +150,7 @@ describe('TripPage', () => {
               manual: false,
               track: null,
               transit: null,
+              lineChoice: null,
             },
           ],
         }),
@@ -242,6 +243,7 @@ describe('TripPage', () => {
             manual: false,
             track: null,
             transit: null,
+            lineChoice: null,
           },
         ],
         start: params.get('startLodging')
@@ -266,6 +268,7 @@ describe('TripPage', () => {
               manual: false,
               track: null,
               transit: null,
+              lineChoice: null,
             }
           : null,
       });
@@ -394,6 +397,7 @@ describe('TripPage', () => {
         manual: false,
         track: null,
         transit: null,
+        lineChoice: null,
       };
       renderTrip(
         trip,

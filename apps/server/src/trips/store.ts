@@ -21,7 +21,7 @@ import {
 } from '@itinera/shared';
 import type { Db } from '../db/database';
 import { updateColumns } from '../db/update';
-import { listDayMetrics, listLegTracks } from './activity-store';
+import { listDayMetrics, listLegLines, listLegTracks } from './activity-store';
 import { StoreError } from './errors';
 import {
   toAttachment,
@@ -139,6 +139,7 @@ export class TripStore {
       expenses,
       attachments,
       tracks: listLegTracks(this.db, tripId),
+      legLines: listLegLines(this.db, tripId),
       dayMetrics: listDayMetrics(this.db, tripId),
     };
   }
@@ -580,11 +581,17 @@ export class TripStore {
   purgeDeletedItems(olderThanMs = DELETED_ITEM_RETENTION_MS): number {
     const cutoff = new Date(Date.now() - olderThanMs).toISOString();
     return this.db.transaction(() => {
-      // The ways set for legs to or from a place that is gone for good go with it.
+      // The ways and lines set for legs to or from a place that is gone for good go with it.
       this.db
         .prepare(
           `DELETE FROM tracks WHERE from_id IS NOT NULL AND EXISTS (
              SELECT 1 FROM items i WHERE i.deleted_at IS NOT NULL AND i.deleted_at < ? AND i.id IN (tracks.from_id, tracks.to_id))`,
+        )
+        .run(cutoff);
+      this.db
+        .prepare(
+          `DELETE FROM leg_lines WHERE EXISTS (
+             SELECT 1 FROM items i WHERE i.deleted_at IS NOT NULL AND i.deleted_at < ? AND i.id IN (leg_lines.from_id, leg_lines.to_id))`,
         )
         .run(cutoff);
       return this.db.prepare('DELETE FROM items WHERE deleted_at IS NOT NULL AND deleted_at < ?').run(cutoff).changes;

@@ -215,7 +215,12 @@ describe('migration 19 (day colours)', () => {
              VALUES ('t', 'u', 'T', 'X', 0, 0, '2026-01-01', '2026-01-01', 'now', 'now')`);
     db.exec(`INSERT INTO sections (id, trip_id, type, date, position) VALUES ('d', 't', 'day', '2026-01-01', 0)`);
     db.exec(`INSERT INTO sections (id, trip_id, type, title, position) VALUES ('l', 't', 'list', 'Liste', 0)`);
-    expect(migrate(db)).toEqual([19]);
+    expect(
+      migrate(
+        db,
+        migrations.filter((m) => m.id <= 19),
+      ),
+    ).toEqual([19]);
     db.exec(`UPDATE sections SET color = '#2f80ed' WHERE id = 'd'`);
     expect(() => db.exec(`UPDATE sections SET color = '#2F80ED' WHERE id = 'd'`)).toThrow(/CHECK/);
     expect(() => db.exec(`UPDATE sections SET color = '#2f80ed' WHERE id = 'l'`)).toThrow(/CHECK/);
