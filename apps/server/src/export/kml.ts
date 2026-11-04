@@ -29,17 +29,16 @@ const UNTINTED = 'ffffffff';
 const iconStyle = (color: string, icon = PIN_ICON, scale = 1) =>
   `<IconStyle><color>${color}</color>${scale === 1 ? '' : `<scale>${scale}</scale>`}<Icon><href>${icon}</href></Icon></IconStyle>`;
 /** A place's icon by its kind: a small pin for transit, the section's pin, a big golden star. */
-const kindIcon = (kind: PlaceKind, color: string) =>
-  kind === 'transit'
-    ? iconStyle(color, PIN_ICON, 0.7)
-    : kind === 'highlight'
-      ? iconStyle(UNTINTED, STAR_ICON, 1.4)
-      : iconStyle(color);
+const KIND_ICONS: Record<PlaceKind, (color: string) => string> = {
+  transit: (color) => iconStyle(color, PIN_ICON, 0.7),
+  normal: (color) => iconStyle(color),
+  highlight: () => iconStyle(UNTINTED, STAR_ICON, 1.4),
+};
 /** The style of a place of the given kind: the section's own one for an ordinary place. */
 const kindStyle = (style: string, kind: PlaceKind) => (kind === 'normal' ? style : `${style}-${kind}`);
 /** A section's styles, one per place kind; the line of a day takes the ordinary one. */
 const placeStyles = (style: string, color: string, line = '') =>
-  PLACE_KINDS.map((kind) => `<Style id="${kindStyle(style, kind)}">${kindIcon(kind, color)}${line}</Style>`);
+  PLACE_KINDS.map((kind) => `<Style id="${kindStyle(style, kind)}">${KIND_ICONS[kind](color)}${line}</Style>`);
 
 export function escapeXml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');

@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import {
+  firstLine,
   isFlightEstimate,
   isTransit,
   markedName,
@@ -24,6 +25,7 @@ import { stageSummary } from '../lib/sections';
 import { budgetLines, CATEGORY_INFO, sum, totalsByCategory } from '../features/trip/budget';
 import { dayLegs, timelineLegs } from '../features/trip/dayLegs';
 import { dayReservations, dayTimeline, type DayReservation } from '../features/trip/dayReservations';
+import { TRANSIT_BADGE } from '../features/trip/placeKinds';
 import { RESERVATION_INFO } from '../features/trip/reservationTypes';
 import { fallbackReason, FLIGHT_ESTIMATE_LABEL, routeTotals, TRAVEL_MODE_INFO } from '../features/trip/travel';
 import { NotFoundPage } from './NotFoundPage';
@@ -146,8 +148,8 @@ function DayBlock({ trip, section, number, inStage }: { trip: TripDetail; sectio
                   {transit ? (
                     // A station only passed through: one quiet line, at most the first line of its notes.
                     <p className="min-w-0 truncate">
-                      {name} <span className="text-xs">· Umstieg</span>
-                      {item.notes.trim() && <span className="text-ink"> · {item.notes.trim().split(/\r?\n/)[0]}</span>}
+                      {name} <span className="text-xs">· {TRANSIT_BADGE}</span>
+                      {item.notes.trim() && <span className="text-ink"> · {firstLine(item.notes)}</span>}
                     </p>
                   ) : (
                     <div className="min-w-0">

@@ -347,8 +347,8 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     // A transit station keeps the end time it had as an ordinary one, unseen and unchecked: moving its
     // time leaves that end alone. It counts again only when the place becomes an ordinary one; an end
     // that by then lies before the start can be no stay, so it goes with that change of kind.
-    const comesBack = !transit && isTransit(item) && patch.endTime === undefined;
-    if (reversed && !transit && !comesBack) throw badRequest('Endzeit liegt vor der Startzeit');
+    const becomesOrdinary = !transit && isTransit(item) && patch.endTime === undefined;
+    if (reversed && !transit && !becomesOrdinary) throw badRequest('Endzeit liegt vor der Startzeit');
     if (patch.rating && !item.place) throw badRequest('Bewerten lassen sich nur Orte');
     if (patch.legMode) {
       // A leg starts at a place and goes to another place of this trip.
@@ -365,7 +365,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
         throw badRequest('Fahrzeiten gibt es nur für Strecken zwischen zwei Orten dieser Reise');
       }
     }
-    ctx.trips.updateItem(item.id, reversed && comesBack ? { ...patch, endTime: null } : patch);
+    ctx.trips.updateItem(item.id, reversed && becomesOrdinary ? { ...patch, endTime: null } : patch);
     return tripResult(ctx, trip.id);
   });
 

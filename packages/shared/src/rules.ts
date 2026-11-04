@@ -40,6 +40,9 @@ export const countsAsPlace = <T extends Pick<Item, 'placeKind'> & { place: Place
 /** A place's name as maps and printouts show it: a highlight with a star in front. */
 export const markedName = (name: string, kind: PlaceKind): string => (kind === 'highlight' ? `★ ${name}` : name);
 
+/** The first line of a text, as a folded transit card and the printout show a note: "" for none. */
+export const firstLine = (text: string): string => text.trim().split(/\r?\n/)[0] ?? '';
+
 /**
  * The end of the stay at a place. A transit station has none: an end time it kept from before it
  * became one stays stored (it comes back with the kind) but does not count.

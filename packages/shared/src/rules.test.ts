@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countsAsPlace, isTransit, markedName, stayEnd, stayLabel } from './rules';
+import { countsAsPlace, firstLine, isTransit, markedName, stayEnd, stayLabel } from './rules';
 
 describe('place kinds', () => {
   const times = { startTime: '10:00', endTime: '11:30' };
@@ -28,5 +28,11 @@ describe('place kinds', () => {
     expect(countsAsPlace({ placeKind: 'normal', place: null })).toBe(false);
     expect(markedName('Kiyomizu-dera', 'highlight')).toBe('★ Kiyomizu-dera');
     expect(markedName('Shin-Osaka', 'transit')).toBe('Shin-Osaka');
+  });
+
+  it('takes the first line of a note, whatever its line breaks', () => {
+    expect(firstLine('  Gleis 22\r\nShinkansen nach Tokio')).toBe('Gleis 22');
+    expect(firstLine('Gleis 22')).toBe('Gleis 22');
+    expect(firstLine('   ')).toBe('');
   });
 });

@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { PlaceDetails, PublicTrip, TripDetail } from '@itinera/shared';
+import type { Item, PlaceDetails, PublicTrip, TripDetail } from '@itinera/shared';
 import { ToastProvider } from '../components/ui/Toast';
 import { ExportMenu } from '../features/trip/ExportMenu';
 import { item, place, section, trip as makeTrip } from '../test/fixtures';
@@ -187,6 +187,25 @@ describe('public plan', () => {
         .map((l) => l.textContent),
     ).toEqual(['Lissabon', 'Tag 1Fr. 1.5.', 'Tag 2Sa. 2.5.']);
     expect(within(nav).getByRole('link', { name: 'Lissabon' })).toHaveAttribute('href', `#${stage.parentElement!.id}`);
+  });
+
+  it('names the kind of a highlight and a transit station in words, which keeps no stay', async () => {
+    const trip = publicTrip();
+    const day = trip.sections[0]!;
+    const [first, second] = day.items as [Item, Item];
+    day.items = [
+      { ...first, placeKind: 'highlight' },
+      { ...second, placeKind: 'transit', endTime: '15:00' },
+    ];
+    renderShare(undefined, '', trip);
+    const region = await screen.findByRole('region', { name: /^Tag 1/ });
+    const castle = within(region).getByRole('heading', { level: 3, name: '1. Castelo' }).closest('article')!;
+    expect(within(castle).getByText('Highlight')).toBeInTheDocument();
+    const alfama = within(region).getByRole('heading', { level: 3, name: '2. Alfama' }).closest('article')!;
+    expect(within(alfama).getByText('Umstieg')).toBeInTheDocument();
+    // The bare time: the end it kept is no stay.
+    expect(within(alfama).getByText('14:00')).toBeInTheDocument();
+    expect(within(alfama).queryByText(/15:00/)).not.toBeInTheDocument();
   });
 
   it('says once that a trip has no places yet, not for every day', async () => {

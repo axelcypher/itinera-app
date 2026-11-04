@@ -66,10 +66,14 @@ export function Marker({
   );
 }
 
-/** The golden star in front of a highlight's name. */
-export function HighlightStar({ className }: { className?: string }) {
-  return <Star className={clsx('inline h-4 w-4 fill-amber-400 text-amber-500', className)} aria-hidden />;
+/** The golden star in front of a highlight's name; nothing for the other kinds. */
+export function HighlightStar({ kind }: { kind: PlaceKind }) {
+  if (kind !== 'highlight') return null;
+  return <Star className="-mt-0.5 mr-1 inline h-4 w-4 fill-amber-400 text-amber-500" aria-hidden />;
 }
+
+/** The word a transit station carries in place of its stay, in the plan, the timeline and the printout. */
+export const TRANSIT_BADGE = 'Umstieg';
 
 /** The small word under a place's name that says its kind; an ordinary place has none. */
 export function PlaceKindBadge({ kind }: { kind: PlaceKind }) {
@@ -77,7 +81,7 @@ export function PlaceKindBadge({ kind }: { kind: PlaceKind }) {
   if (!isTransit(kind)) return null;
   return (
     <span className="inline-flex items-center gap-0.5 font-semibold" title="Transit-Station: nur Durchreise oder Umstieg">
-      <ArrowLeftRight className="h-3 w-3" aria-hidden /> Umstieg
+      <ArrowLeftRight className="h-3 w-3" aria-hidden /> {TRANSIT_BADGE}
     </span>
   );
 }

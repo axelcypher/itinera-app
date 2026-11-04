@@ -180,7 +180,7 @@ function PlaceRow({ trip, dayId, entry, color }: { trip: TripDetail; dayId: stri
           className={clsx('min-w-0 flex-1 text-left', transit && 'flex flex-wrap items-baseline gap-x-1.5')}
         >
           <span className={clsx('block break-words leading-snug', PLACE_CARD[kind].title)}>
-            {kind === 'highlight' && <HighlightStar className="-mt-0.5 mr-1" />}
+            <HighlightStar kind={kind} />
             {place.name}
           </span>
           {meta.length > 0 && (

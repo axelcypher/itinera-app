@@ -18,7 +18,7 @@ import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { formatCount, formatDateRange, formatDayHeader, formatDayShort, formatRating } from '../../lib/format';
 import { dayIndex, sectionColor, stageSummary } from '../../lib/sections';
 import { useMedia } from '../present/media';
-import { HighlightStar, Marker } from '../trip/placeKinds';
+import { HighlightStar, Marker, PlaceKindBadge } from '../trip/placeKinds';
 
 /** Own photos on a card; the last one leads to the rest. */
 const STRIP_SIZE = 6;
@@ -105,10 +105,11 @@ function PlaceEntry({
           <div className="min-w-0 flex-1">
             <h3 className="font-bold leading-snug">
               {number !== null && <span className="sr-only">{number}. </span>}
-              {item.placeKind === 'highlight' && <HighlightStar className="-mt-0.5 mr-1" />}
+              <HighlightStar kind={item.placeKind} />
               {place.name}
             </h3>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
+              <PlaceKindBadge kind={item.placeKind} />
               {time && (
                 <span className="rounded-full bg-gray-100 px-2 py-0.5 font-semibold text-ink">
                   <span className="sr-only">Uhrzeit: </span>

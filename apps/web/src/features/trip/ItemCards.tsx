@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import type { Item, TripDetail } from '@itinera/shared';
-import { isTransit, ownShare, sectionAccepts, stayEnd, stayLabel } from '@itinera/shared';
+import { firstLine, isTransit, ownShare, sectionAccepts, stayEnd, stayLabel } from '@itinera/shared';
 import { Button, IconButton } from '../../components/ui/Button';
 import { InlineText } from '../../components/ui/InlineText';
 import { Menu, type MenuItem } from '../../components/ui/Menu';
@@ -330,7 +330,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
               >
                 {/* Two lines before it is cut: on a phone the time and the photo leave a name little room. */}
                 <h4 className={clsx('line-clamp-2 break-words leading-snug', PLACE_CARD[kind].title)}>
-                  {kind === 'highlight' && <HighlightStar className="-mt-0.5 mr-1" />}
+                  <HighlightStar kind={kind} />
                   {place.name}
                 </h4>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
@@ -388,7 +388,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
             )}
             {folded && item.notes.trim() && (
               <p className="mt-0.5 truncate text-xs text-ink-muted" title={item.notes}>
-                {item.notes.trim().split(/\r?\n/)[0]}
+                {firstLine(item.notes)}
               </p>
             )}
             {/* Stars once the day has come (or when rated already): before, there is nothing to rate. A
