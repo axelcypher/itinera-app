@@ -1,5 +1,15 @@
 import { useEffect, useState, type UIEvent } from 'react';
-import { ArrowLeft, BarChart3, Images, List, Map as MapIcon, Presentation, Wallet } from 'lucide-react';
+import {
+  ArrowLeft,
+  BarChart3,
+  GitCommitVertical,
+  Images,
+  List,
+  Map as MapIcon,
+  Presentation,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
 import clsx from 'clsx';
 import { Link, useParams } from 'react-router-dom';
 import type { Expense, Item, Reservation, ReservationType, TripDetail } from '@itinera/shared';
@@ -11,6 +21,7 @@ import { useConfig, useTrip } from '../lib/queries';
 import { isPastTrip } from '../lib/sections';
 import { BudgetView } from '../features/trip/BudgetView';
 import { StatisticsView } from '../features/trip/stats/StatisticsView';
+import { TimelineView } from '../features/trip/timeline/TimelineView';
 import { ExpenseDialog } from '../features/trip/ExpenseDialog';
 import { ExploreSection } from '../features/trip/ExploreSection';
 import { SavedPlacesSection } from '../features/saved/SavedPlacesSection';
@@ -23,7 +34,7 @@ import { ReservationsSection } from '../features/trip/ReservationsSection';
 import { DatesDialog, TripHeader } from '../features/trip/TripHeader';
 import { TripMap } from '../features/trip/TripMap';
 import { TripSidebar } from '../features/trip/TripSidebar';
-import { TripUiProvider, useTripUi } from '../features/trip/TripUi';
+import { TripUiProvider, useTripUi, type TripView } from '../features/trip/TripUi';
 import { mapScope } from '../features/trip/mapScope';
 import { useTripActions } from '../features/trip/useTripActions';
 import { NotFoundPage } from './NotFoundPage';
@@ -41,6 +52,31 @@ export function TripPage() {
     <TripUiProvider key={tripId}>
       <TripLayout trip={trip.data} />
     </TripUiProvider>
+  );
+}
+
+/**
+ * A header button for one of the left pane's other views (smaller screens; the left rail has them on wide
+ * ones): it switches there, and from there back to the itinerary.
+ */
+function ViewToggle({ view, label, icon: Icon }: { view: Exclude<TripView, 'plan'>; label: string; icon: LucideIcon }) {
+  const ui = useTripUi();
+  const active = ui.view === view;
+  return (
+    <button
+      onClick={() => ui.setView(active ? 'plan' : view)}
+      aria-label={label}
+      aria-pressed={active}
+      className={clsx(
+        'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold xl:hidden',
+        active ? 'bg-brand-50 text-brand-700' : 'text-ink-muted hover:bg-gray-100',
+      )}
+    >
+      <Icon className="h-4 w-4" aria-hidden />
+      <span className="hidden sm:inline" aria-hidden>
+        {label}
+      </span>
+    </button>
   );
 }
 
@@ -95,34 +131,9 @@ function TripLayout({ trip }: { trip: TripDetail }) {
           <span className="truncate text-sm font-semibold text-ink-muted sm:hidden">{trip.title}</span>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => ui.setView(ui.view === 'budget' ? 'plan' : 'budget')}
-            aria-label="Budget"
-            aria-pressed={ui.view === 'budget'}
-            className={clsx(
-              'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold xl:hidden',
-              ui.view === 'budget' ? 'bg-brand-50 text-brand-700' : 'text-ink-muted hover:bg-gray-100',
-            )}
-          >
-            <Wallet className="h-4 w-4" aria-hidden />
-            <span className="hidden sm:inline" aria-hidden>
-              Budget
-            </span>
-          </button>
-          <button
-            onClick={() => ui.setView(ui.view === 'stats' ? 'plan' : 'stats')}
-            aria-label="Statistik"
-            aria-pressed={ui.view === 'stats'}
-            className={clsx(
-              'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold xl:hidden',
-              ui.view === 'stats' ? 'bg-brand-50 text-brand-700' : 'text-ink-muted hover:bg-gray-100',
-            )}
-          >
-            <BarChart3 className="h-4 w-4" aria-hidden />
-            <span className="hidden sm:inline" aria-hidden>
-              Statistik
-            </span>
-          </button>
+          <ViewToggle view="timeline" label="Zeitstrahl" icon={GitCommitVertical} />
+          <ViewToggle view="budget" label="Budget" icon={Wallet} />
+          <ViewToggle view="stats" label="Statistik" icon={BarChart3} />
           {library && (
             <button
               onClick={() => setPhotosOpen(true)}
@@ -189,6 +200,8 @@ function TripLayout({ trip }: { trip: TripDetail }) {
                 />
               </div>
             </>
+          ) : ui.view === 'timeline' ? (
+            <TimelineView trip={trip} onOpenReservation={openReservation} />
           ) : ui.view === 'stats' ? (
             <StatisticsView trip={trip} actions={actions} />
           ) : (

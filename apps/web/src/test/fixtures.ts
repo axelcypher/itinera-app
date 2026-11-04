@@ -1,4 +1,11 @@
-import { NO_LODGING_LEG_CHOICE, type Item, type PlaceSnapshot, type Section, type TripDetail } from '@itinera/shared';
+import {
+  NO_LODGING_LEG_CHOICE,
+  type Item,
+  type PlaceSnapshot,
+  type Reservation,
+  type Section,
+  type TripDetail,
+} from '@itinera/shared';
 
 let counter = 0;
 const uuid = () => `00000000-0000-4000-8000-${String(++counter).padStart(12, '0')}`;
@@ -83,3 +90,19 @@ export function trip(overrides: Partial<TripDetail> = {}): TripDetail {
     ...overrides,
   };
 }
+
+export const reservation = (overrides: Partial<Reservation> = {}): Reservation => ({
+  id: 'r',
+  type: 'other',
+  title: '',
+  confirmationCode: '',
+  startAt: null,
+  endAt: null,
+  place: null,
+  details: {},
+  cost: null,
+  costSplit: null,
+  notes: '',
+  createdAt: '',
+  ...overrides,
+});

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Item, Reservation, RouteSegment, TripDetail } from '@itinera/shared';
 import { ToastProvider } from '../../components/ui/Toast';
 import { keys } from '../../lib/queries';
-import { item, place, section, trip as makeTrip } from '../../test/fixtures';
+import { item, place, reservation, section, trip as makeTrip } from '../../test/fixtures';
 import { dayLegs } from './dayLegs';
 import { dayReservations, dayTimeline, type TimelineRow } from './dayReservations';
 import { ReservationDialog } from './ReservationDialog';
@@ -19,22 +19,6 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 afterEach(() => vi.unstubAllGlobals());
-
-const reservation = (overrides: Partial<Reservation>): Reservation => ({
-  id: 'r',
-  type: 'other',
-  title: '',
-  confirmationCode: '',
-  startAt: null,
-  endAt: null,
-  place: null,
-  details: {},
-  cost: null,
-  costSplit: null,
-  notes: '',
-  createdAt: '',
-  ...overrides,
-});
 
 describe('day timeline', () => {
   const day = section({ type: 'day', date: '2026-05-01', title: '' });

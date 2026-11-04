@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BarChart3, CalendarRange, Flag, LayoutList, Wallet } from 'lucide-react';
+import { BarChart3, CalendarRange, Flag, GitCommitVertical, LayoutList, Wallet } from 'lucide-react';
 import clsx from 'clsx';
 import { dayGroups, type TripDetail } from '@itinera/shared';
 import { formatDayShort } from '../../lib/format';
@@ -49,7 +49,10 @@ function NavLink({ children, onClick, color }: { children: ReactNode; onClick: (
   );
 }
 
-/** Wanderlog's left rail: overview anchors, one entry per day (grouped under their stages), and the budget. */
+/**
+ * Wanderlog's left rail: overview anchors, one entry per day (grouped under their stages), then the
+ * other views of the left pane (timeline, budget, statistics).
+ */
 export function TripSidebar({ trip }: { trip: TripDetail }) {
   const ui = useTripUi();
   const go = (id: string) => {
@@ -108,6 +111,12 @@ export function TripSidebar({ trip }: { trip: TripDetail }) {
           );
         })}
       </NavGroup>
+      <NavGroup
+        icon={<GitCommitVertical className="h-4 w-4" />}
+        label="Zeitstrahl"
+        active={ui.view === 'timeline'}
+        onClick={() => ui.setView('timeline')}
+      />
       <NavGroup
         icon={<Wallet className="h-4 w-4" />}
         label="Budget"

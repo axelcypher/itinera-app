@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { flushSync } from 'react-dom';
 import type { LatLng, MoveKind } from '@itinera/shared';
 
-export type TripView = 'plan' | 'budget' | 'stats';
+/** What the left pane shows: the itinerary, its timeline, the budget or the statistics. */
+export type TripView = 'plan' | 'timeline' | 'budget' | 'stats';
 
 interface TripUiState {
   view: TripView;

@@ -66,11 +66,37 @@ export const FLIGHT_ESTIMATE_TITLE = 'Keine Route über 1000 km: als Flug gesch�
 const INVALID_TIME = 'Bitte Minuten (135) oder Std.:Min. (2:15) eingeben';
 const NO_BREAK_SPACE = String.fromCharCode(0xa0);
 
-const Dot = () => (
+export const Dot = () => (
   <span className="text-gray-300" aria-hidden>
     ·
   </span>
 );
+
+/**
+ * A leg as the itinerary and the timeline word it: time and distance, each with its "ca." where it is
+ * only estimated (the print view words its legs in a line of its own).
+ */
+export interface LegSummary {
+  duration: string;
+  distance: string;
+  /** Shown as an estimated flight: no route over 1000 km, and no time entered by hand. */
+  flight: boolean;
+}
+
+/**
+ * How a leg reads: a time entered by hand (`manual`) is exact and no flight estimate, whatever the
+ * distance; a planned transit leg's time is approximate. With a time entered by hand, a flight
+ * estimate's distance is just the great circle; a way of its own is measured.
+ */
+export function legSummary(leg: LegRoute, from: PlaceSnapshot, to: PlaceSnapshot): LegSummary {
+  const flight = isFlightEstimate(leg.estimated, from, to);
+  const approximate = !leg.manual && (leg.estimated || !!leg.transit);
+  return {
+    duration: `${approximate ? 'ca. ' : ''}${formatDuration(leg.durationSeconds)}`,
+    distance: `${leg.estimated && !leg.track ? (leg.manual && flight ? 'Luftlinie ' : 'ca. ') : ''}${formatDistance(leg.distanceMeters)}`,
+    flight: flight && !leg.manual,
+  };
+}
 
 interface TravelLegProps {
   segment: LegRoute;
@@ -115,15 +141,15 @@ export function TravelLeg({
   const manual = legMinutes !== null;
   // A time entered by hand shows at once; after a reset the route's comes with the next answer.
   const stale = loading || (!manual && segment.manual);
-  const duration = manual
-    ? formatDuration(legMinutes * 60)
-    : `${segment.estimated || segment.transit ? 'ca. ' : ''}${formatDuration(segment.durationSeconds)}`;
+  // A time typed in counts at once, before the route answers with it.
+  const { duration, distance, flight } = legSummary(
+    { ...segment, manual, durationSeconds: manual ? legMinutes * 60 : segment.durationSeconds },
+    from,
+    to,
+  );
   // Google has no time of its own for this leg: point to where the real one is.
   const unsure = !manual && !stale && (!!segment.fallbackMode || segment.estimated);
-  const flight = isFlightEstimate(segment.estimated, from, to);
   const legName = `${from.name} → ${to.name}`;
-  // With a time entered by hand, a flight estimate's distance is just the great circle; a way of its own is measured.
-  const distance = `${segment.estimated && !segment.track ? (manual && flight ? 'Luftlinie ' : 'ca. ') : ''}${formatDistance(segment.distanceMeters)}`;
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -236,7 +262,7 @@ export function TravelLeg({
           </>
         )}
         {/* A time entered by hand is no flight estimate, whatever the distance. */}
-        {flight && !loading && !manual && (
+        {flight && !loading && (
           <>
             <span title={FLIGHT_ESTIMATE_TITLE} className="inline-flex items-center gap-1">
               <Plane className="h-3.5 w-3.5" aria-hidden />
