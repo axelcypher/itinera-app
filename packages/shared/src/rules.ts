@@ -25,6 +25,29 @@ export const hasPlace = <T extends { place: PlaceSnapshot | null }>(value: T): v
   value.place !== null;
 
 /**
+ * Transit stations (only passed through or changed at) step back: no stay, no rating of their own,
+ * not counted among the places planned or visited.
+ */
+export const isTransit = (item: Pick<Item, 'placeKind'>): boolean => item.placeKind === 'transit';
+
+/**
+ * The end of the stay at a place. A transit station has none: an end time it kept from before it
+ * became one stays stored (it comes back with the kind) but does not count.
+ */
+export const stayEnd = (item: Pick<Item, 'placeKind' | 'endTime'>): string | null => (isTransit(item) ? null : item.endTime);
+
+/**
+ * The planned time as the plan, the shared link and the map export show it: "10:00–12:00", "ab 10:00"
+ * (open end), the bare time of a transit station (when the train is caught); null without a time.
+ */
+export function stayLabel(item: Pick<Item, 'placeKind' | 'startTime' | 'endTime'>): string | null {
+  if (!item.startTime) return null;
+  const end = stayEnd(item);
+  if (end) return `${item.startTime}–${end}`;
+  return isTransit(item) ? item.startTime : `ab ${item.startTime}`;
+}
+
+/**
  * The travel mode a place's own choice gives the leg to `nextPlaceId`: the choice belongs to the
  * pair it was made for, so after a reorder, a new place in between or a deletion the leg follows the
  * day's mode again, and an undo that restores the pair restores the choice. Null means "day's mode".

@@ -163,6 +163,42 @@ describe('MCP endpoint', () => {
     expect((await call('restore_item', { tripId: trip.id, itemId: tower.id })).data.item).toMatchObject({ id: tower.id });
   });
 
+  it('reads and sets place kinds: transit without stay or stars, highlights', async () => {
+    const { trip, day, tower } = await plannedTrip();
+    const added = await call('add_place', {
+      tripId: trip.id,
+      sectionId: day.id,
+      placeId: 'mock_jeronimos',
+      placeKind: 'highlight',
+    });
+    expect(added.data.item).toMatchObject({ placeKind: 'highlight' });
+
+    const timed = await call('update_item', {
+      tripId: trip.id,
+      itemId: tower.id,
+      startTime: '10:00',
+      endTime: '11:00',
+      myRating: 4,
+    });
+    expect(timed.data.item).toMatchObject({ endTime: '11:00', myRating: 4 });
+    expect(timed.data.item.placeKind).toBeUndefined();
+    // As a transit station its end and stars are kept but not shown, and new ones are refused.
+    const transit = await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'transit' });
+    expect(transit.data.item).toMatchObject({ placeKind: 'transit', startTime: '10:00' });
+    expect(transit.data.item.endTime).toBeUndefined();
+    expect(transit.data.item.myRating).toBeUndefined();
+    const ended = await call('update_item', { tripId: trip.id, itemId: tower.id, endTime: '10:30' });
+    expect(ended.content[0]!.text).toContain('Transit-Stationen haben keine Aufenthaltsdauer');
+    // A time past the kept end is fine: the server drops that end.
+    const later = await call('update_item', { tripId: trip.id, itemId: tower.id, startTime: '12:00' });
+    expect(later.isError).toBeFalsy();
+    expect((await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'normal' })).data.item).toMatchObject({
+      startTime: '12:00',
+      myRating: 4,
+    });
+    expect((await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'wichtig' })).isError).toBe(true);
+  });
+
   it('adds places, routes and optimizes a day', async () => {
     const { trip, day } = await plannedTrip();
     const added = await call('add_place', { tripId: trip.id, sectionId: day.id, placeId: 'mock_jeronimos', startTime: '15:00' });

@@ -3,6 +3,8 @@
 
 import {
   effectiveLegMinutes,
+  isTransit,
+  stayEnd,
   effectiveLegMode,
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
@@ -109,7 +111,8 @@ export function compactItem(item: Item, nextPlaceId: string | null | undefined, 
     kind: item.type,
     ...(item.place ? compactPlace(item.place) : { text: item.text }),
     startTime: item.startTime,
-    endTime: item.endTime,
+    // A transit station has no stay, so neither an end nor stars of its own (both kept, unseen).
+    endTime: stayEnd(item),
     notes: item.notes,
     checked: item.type === 'todo' ? item.checked : null,
     // Only a choice that applies to the leg as it is now; otherwise the section's travelMode is used.
@@ -117,8 +120,9 @@ export function compactItem(item: Item, nextPlaceId: string | null | undefined, 
     // The same for a travel time entered by hand: only while it fits the leg's next place and mode.
     legMinutes: item.place && nextPlaceId ? effectiveLegMinutes(item, nextPlaceId, legMode ?? sectionMode) : null,
     hiddenOnMap: item.hiddenOnMap,
+    placeKind: item.place && item.placeKind !== 'normal' ? item.placeKind : null,
     // The user's own stars (the place's `rating` is Google's).
-    myRating: item.rating,
+    myRating: isTransit(item) ? null : item.rating,
     photoCount: photoCount || null,
   });
 }
