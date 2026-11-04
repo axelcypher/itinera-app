@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 import { useQueries, type UseQueryResult } from '@tanstack/react-query';
 import { CalendarRange, Flag, Map as MapIcon, Plane } from 'lucide-react';
 import clsx from 'clsx';
-import { dayGroups, isFlightEstimate, type Reservation, type Section, type SectionRoute, type TripDetail } from '@itinera/shared';
+import { dayGroups, type Reservation, type Section, type SectionRoute, type TripDetail } from '@itinera/shared';
 import { IconButton } from '../../../components/ui/Button';
 import { formatDateRange, formatDayHeader, formatDayShort, formatDistance, formatDuration } from '../../../lib/format';
 import { routeQueryOptions } from '../../../lib/queries';
@@ -12,21 +12,15 @@ import { Marker } from '../ItemCards';
 import { LineBadge } from '../LineBadge';
 import { RESERVATION_INFO } from '../reservationTypes';
 import { rideTitle } from '../TransitRides';
-import { fallbackLabel, FLIGHT_ESTIMATE_LABEL, FLIGHT_ESTIMATE_TITLE, TRAVEL_MODE_INFO } from '../travel';
+import { Dot, fallbackLabel, FLIGHT_ESTIMATE_LABEL, FLIGHT_ESTIMATE_TITLE, legSummary, TRAVEL_MODE_INFO } from '../travel';
 import { useSetHoveredItem, useTripUi } from '../TripUi';
-import { timelineDay, type TimelineEntry } from './tripTimeline';
+import { tripTimelineDay, type TripTimelineEntry } from './tripTimeline';
 
 type Day = Section & { date: string };
-type LegEntry = Extract<TimelineEntry, { kind: 'leg' }>;
-type PlaceEntry = Extract<TimelineEntry, { kind: 'place' }>;
+type LegEntry = Extract<TripTimelineEntry, { kind: 'leg' }>;
+type PlaceEntry = Extract<TripTimelineEntry, { kind: 'place' }>;
 
 const isDay = (s: Section): s is Day => s.type === 'day' && !!s.date;
-
-const Dot = () => (
-  <span className="text-gray-300" aria-hidden>
-    ·
-  </span>
-);
 
 /** A row of the day: the time on the left, the marker on the day's line, the content on the right. */
 function Row({ time, marker, children }: { time?: string | null; marker?: ReactNode; children: ReactNode }) {
@@ -38,6 +32,13 @@ function Row({ time, marker, children }: { time?: string | null; marker?: ReactN
     </li>
   );
 }
+
+/**
+ * Where the day's line runs, behind the markers: the middle of Row's marker column, after the time
+ * column (w-11 = 2.75rem) and the gap (gap-3 = 0.75rem), half the marker column (w-7) in, less half the
+ * line's own width. Change it with Row's columns.
+ */
+const RAIL_LEFT = 'calc(2.75rem + 0.75rem + 0.875rem - 1px)';
 
 /** A small round marker on the day's line, framed in its colour, with an icon in it. */
 function IconMarker({ color, children }: { color: string; children: ReactNode }) {
@@ -62,34 +63,44 @@ function untilLabel(entry: DayReservation, date: string): string | null {
   return `bis ${[day, endTime].filter(Boolean).join(' ')}`;
 }
 
-/** A leg between two stops: how, how long and how far, and the lines ridden where they are known. */
+/**
+ * A leg between two stops, worded as in the itinerary (legSummary): its mode, what stands in for its
+ * route (another mode's, or a flight estimate), time, distance, and the lines ridden where they are known.
+ */
 function LegRow({ entry }: { entry: LegEntry }) {
   const { route, from, to } = entry;
-  const flight = isFlightEstimate(route.estimated, from, to);
-  const { icon: ModeIcon, label } = TRAVEL_MODE_INFO[route.fallbackMode ?? route.mode];
-  const Icon = flight ? Plane : ModeIcon;
-  const how = flight ? FLIGHT_ESTIMATE_LABEL : route.fallbackMode ? fallbackLabel(route.mode, route.fallbackMode) : label;
-  const about = !route.manual && (route.estimated || !!route.transit);
-  const duration = `${about ? 'ca. ' : ''}${formatDuration(route.durationSeconds)}`;
-  const distance = `${route.estimated && !route.track ? 'ca. ' : ''}${formatDistance(route.distanceMeters)}`;
+  const { duration, distance, flight } = legSummary(route, from, to);
+  const { icon: ModeIcon, label: modeLabel } = TRAVEL_MODE_INFO[route.mode];
+  const standIn = flight ? FLIGHT_ESTIMATE_LABEL : route.fallbackMode ? fallbackLabel(route.mode, route.fallbackMode) : null;
   const rides = route.transit?.rides ?? [];
+  const spoken = [modeLabel, standIn, `${duration}${route.manual ? ' (manuell)' : ''}`, distance].filter(Boolean).join(', ');
   return (
     <Row>
       <p
         className="flex flex-wrap items-center gap-x-1.5 gap-y-1 py-1 text-xs text-ink-muted"
-        aria-label={`Weg ${from.name} → ${to.name}: ${how}, ${duration}, ${distance}`}
+        aria-label={`Weg ${from.name} → ${to.name}: ${spoken}`}
         title={flight ? FLIGHT_ESTIMATE_TITLE : undefined}
       >
-        <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        <ModeIcon className="h-3.5 w-3.5 shrink-0" aria-hidden />
         {entry.lodging && (
           <>
             <span className="max-w-[12rem] truncate">{entry.lodging}</span>
             <Dot />
           </>
         )}
-        <span>{how}</span>
+        <span>{modeLabel}</span>
+        {standIn && (
+          <>
+            <Dot />
+            <span className="inline-flex items-center gap-1">
+              {flight && <Plane className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+              {standIn}
+            </span>
+          </>
+        )}
         <Dot />
         <span className="font-semibold text-ink">{duration}</span>
+        {route.manual && <span className="rounded bg-gray-100 px-1 font-semibold">manuell</span>}
         <Dot />
         <span>{distance}</span>
         {rides.length > 0 && (
@@ -195,6 +206,10 @@ function ReservationRow({
   );
 }
 
+/**
+ * A day under its heading (colour, date, subtitle, what it adds up to, "only this day on the map"),
+ * then its rows on a line in the day's colour.
+ */
 function DayTimeline({
   trip,
   day,
@@ -212,7 +227,7 @@ function DayTimeline({
   const Heading = inStage ? 'h4' : 'h3';
   const color = sectionColor(trip, day);
   const number = dayIndex(trip, day) + 1;
-  const { entries, places, travel } = timelineDay(trip, day, route?.data);
+  const { entries, places, travel } = tripTimelineDay(trip, day, route?.data);
   const headingId = `timeline-day-${day.id}`;
   const onMap = ui.mapSectionId === day.id;
   const summary = [
@@ -254,10 +269,9 @@ function DayTimeline({
         </p>
       ) : (
         <ol aria-label={`Ablauf Tag ${number}`} className="relative mt-3 space-y-1.5">
-          {/* The day's line, through the markers' column. */}
           <span
             className="absolute bottom-3 top-3 w-0.5 rounded-full opacity-40"
-            style={{ backgroundColor: color, left: 'calc(2.75rem + 0.75rem + 0.875rem - 1px)' }}
+            style={{ backgroundColor: color, left: RAIL_LEFT }}
             aria-hidden
           />
           {entries.map((entry) =>
@@ -266,7 +280,13 @@ function DayTimeline({
             ) : entry.kind === 'leg' ? (
               <LegRow key={entry.key} entry={entry} />
             ) : (
-              <ReservationRow key={entry.key} entry={entry.entry} date={day.date} color={color} onOpen={onOpenReservation} />
+              <ReservationRow
+                key={entry.key}
+                entry={entry.dayReservation}
+                date={day.date}
+                color={color}
+                onOpen={onOpenReservation}
+              />
             ),
           )}
         </ol>

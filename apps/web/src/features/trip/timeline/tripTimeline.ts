@@ -3,8 +3,11 @@ import { dayLegs, stopPlace, timelineLegs } from '../dayLegs';
 import { dayReservations, dayTimeline, type DayReservation } from '../dayReservations';
 import { routeTotals } from '../travel';
 
-/** One row of a day in the timeline view. */
-export type TimelineEntry =
+/**
+ * One row of a day in the timeline view (not to be confused with dayTimeline's rows, which it is built
+ * from: those also hold notes and know legs only by their side).
+ */
+export type TripTimelineEntry =
   | { kind: 'place'; key: string; item: Item; place: PlaceSnapshot; number: number }
   | {
       kind: 'leg';
@@ -15,10 +18,11 @@ export type TimelineEntry =
       /** For a leg to or from a lodging: what it is ("von Hotel Gracery", "zurück zu Hotel Gracery"). */
       lodging: string | null;
     }
-  | { kind: 'reservation'; key: string; entry: DayReservation };
+  | { kind: 'reservation'; key: string; dayReservation: DayReservation };
 
-export interface TimelineDay {
-  entries: TimelineEntry[];
+/** A day of the timeline view: its rows and what it adds up to. */
+export interface TripTimelineDay {
+  entries: TripTimelineEntry[];
   places: number;
   /** Every leg the route has answered for the day as it is (the same ones the plan adds up). */
   travel: { seconds: number; meters: number; legs: number; estimated: boolean };
@@ -29,16 +33,20 @@ export interface TimelineDay {
  * lodging, the places with their legs, the legs to and from the lodgings, and the reservations by
  * time. Notes and to-dos are left out; a leg shows once the route has answered for exactly its ends.
  */
-export function timelineDay(trip: TripDetail, section: Section & { date: string }, route: SectionRoute | undefined): TimelineDay {
+export function tripTimelineDay(
+  trip: TripDetail,
+  section: Section & { date: string },
+  route: SectionRoute | undefined,
+): TripTimelineDay {
   const items = section.items;
   const legs = dayLegs(trip, section, items, route);
   const rows = dayTimeline(items, dayReservations(trip, section.date), timelineLegs(legs));
   const byId = new Map(items.map((i) => [i.id, i]));
-  const entries: TimelineEntry[] = [];
+  const entries: TripTimelineEntry[] = [];
   let number = 0;
   for (const row of rows) {
     if (row.kind === 'reservation') {
-      entries.push({ kind: 'reservation', key: row.entry.key, entry: row.entry });
+      entries.push({ kind: 'reservation', key: row.entry.key, dayReservation: row.entry });
     } else if (row.kind === 'lodgingLeg') {
       const leg = row.side === 'start' ? legs.start : legs.end;
       if (!leg?.segment) continue;

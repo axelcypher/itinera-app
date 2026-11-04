@@ -4,33 +4,18 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LegRoute, Reservation, SectionRoute, TransitRide, TripDetail } from '@itinera/shared';
+import type { LegRoute, SectionRoute, TransitRide, TripDetail } from '@itinera/shared';
 import { ToastProvider } from '../../../components/ui/Toast';
 import { keys } from '../../../lib/queries';
 import { TripPage } from '../../../pages/TripPage';
-import { item, place, section, trip as makeTrip } from '../../../test/fixtures';
+import { item, place, reservation, section, trip as makeTrip } from '../../../test/fixtures';
 import { TripUiProvider, useTripUi } from '../TripUi';
 import { TimelineView } from './TimelineView';
-import { timelineDay, type TimelineEntry } from './tripTimeline';
+import { legSummary } from '../travel';
+import { tripTimelineDay, type TripTimelineEntry } from './tripTimeline';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
-const reservation = (overrides: Partial<Reservation>): Reservation => ({
-  id: 'r',
-  type: 'other',
-  title: '',
-  confirmationCode: '',
-  startAt: null,
-  endAt: null,
-  place: null,
-  details: {},
-  cost: null,
-  costSplit: null,
-  notes: '',
-  createdAt: '',
-  ...overrides,
-});
 
 const leg = (overrides: Partial<LegRoute> = {}): LegRoute => ({
   mode: 'TRANSIT',
@@ -150,17 +135,17 @@ function buildTrip() {
   return { trip, tokyo, kyoto, sensoji, asakusa, tickets, train, tokyoRoute };
 }
 
-const describeEntry = (entry: TimelineEntry) =>
+const describeEntry = (entry: TripTimelineEntry) =>
   entry.kind === 'place'
     ? `${entry.number}:${entry.place.name}`
     : entry.kind === 'leg'
       ? `leg:${entry.from.name}>${entry.to.name}`
-      : `${entry.entry.label}:${entry.entry.reservation.id}`;
+      : `${entry.dayReservation.label}:${entry.dayReservation.reservation.id}`;
 
-describe('timelineDay', () => {
+describe('tripTimelineDay', () => {
   it('lays the day out in the plan’s order: legs after their places, reservations by time, without notes', () => {
     const { trip, tokyo, tokyoRoute } = buildTrip();
-    const day = timelineDay(trip, { ...tokyo, date: tokyo.date! }, tokyoRoute);
+    const day = tripTimelineDay(trip, { ...tokyo, date: tokyo.date! }, tokyoRoute);
     expect(day.entries.map(describeEntry)).toEqual([
       'leg:Hotel Gracery>Senso-ji',
       '1:Senso-ji',
@@ -182,11 +167,51 @@ describe('timelineDay', () => {
 
   it('shows no legs before the route has answered, and the night’s lodging on top of a later day', () => {
     const { trip, tokyo, kyoto } = buildTrip();
-    const waiting = timelineDay(trip, { ...tokyo, date: tokyo.date! }, undefined);
+    const waiting = tripTimelineDay(trip, { ...tokyo, date: tokyo.date! }, undefined);
     expect(waiting.entries.some((e) => e.kind === 'leg')).toBe(false);
     expect(waiting.travel.legs).toBe(0);
-    const second = timelineDay(trip, { ...kyoto, date: kyoto.date! }, undefined);
+    const second = tripTimelineDay(trip, { ...kyoto, date: kyoto.date! }, undefined);
     expect(second.entries.map(describeEntry)).toEqual(['Übernachtung:ryokan', '1:Fushimi Inari']);
+  });
+});
+
+describe('legSummary (shared by the itinerary and the timeline)', () => {
+  const munich = place('München', 48.1, 11.5);
+  const lisbon = place('Lissabon', 38.7, -9.1);
+  it('words a planned transit leg as approximate and an estimate over 1000 km as a flight', () => {
+    expect(
+      legSummary(
+        leg({
+          transit: {
+            network: 'japan',
+            minutes: 18,
+            walkMeters: 0,
+            localMeters: 0,
+            rides: [],
+            polyline: '',
+            distanceMeters: 4200,
+            chosen: false,
+          },
+        }),
+        lisbon,
+        lisbon,
+      ),
+    ).toEqual({
+      duration: 'ca. 18 Min.',
+      distance: '4,2 km',
+      flight: false,
+    });
+    expect(legSummary(leg({ estimated: true, distanceMeters: 1_500_000, durationSeconds: 4 * 3600 }), munich, lisbon)).toEqual({
+      duration: 'ca. 4 Std.',
+      distance: 'ca. 1.500 km',
+      flight: true,
+    });
+  });
+
+  it('takes a time entered by hand as exact and no flight, its distance then the great circle', () => {
+    expect(
+      legSummary(leg({ estimated: true, manual: true, distanceMeters: 1_500_000, durationSeconds: 3 * 3600 }), munich, lisbon),
+    ).toEqual({ duration: '3 Std.', distance: 'Luftlinie 1.500 km', flight: false });
   });
 });
 
@@ -242,9 +267,10 @@ describe('TimelineView', () => {
       'von Hotel Gracery',
     );
     // A time entered by hand is no estimate.
-    expect(within(list).getByLabelText('Weg Mittag Asakusa → Ryokan Sakura: ÖPNV, 3 Std., 450 km')).toHaveTextContent(
+    expect(within(list).getByLabelText('Weg Mittag Asakusa → Ryokan Sakura: ÖPNV, 3 Std. (manuell), 450 km')).toHaveTextContent(
       'zu Ryokan Sakura',
     );
+    expect(within(list).getByLabelText(/^Weg Mittag Asakusa → Ryokan Sakura/)).toHaveTextContent('manuell');
 
     const rows = within(list).getAllByRole('listitem');
     expect(rows).toHaveLength(8);
@@ -328,9 +354,11 @@ describe('TimelineView', () => {
     trip.reservations[0] = { ...trip.reservations[0]!, place: place('Hotel Gracery', 48.1, 11.5) };
     renderView(trip, { [tokyo.id]: route });
     expect(
-      await screen.findByLabelText('Weg Senso-ji → Mittag Asakusa: Auto-Route (kein ÖPNV), 18 Min., 5 km'),
+      await screen.findByLabelText('Weg Senso-ji → Mittag Asakusa: ÖPNV, Auto-Route (kein ÖPNV), 18 Min., 5 km'),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText('Weg Hotel Gracery → Senso-ji: Flug (geschätzt), ca. 4 Std., ca. 1.500 km')).toBeInTheDocument();
+    expect(
+      screen.getByLabelText('Weg Hotel Gracery → Senso-ji: Zu Fuß, Flug (geschätzt), ca. 4 Std., ca. 1.500 km'),
+    ).toBeInTheDocument();
   });
 });
 
