@@ -13,6 +13,7 @@ import {
   EXPENSE_CATEGORIES,
   haversineMeters,
   isoDateSchema,
+  isTransit,
   legMinutesSchema,
   localDateTimeSchema,
   placeIdSchema,
@@ -621,9 +622,9 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       }
       const start = fields.startTime === undefined ? item.startTime : fields.startTime;
       const end = fields.endTime === undefined ? item.endTime : fields.endTime;
-      // A transit station's stored end time is not its stay; the server drops it when a time passes it.
-      const transit = (fields.placeKind ?? item.placeKind) === 'transit';
-      if (!transit && start && end && end < start) throw new ToolError('Endzeit liegt vor der Startzeit');
+      // A transit station's kept end time is no stay, and the server settles it when the kind changes back.
+      const transitInvolved = isTransit(item) || (fields.placeKind !== undefined && isTransit(fields.placeKind));
+      if (!transitInvolved && start && end && end < start) throw new ToolError('Endzeit liegt vor der Startzeit');
       const order = to.items.filter((i) => i.id !== item.id);
       if (moving) order.splice(Math.min(index ?? order.length, order.length), 0, item);
       else order.splice(to.items.indexOf(item), 0, item);

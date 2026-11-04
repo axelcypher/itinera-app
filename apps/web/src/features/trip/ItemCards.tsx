@@ -1,6 +1,5 @@
 import { useState, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import {
-  ArrowLeftRight,
   ArrowRightLeft,
   Bookmark,
   BookmarkCheck,
@@ -34,7 +33,7 @@ import { useSavedPlaceActions, useSavedPlaces } from '../saved/savedPlaces';
 import { MyRating } from './MyRating';
 import { PlaceDetailsPanel } from './PlaceDetailsPanel';
 import { PlacePhotoStrip } from './PlacePhotos';
-import { Marker, placeKindMenu } from './placeKinds';
+import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge, placeKindMenu } from './placeKinds';
 import { anchorId, useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
 
@@ -160,7 +159,7 @@ function TimeChip({ item, actions }: { item: Item; actions: TripActions }) {
           className="w-56 space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            // A transit station's end time (kept from before) stays as it is: the server drops it if passed.
+            // A transit station's kept end time (from before it became one) stays as it is, unseen.
             void actions.updateItem(
               item.id,
               transit ? { startTime: start || null } : { startTime: start || null, endTime: end || null },
@@ -247,8 +246,9 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
   const costShared = linked.some((e) => e.split !== null);
   const allHidden = photos.length > 0 && photos.every((p) => p.hidden);
   const kind = item.placeKind;
-  const transit = kind === 'transit';
-  const highlight = kind === 'highlight';
+  const transit = isTransit(kind);
+  // A transit station steps back: its notes, own photos and details wait until the card is opened.
+  const folded = transit && !expanded;
   const menu: (MenuItem | 'divider')[] = [
     ...placeKindMenu(kind, (placeKind) => void actions.updateItem(item.id, { placeKind })),
     'divider',
@@ -313,10 +313,8 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
         data-place-kind={kind}
         className={clsx(
           'relative min-w-0 flex-1 rounded-xl transition-shadow',
-          // Transit steps back (a dashed outline, one line), a highlight stands out (a golden frame).
-          transit ? 'border border-dashed border-gray-300 px-3 py-1.5' : 'bg-gray-50 p-3',
-          highlight && 'border border-amber-300 bg-amber-50/50',
-          selected ? 'ring-2 ring-brand-300' : transit ? 'hover:bg-gray-50' : 'hover:bg-gray-100/80',
+          PLACE_CARD[kind].box,
+          selected ? 'ring-2 ring-brand-300' : PLACE_CARD[kind].hover,
         )}
       >
         <div className="flex gap-3">
@@ -331,26 +329,12 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                 aria-expanded={expanded}
               >
                 {/* Two lines before it is cut: on a phone the time and the photo leave a name little room. */}
-                <h4
-                  className={clsx(
-                    'line-clamp-2 break-words leading-snug',
-                    transit ? 'text-sm font-semibold text-ink-muted' : 'font-bold',
-                    highlight && 'text-[17px]',
-                  )}
-                >
-                  {highlight && <Star className="-mt-0.5 mr-1 inline h-4 w-4 fill-amber-400 text-amber-500" aria-hidden />}
+                <h4 className={clsx('line-clamp-2 break-words leading-snug', PLACE_CARD[kind].title)}>
+                  {kind === 'highlight' && <HighlightStar className="-mt-0.5 mr-1" />}
                   {place.name}
                 </h4>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
-                  {transit && (
-                    <span
-                      className="inline-flex items-center gap-0.5 font-semibold"
-                      title="Transit-Station: nur Durchreise oder Umstieg"
-                    >
-                      <ArrowLeftRight className="h-3 w-3" aria-hidden /> Umstieg
-                    </span>
-                  )}
-                  {highlight && <span className="font-semibold text-amber-700">Highlight</span>}
+                  <PlaceKindBadge kind={kind} />
                   {item.hiddenOnMap && (
                     <span className="inline-flex items-center gap-0.5 font-semibold" title="Auf der Karte ausgeblendet">
                       <MapPinOff className="h-3 w-3" aria-hidden /> nicht auf der Karte
@@ -391,8 +375,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                 />
               </div>
             </div>
-            {/* A transit station keeps its notes folded away: they open with the card. */}
-            {(!transit || expanded) && (
+            {!folded && (
               <InlineText
                 multiline
                 value={item.notes}
@@ -403,7 +386,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                 className="mt-1.5 text-sm text-ink"
               />
             )}
-            {transit && !expanded && item.notes.trim() && (
+            {folded && item.notes.trim() && (
               <p className="mt-0.5 truncate text-xs text-ink-muted" title={item.notes}>
                 {item.notes.trim().split(/\r?\n/)[0]}
               </p>
@@ -417,7 +400,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                 onChange={(rating) => void actions.updateItem(item.id, { rating })}
               />
             )}
-            {library && (
+            {library && !folded && (
               <PlacePhotoStrip trip={trip} photos={photos} placeName={place.name} webUrl={library.webUrl} actions={actions} />
             )}
           </div>

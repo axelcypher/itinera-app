@@ -1,6 +1,7 @@
 import {
   addDays,
   endsBeforeStart,
+  isTransit,
   RESERVATION_TYPE_LABELS,
   reservationDetailLines,
   reservationZones,
@@ -123,8 +124,6 @@ function eventLines(event: IcsEvent, dtstamp: string, revision: { sequence: numb
 }
 
 const DEFAULT_MINUTES = 60;
-/** A transit station has no stay: a short slot to change trains in, not an hour. */
-const TRANSIT_MINUTES = 15;
 const SUMMARY_LENGTH = 120;
 /** SEQUENCE counts seconds from here: rises with every saved change and fits 32 bits until 2088. */
 const SEQUENCE_EPOCH = Date.UTC(2020, 0, 1);
@@ -146,7 +145,8 @@ function itemEvent(trip: TripDetail, date: string, item: Item, zone: string | nu
   const end =
     endTime && endTime !== item.startTime
       ? { date: endTime > item.startTime ? date : addDays(date, 1), time: endTime, zone }
-      : { ...plusMinutes(date, item.startTime, item.placeKind === 'transit' ? TRANSIT_MINUTES : DEFAULT_MINUTES), zone };
+      : // A transit station has no stay: a moment in the calendar (DTEND = DTSTART), not an hour.
+        { ...plusMinutes(date, item.startTime, isTransit(item) ? 0 : DEFAULT_MINUTES), zone };
   let summary: string;
   let text: string;
   if (item.place) {

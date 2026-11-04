@@ -191,7 +191,7 @@ describe('TripMap', () => {
     expect(onOpenReservation).toHaveBeenCalledWith(trip.reservations[0]);
   });
 
-  it('weighs markers by place kind: a small hollow transit marker, a bigger highlight with a star in its title', () => {
+  it('weighs markers by place kind: a hollow transit ring, a highlight with a star on the marker and in its title', () => {
     const trip = buildTrip();
     const day = trip.sections[1]!;
     day.items = [
@@ -206,9 +206,11 @@ describe('TripMap', () => {
     expect(transit).toHaveTextContent('2');
     const marker = (button: HTMLElement) => button.querySelector<HTMLElement>('[data-place-kind]')!;
     expect(marker(highlight)).toHaveAttribute('data-place-kind', 'highlight');
-    expect(marker(highlight)).toHaveClass('h-9', 'ring-amber-400');
-    expect(marker(transit)).toHaveClass('h-5', 'bg-white');
-    expect(marker(transit).style.borderColor).not.toBe('');
+    expect(marker(transit)).toHaveAttribute('data-place-kind', 'transit');
+    // The highlight wears its star on the marker; the transit marker is a ring in the day's colour.
+    expect(highlight.querySelector('[data-highlight-star]')).not.toBeNull();
+    expect(transit.querySelector('[data-highlight-star]')).toBeNull();
+    expect(marker(transit).style.borderColor).toBe(marker(highlight).style.backgroundColor);
   });
 
   it('draws the car route standing in for transit along the road, dotted', async () => {

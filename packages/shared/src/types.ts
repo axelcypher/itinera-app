@@ -22,7 +22,7 @@ export type ItemType = (typeof ITEM_TYPES)[number];
 export const PLACE_KINDS = ['transit', 'normal', 'highlight'] as const;
 export type PlaceKind = (typeof PLACE_KINDS)[number];
 
-/** German names of the place kinds, shared by the planner, the exports and the MCP descriptions. */
+/** German names of the place kinds, for the badges in the plan and the descriptions in the map export. */
 export const PLACE_KIND_LABELS: Record<PlaceKind, string> = {
   transit: 'Transit-Station',
   normal: 'Station',

@@ -2,9 +2,9 @@ import { z } from 'zod';
 import { MAX_TRIP_DAYS, isIsoDate, tripLength } from './dates';
 import {
   EXPENSE_CATEGORIES,
+  PLACE_KINDS,
   RECOMMENDATION_CATEGORIES,
   RESERVATION_TYPES,
-  PLACE_KINDS,
   RESERVATION_ZONE_KEYS,
   TRAVEL_MODES,
 } from './types';

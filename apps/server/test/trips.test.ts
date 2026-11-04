@@ -129,12 +129,20 @@ describe('trips', () => {
       'Transit-Stationen haben keine Aufenthaltsdauer (nur eine Zeit)',
     );
     expect((await patch(id, { rating: 5 })).json().message).toBe('Transit-Stationen werden nicht bewertet');
-    // A time past the kept end drops that end, so the stay cannot come back reversed.
-    const later = (await patch(id, { startTime: '12:00' })).json() as TripMutationResult;
-    expect(item(later, id)).toMatchObject({ startTime: '12:00', endTime: null });
-    // Back to an ordinary place: the stars are there again.
-    const back = (await patch(id, { placeKind: 'normal', endTime: '13:00' })).json() as TripMutationResult;
-    expect(item(back, id)).toMatchObject({ placeKind: 'normal', endTime: '13:00', rating: 4 });
+    // Moving its time past the kept end leaves that end alone: it is no stay while the place is transit.
+    const later = (await patch(id, { startTime: '10:30' })).json() as TripMutationResult;
+    expect(item(later, id)).toMatchObject({ startTime: '10:30', endTime: '11:00' });
+    // Back to an ordinary place: the stay and the stars are there again.
+    const back = (await patch(id, { placeKind: 'normal' })).json() as TripMutationResult;
+    expect(item(back, id)).toMatchObject({ placeKind: 'normal', startTime: '10:30', endTime: '11:00', rating: 4 });
+    // An end that by then lies before the start can be no stay: it goes with the change of kind, and
+    // only then.
+    await patch(id, { placeKind: 'transit' });
+    const passed = (await patch(id, { startTime: '12:00' })).json() as TripMutationResult;
+    expect(item(passed, id)).toMatchObject({ startTime: '12:00', endTime: '11:00' });
+    const ordinary = (await patch(id, { placeKind: 'highlight' })).json() as TripMutationResult;
+    expect(item(ordinary, id)).toMatchObject({ placeKind: 'highlight', startTime: '12:00', endTime: null });
+    expect((await patch(id, { endTime: '11:30' })).json().message).toBe('Endzeit liegt vor der Startzeit');
     // Setting the kind and an end in one go is refused only towards transit.
     expect((await patch(id, { placeKind: 'transit', endTime: '14:00' })).statusCode).toBe(400);
 

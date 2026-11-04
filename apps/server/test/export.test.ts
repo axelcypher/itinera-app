@@ -243,23 +243,24 @@ describe('trip export', () => {
     expect(day1.Placemark[0]!.description).toMatch(/^Highlight<br\/>ab 09:30<br\/>/);
     // No stay at a transit station: its time alone, the kept end stays out.
     expect(day1.Placemark[1]!.description).toMatch(/^Transit-Station<br\/>12:00<br\/>/);
-    const styles = doc.Style as { '@_id': string; IconStyle: { scale?: number } }[];
-    const scale = (id: string) => styles.find((s) => s['@_id'] === id)!.IconStyle.scale;
-    expect([scale('day-0-transit'), scale('day-0'), scale('day-0-highlight'), scale('list-highlight')]).toEqual([
-      0.7,
-      undefined,
-      1.4,
-      1.4,
-    ]);
+    const styles = doc.Style as { '@_id': string; IconStyle: { scale?: number; color: string; Icon: { href: string } } }[];
+    const icon = (id: string) => styles.find((s) => s['@_id'] === id)!.IconStyle;
+    expect([icon('day-0-transit').scale, icon('day-0').scale, icon('day-0-highlight').scale]).toEqual([0.7, undefined, 1.4]);
+    // A transit pin in the day's colour; a highlight is Google Earth's golden star, untinted.
+    expect(icon('day-0-transit')).toMatchObject({ color: icon('day-0').color, Icon: icon('day-0').Icon });
+    expect(icon('list-highlight')).toMatchObject({
+      color: 'ffffffff',
+      Icon: { href: 'https://maps.google.com/mapfiles/kml/shapes/star.png' },
+    });
   });
 
-  it('gives a transit station a short slot in the calendar instead of its kept stay', async () => {
+  it('gives a transit station a moment in the calendar instead of its kept stay', async () => {
     const alfama = trip.sections.find((s) => s.type === 'day')!.items[1]!;
     await client.patch(`/api/trips/${trip.id}/items/${alfama.id}`, { startTime: '12:00', endTime: '14:00' });
     await client.patch(`/api/trips/${trip.id}/items/${alfama.id}`, { placeKind: 'transit' });
     const event = parseEvents(tripToIcs(await reload())).get('Alfama')!;
     expect(utc(event.startDate)).toBe('2026-05-01T11:00:00.000Z');
-    expect(utc(event.endDate)).toBe('2026-05-01T11:15:00.000Z');
+    expect(utc(event.endDate)).toBe('2026-05-01T11:00:00.000Z');
   });
 
   it('ends an item after midnight when its end is before its start', () => {

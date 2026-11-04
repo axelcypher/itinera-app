@@ -189,11 +189,12 @@ describe('MCP endpoint', () => {
     expect(transit.data.item.myRating).toBeUndefined();
     const ended = await call('update_item', { tripId: trip.id, itemId: tower.id, endTime: '10:30' });
     expect(ended.content[0]!.text).toContain('Transit-Stationen haben keine Aufenthaltsdauer');
-    // A time past the kept end is fine: the server drops that end.
-    const later = await call('update_item', { tripId: trip.id, itemId: tower.id, startTime: '12:00' });
+    // A time past the kept end is fine: that end is no stay while the place is transit.
+    const later = await call('update_item', { tripId: trip.id, itemId: tower.id, startTime: '10:30' });
     expect(later.isError).toBeFalsy();
     expect((await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'normal' })).data.item).toMatchObject({
-      startTime: '12:00',
+      startTime: '10:30',
+      endTime: '11:00',
       myRating: 4,
     });
     expect((await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'wichtig' })).isError).toBe(true);

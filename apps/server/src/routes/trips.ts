@@ -317,7 +317,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     if (input.type === 'place' && input.startTime && input.endTime && input.endTime < input.startTime) {
       throw badRequest('Endzeit liegt vor der Startzeit');
     }
-    if (input.type === 'place' && input.placeKind === 'transit' && input.endTime) throw badRequest(NO_STAY);
+    if (input.type === 'place' && input.placeKind && isTransit(input.placeKind) && input.endTime) throw badRequest(NO_STAY);
     const item =
       input.type === 'place'
         ? ctx.trips.createItem(trip.id, section.id, {
@@ -338,18 +338,17 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     if (!item) throw notFound('Eintrag');
     const patch = parse(updateItemSchema, request.body);
     if (patch.placeKind && !item.place) throw badRequest('Eine Art haben nur Orte');
-    const transit = isTransit({ placeKind: patch.placeKind ?? item.placeKind });
+    const transit = isTransit(patch.placeKind ?? item.placeKind);
     if (transit && patch.endTime) throw badRequest(NO_STAY);
     if (transit && patch.rating) throw badRequest('Transit-Stationen werden nicht bewertet');
     const start = patch.startTime === undefined ? item.startTime : patch.startTime;
-    let end = patch.endTime === undefined ? item.endTime : patch.endTime;
-    // A transit station keeps the end time it had as an ordinary one, unseen; a time that passes it
-    // would leave a stay that ends before it starts once the kind comes back, so that end goes.
-    if (transit && start && end && end < start) {
-      patch.endTime = null;
-      end = null;
-    }
-    if (start && end && end < start) throw badRequest('Endzeit liegt vor der Startzeit');
+    const end = patch.endTime === undefined ? item.endTime : patch.endTime;
+    const reversed = !!(start && end && end < start);
+    // A transit station keeps the end time it had as an ordinary one, unseen and unchecked: moving its
+    // time leaves that end alone. It counts again only when the place becomes an ordinary one; an end
+    // that by then lies before the start can be no stay, so it goes with that change of kind.
+    const comesBack = !transit && isTransit(item) && patch.endTime === undefined;
+    if (reversed && !transit && !comesBack) throw badRequest('Endzeit liegt vor der Startzeit');
     if (patch.rating && !item.place) throw badRequest('Bewerten lassen sich nur Orte');
     if (patch.legMode) {
       // A leg starts at a place and goes to another place of this trip.
@@ -366,7 +365,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
         throw badRequest('Fahrzeiten gibt es nur für Strecken zwischen zwei Orten dieser Reise');
       }
     }
-    ctx.trips.updateItem(item.id, patch);
+    ctx.trips.updateItem(item.id, reversed && comesBack ? { ...patch, endTime: null } : patch);
     return tripResult(ctx, trip.id);
   });
 

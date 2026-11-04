@@ -3,6 +3,7 @@ import {
   RESERVATION_ZONE_KEYS,
   type Item,
   type ItemType,
+  type PlaceKind,
   type PlaceSnapshot,
   type ReservationType,
   type SectionType,
@@ -28,7 +29,16 @@ export const hasPlace = <T extends { place: PlaceSnapshot | null }>(value: T): v
  * Transit stations (only passed through or changed at) step back: no stay, no rating of their own,
  * not counted among the places planned or visited.
  */
-export const isTransit = (item: Pick<Item, 'placeKind'>): boolean => item.placeKind === 'transit';
+export const isTransit = (value: PlaceKind | Pick<Item, 'placeKind'>): boolean =>
+  (typeof value === 'string' ? value : value.placeKind) === 'transit';
+
+/** Whether an item is a place of its day that counts: one with a place that is not only passed through. */
+export const countsAsPlace = <T extends Pick<Item, 'placeKind'> & { place: PlaceSnapshot | null }>(
+  item: T,
+): item is T & { place: PlaceSnapshot } => item.place !== null && !isTransit(item);
+
+/** A place's name as maps and printouts show it: a highlight with a star in front. */
+export const markedName = (name: string, kind: PlaceKind): string => (kind === 'highlight' ? `★ ${name}` : name);
 
 /**
  * The end of the stay at a place. A transit station has none: an end time it kept from before it
@@ -38,13 +48,14 @@ export const stayEnd = (item: Pick<Item, 'placeKind' | 'endTime'>): string | nul
 
 /**
  * The planned time as the plan, the shared link and the map export show it: "10:00–12:00", "ab 10:00"
- * (open end), the bare time of a transit station (when the train is caught); null without a time.
+ * (open end; `openEnd` is the word in front, the printout leaves it out), the bare time of a transit
+ * station (when the train is caught); null without a time.
  */
-export function stayLabel(item: Pick<Item, 'placeKind' | 'startTime' | 'endTime'>): string | null {
+export function stayLabel(item: Pick<Item, 'placeKind' | 'startTime' | 'endTime'>, openEnd = 'ab '): string | null {
   if (!item.startTime) return null;
   const end = stayEnd(item);
   if (end) return `${item.startTime}–${end}`;
-  return isTransit(item) ? item.startTime : `ab ${item.startTime}`;
+  return isTransit(item) ? item.startTime : `${openEnd}${item.startTime}`;
 }
 
 /**

@@ -1,8 +1,16 @@
 import { useMemo, type ReactNode } from 'react';
 import { useQueries, type UseQueryResult } from '@tanstack/react-query';
-import { CalendarRange, Flag, Map as MapIcon, Plane, Star } from 'lucide-react';
+import { CalendarRange, Flag, Map as MapIcon, Plane } from 'lucide-react';
 import clsx from 'clsx';
-import { dayGroups, stayEnd, type Reservation, type Section, type SectionRoute, type TripDetail } from '@itinera/shared';
+import {
+  dayGroups,
+  isTransit,
+  stayEnd,
+  type Reservation,
+  type Section,
+  type SectionRoute,
+  type TripDetail,
+} from '@itinera/shared';
 import { IconButton } from '../../../components/ui/Button';
 import { formatDateRange, formatDayHeader, formatDayShort, formatDistance, formatDuration } from '../../../lib/format';
 import { routeQueryOptions } from '../../../lib/queries';
@@ -10,7 +18,7 @@ import { dayIndex, sectionColor, stageSummary } from '../../../lib/sections';
 import type { DayReservation } from '../dayReservations';
 import { inScope, mapScope } from '../mapScope';
 import { LineBadge } from '../LineBadge';
-import { Marker } from '../placeKinds';
+import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge } from '../placeKinds';
 import { RESERVATION_INFO } from '../reservationTypes';
 import { rideTitle } from '../TransitRides';
 import { Dot, fallbackLabel, FLIGHT_ESTIMATE_LABEL, FLIGHT_ESTIMATE_TITLE, legSummary, TRAVEL_MODE_INFO } from '../travel';
@@ -144,17 +152,11 @@ function PlaceRow({ trip, dayId, entry, color }: { trip: TripDetail; dayId: stri
     ui.selectItem(item.id);
   };
   const kind = item.placeKind;
-  const transit = kind === 'transit';
-  const highlight = kind === 'highlight';
+  const transit = isTransit(kind);
   const end = stayEnd(item);
   // A transit station is one quiet line: no stay, so no end, and "Umstieg" instead of its category.
   const meta = [
-    transit && <span key="transit">Umstieg</span>,
-    highlight && (
-      <span key="highlight" className="font-semibold text-amber-700">
-        Highlight
-      </span>
-    ),
+    kind !== 'normal' && <PlaceKindBadge key="kind" kind={kind} />,
     end && <span key="end">{item.startTime ? `bis ${end}` : `endet ${end}`}</span>,
     !transit && place.category && <span key="category">{place.category}</span>,
   ].filter(Boolean);
@@ -177,14 +179,8 @@ function PlaceRow({ trip, dayId, entry, color }: { trip: TripDetail; dayId: stri
           title="Auf der Karte zeigen · Doppelklick: im Reiseplan öffnen"
           className={clsx('min-w-0 flex-1 text-left', transit && 'flex flex-wrap items-baseline gap-x-1.5')}
         >
-          <span
-            className={clsx(
-              'block break-words leading-snug',
-              transit ? 'text-sm text-ink-muted' : 'font-bold',
-              highlight && 'text-[17px]',
-            )}
-          >
-            {highlight && <Star className="-mt-0.5 mr-1 inline h-4 w-4 fill-amber-400 text-amber-500" aria-hidden />}
+          <span className={clsx('block break-words leading-snug', PLACE_CARD[kind].title)}>
+            {kind === 'highlight' && <HighlightStar className="-mt-0.5 mr-1" />}
             {place.name}
           </span>
           {meta.length > 0 && (

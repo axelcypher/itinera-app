@@ -3,6 +3,7 @@ import { CalendarDays, ExternalLink, Images, MapPin, Play, Star, StickyNote } fr
 import clsx from 'clsx';
 import { Link } from 'react-router-dom';
 import {
+  isTransit,
   shownPhotos,
   stageOfDay,
   stayLabel,
@@ -17,7 +18,7 @@ import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { formatCount, formatDateRange, formatDayHeader, formatDayShort, formatRating } from '../../lib/format';
 import { dayIndex, sectionColor, stageSummary } from '../../lib/sections';
 import { useMedia } from '../present/media';
-import { Marker } from '../trip/placeKinds';
+import { HighlightStar, Marker } from '../trip/placeKinds';
 
 /** Own photos on a card; the last one leads to the rest. */
 const STRIP_SIZE = 6;
@@ -98,15 +99,13 @@ function PlaceEntry({
   const time = stayLabel(item);
   return (
     <li className="flex gap-3">
-      <Marker color={color} number={number} kind={item.placeKind} className={item.placeKind === 'transit' ? 'mt-3.5' : 'mt-3'} />
+      <Marker color={color} number={number} kind={item.placeKind} className={isTransit(item) ? 'mt-3.5' : 'mt-3'} />
       <article className="min-w-0 flex-1 rounded-xl bg-white p-3 shadow-card sm:p-4">
         <div className="flex gap-3">
           <div className="min-w-0 flex-1">
             <h3 className="font-bold leading-snug">
               {number !== null && <span className="sr-only">{number}. </span>}
-              {item.placeKind === 'highlight' && (
-                <Star className="-mt-0.5 mr-1 inline h-4 w-4 fill-amber-400 text-amber-500" aria-label="Highlight" />
-              )}
+              {item.placeKind === 'highlight' && <HighlightStar className="-mt-0.5 mr-1" />}
               {place.name}
             </h3>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">

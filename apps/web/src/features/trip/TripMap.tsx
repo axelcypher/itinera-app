@@ -15,6 +15,7 @@ import {
   dayGroups,
   decodePolyline,
   encodePolyline,
+  markedName,
   sectionAccepts,
   type LatLng,
   type LegStop,
@@ -330,7 +331,7 @@ const PlaceMarker = memo(function PlaceMarker({ place, onSelect }: { place: MapP
   return (
     <AdvancedMarker
       position={position}
-      title={place.kind === 'highlight' ? `★ ${place.place.name}` : place.place.name}
+      title={markedName(place.place.name, place.kind)}
       zIndex={active ? 1000 : KIND_Z[place.kind] + (place.number ?? 1)}
       onClick={() => onSelect(place.itemId)}
       onMouseEnter={() => setHovered(place.itemId)}

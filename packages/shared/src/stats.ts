@@ -1,3 +1,4 @@
+import { countsAsPlace } from './rules';
 import type { Item, PhotoAsset, Section } from './types';
 
 /**
@@ -90,7 +91,7 @@ export function placeHeat(sections: Section[]): HeatCell[] {
       section.type !== 'day'
         ? []
         : section.items.flatMap((item) =>
-            item.place && !item.hiddenOnMap && item.placeKind !== 'transit'
+            countsAsPlace(item) && !item.hiddenOnMap
               ? [{ lat: item.place.lat, lng: item.place.lng, date: section.date, weight: plannedHours(item) ?? 1 }]
               : [],
           ),

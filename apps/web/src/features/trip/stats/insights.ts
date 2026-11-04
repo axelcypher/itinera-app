@@ -1,15 +1,16 @@
 import {
   activityGroup,
   addDays,
+  countsAsPlace,
   cuisine,
   decodePolyline,
   FLIGHT_ESTIMATE_METERS,
   hasPlace,
   isTransit,
-  stayEnd,
   lineLength,
   MODE_KINDS,
   plannedHours,
+  stayEnd,
   type ActivityGroup,
   type Item,
   type LegRoute,
@@ -396,7 +397,7 @@ export function tripPlaces(trip: TripDetail, loadedActivity: TripActivity | unde
     const seen = new Set<string>();
     for (const { item, date } of items.values()) {
       // Only passed through: no place visited, no time spent there.
-      if (isTransit(item)) continue;
+      if (!countsAsPlace(item)) continue;
       if (date <= today) seen.add(placeKey(item.place, item.id));
       const hours = plannedHours(item);
       const group = activityGroup(item.place.category);
