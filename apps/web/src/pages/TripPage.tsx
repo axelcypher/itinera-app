@@ -1,5 +1,5 @@
 import { useEffect, useState, type UIEvent } from 'react';
-import { ArrowLeft, BarChart3, Images, List, Map as MapIcon, Presentation, Wallet } from 'lucide-react';
+import { ArrowLeft, BarChart3, GitCommitVertical, Images, List, Map as MapIcon, Presentation, Wallet } from 'lucide-react';
 import clsx from 'clsx';
 import { Link, useParams } from 'react-router-dom';
 import type { Expense, Item, Reservation, ReservationType, TripDetail } from '@itinera/shared';
@@ -11,6 +11,7 @@ import { useConfig, useTrip } from '../lib/queries';
 import { isPastTrip } from '../lib/sections';
 import { BudgetView } from '../features/trip/BudgetView';
 import { StatisticsView } from '../features/trip/stats/StatisticsView';
+import { TimelineView } from '../features/trip/timeline/TimelineView';
 import { ExpenseDialog } from '../features/trip/ExpenseDialog';
 import { ExploreSection } from '../features/trip/ExploreSection';
 import { SavedPlacesSection } from '../features/saved/SavedPlacesSection';
@@ -95,6 +96,20 @@ function TripLayout({ trip }: { trip: TripDetail }) {
           <span className="truncate text-sm font-semibold text-ink-muted sm:hidden">{trip.title}</span>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => ui.setView(ui.view === 'timeline' ? 'plan' : 'timeline')}
+            aria-label="Zeitstrahl"
+            aria-pressed={ui.view === 'timeline'}
+            className={clsx(
+              'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold xl:hidden',
+              ui.view === 'timeline' ? 'bg-brand-50 text-brand-700' : 'text-ink-muted hover:bg-gray-100',
+            )}
+          >
+            <GitCommitVertical className="h-4 w-4" aria-hidden />
+            <span className="hidden sm:inline" aria-hidden>
+              Zeitstrahl
+            </span>
+          </button>
           <button
             onClick={() => ui.setView(ui.view === 'budget' ? 'plan' : 'budget')}
             aria-label="Budget"
@@ -189,6 +204,8 @@ function TripLayout({ trip }: { trip: TripDetail }) {
                 />
               </div>
             </>
+          ) : ui.view === 'timeline' ? (
+            <TimelineView trip={trip} onOpenReservation={openReservation} />
           ) : ui.view === 'stats' ? (
             <StatisticsView trip={trip} actions={actions} />
           ) : (
