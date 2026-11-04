@@ -5,6 +5,8 @@ import {
   decodePolyline,
   FLIGHT_ESTIMATE_METERS,
   hasPlace,
+  isTransit,
+  stayEnd,
   lineLength,
   MODE_KINDS,
   plannedHours,
@@ -306,7 +308,7 @@ export function tripRhythm(trip: TripDetail, activity: TripActivity = NO_ACTIVIT
     const moves = activity.tracks.filter((t) => t.date === date && t.source === 'timeline' && t.startAt && t.endAt);
     const stays = activity.visits.filter((v) => v.date === date && !v.atLodging);
     const planned = section.items
-      .flatMap((item) => [item.startTime, item.endTime])
+      .flatMap((item) => [item.startTime, stayEnd(item)])
       .filter((t): t is string => !!t)
       .map(minutesOf);
 
@@ -393,6 +395,8 @@ export function tripPlaces(trip: TripDetail, loadedActivity: TripActivity | unde
     visitedSource = 'planned';
     const seen = new Set<string>();
     for (const { item, date } of items.values()) {
+      // Only passed through: no place visited, no time spent there.
+      if (isTransit(item)) continue;
       if (date <= today) seen.add(placeKey(item.place, item.id));
       const hours = plannedHours(item);
       const group = activityGroup(item.place.category);
@@ -441,7 +445,8 @@ export function tripExperiences(trip: TripDetail): Experiences {
   const byPlace = new Map<string, Item & { place: PlaceSnapshot }>();
   for (const section of trip.sections) {
     for (const item of section.items.filter(hasPlace)) {
-      if (item.rating === null) continue;
+      // A transit station's stars (kept from before it became one) are not shown, so not counted either.
+      if (item.rating === null || isTransit(item)) continue;
       const key = placeKey(item.place, item.id);
       const known = byPlace.get(key);
       if (!known || item.rating > known.rating!) byPlace.set(key, item);

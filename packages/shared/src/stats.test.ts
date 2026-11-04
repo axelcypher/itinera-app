@@ -118,6 +118,8 @@ describe('heat cells', () => {
         place(35.1, 135.1, { startTime: '09:00', endTime: '12:30' }),
         place(35.2, 135.2, { startTime: '14:00' }),
         place(25.27, 51.6, { hiddenOnMap: true }),
+        // Only changed trains at: no time spent there.
+        place(34.73, 135.5, { placeKind: 'transit', startTime: '08:00', endTime: '08:30' }),
         { ...place(35.3, 135.3), type: 'note', place: null },
       ]),
     ];

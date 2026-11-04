@@ -107,6 +107,25 @@ describe('stat cards', () => {
     expect(byId(cards).places).toEqual({ id: 'places', value: '5', label: 'geplante Orte' });
   });
 
+  it('leaves transit stations out of the planned places and the most photographed one, and names the highlights', () => {
+    const { trip, day1, castle, tram } = buildTrip();
+    day1.items = day1.items.map((i) =>
+      i.id === tram.id
+        ? { ...i, placeKind: 'transit' as const }
+        : i.id === castle.id
+          ? { ...i, placeKind: 'highlight' as const }
+          : i,
+    );
+    trip.photos = [photo(tram.id, 1), photo(tram.id, 2), photo(castle.id, 3)];
+    const cards = byId(statCards({ trip, stats: undefined, routes: new Map() }));
+    expect(cards.places).toEqual({
+      id: 'places',
+      value: '4',
+      label: 'geplante Orte',
+      detail: 'davon 1 Highlight · 1 mit Fotos · 3 ohne',
+    });
+  });
+
   it('counts photos, the busiest day and the most photographed place; the averages only for the trip’s days', () => {
     const { trip, castle, alfama, castleAgain } = buildTrip();
     trip.photos = [photo(castle.id, 1), photo(alfama.id, 2), photo(castleAgain.id, 3), photo(castle.id, 4)];
