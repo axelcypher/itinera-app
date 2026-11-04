@@ -1,9 +1,11 @@
 import {
   addDays,
   endsBeforeStart,
+  isTransit,
   RESERVATION_TYPE_LABELS,
   reservationDetailLines,
   reservationZones,
+  stayEnd,
   zonedToUtc,
   type Item,
   type Reservation,
@@ -92,7 +94,8 @@ interface IcsEvent {
   uid: string;
   summary: string;
   start: LocalTime;
-  end: LocalTime;
+  /** Absent for a moment without duration (RFC 5545: the event then ends where it starts). */
+  end?: LocalTime;
   location?: string | null;
   geo?: { lat: number; lng: number } | null;
   description?: string;
@@ -110,7 +113,7 @@ function eventLines(event: IcsEvent, dtstamp: string, revision: { sequence: numb
     `LAST-MODIFIED:${revision.modified}`,
     `SEQUENCE:${revision.sequence}`,
     dateTime('DTSTART', event.start),
-    dateTime('DTEND', event.end),
+    ...(event.end ? [dateTime('DTEND', event.end)] : []),
     `SUMMARY:${escapeText(event.summary)}`,
     ...(event.location ? [`LOCATION:${escapeText(event.location)}`] : []),
     ...(event.geo ? [`GEO:${event.geo.lat.toFixed(6)};${event.geo.lng.toFixed(6)}`] : []),
@@ -139,9 +142,12 @@ export interface IcsOptions {
 function itemEvent(trip: TripDetail, date: string, item: Item, zone: string | null): IcsEvent | null {
   if (!item.startTime) return null;
   // An end before the start is on the next day (a night train 22:00–01:00).
-  const end =
-    item.endTime && item.endTime !== item.startTime
-      ? { date: item.endTime > item.startTime ? date : addDays(date, 1), time: item.endTime, zone }
+  const endTime = stayEnd(item);
+  // A transit station has no stay: a moment in the calendar (no DTEND), not an hour.
+  const end = isTransit(item)
+    ? undefined
+    : endTime && endTime !== item.startTime
+      ? { date: endTime > item.startTime ? date : addDays(date, 1), time: endTime, zone }
       : { ...plusMinutes(date, item.startTime, DEFAULT_MINUTES), zone };
   let summary: string;
   let text: string;

@@ -101,10 +101,35 @@ describe('stat cards', () => {
   it('shows what the plan alone supports while photos and legs are missing', () => {
     const { trip } = buildTrip();
     const cards = statCards({ trip, stats: undefined, routes: new Map() });
-    expect(cards.map((c) => c.id)).toEqual(['days', 'places']);
+    expect(cards.map((c) => c.id)).toEqual(['days', 'places', 'highlights']);
     expect(byId(cards).days).toMatchObject({ value: '2', label: 'Reisetage', detail: '1.–2. Mai 2026' });
     // Castelo twice is one place; the list's ideas are not planned; the hidden stopover still is.
     expect(byId(cards).places).toEqual({ id: 'places', value: '5', label: 'geplante Orte' });
+    // The highlights are a figure of their own, also at none.
+    expect(byId(cards).highlights).toEqual({
+      id: 'highlights',
+      value: '0',
+      label: 'Highlights',
+      detail: 'Im Menü eines Ortes als Highlight markieren',
+    });
+  });
+
+  it('leaves transit stations out of the planned places and the most photographed one, and names the highlights', () => {
+    const { trip, day1, castle, tram } = buildTrip();
+    day1.items = day1.items.map((i) =>
+      i.id === tram.id
+        ? { ...i, placeKind: 'transit' as const }
+        : i.id === castle.id
+          ? { ...i, placeKind: 'highlight' as const }
+          : i,
+    );
+    trip.photos = [photo(tram.id, 1), photo(tram.id, 2), photo(castle.id, 3)];
+    const cards = byId(statCards({ trip, stats: STATS, routes: new Map() }));
+    expect(cards.places).toEqual({ id: 'places', value: '4', label: 'geplante Orte', detail: '1 mit Fotos · 3 ohne' });
+    // Castelo twice is one highlight.
+    expect(cards.highlights).toEqual({ id: 'highlights', value: '1', label: 'Highlight', detail: 'Castelo' });
+    // The tram stop has more photos, but was only passed through.
+    expect(cards['top-place']).toMatchObject({ value: '1', detail: 'Castelo' });
   });
 
   it('counts photos, the busiest day and the most photographed place; the averages only for the trip’s days', () => {
@@ -121,7 +146,7 @@ describe('stat cards', () => {
   it('leaves the photo cards out for an empty album', () => {
     const { trip } = buildTrip();
     const stats: TripStats = { ...STATS, photos: { heat: [], total: 0, located: 0, byDate: [] } };
-    expect(statCards({ trip, stats, routes: new Map() }).map((c) => c.id)).toEqual(['days', 'places']);
+    expect(statCards({ trip, stats, routes: new Map() }).map((c) => c.id)).toEqual(['days', 'places', 'highlights']);
   });
 
   const dayLegs = (ids: ReturnType<typeof buildTrip>, last: Partial<RouteSegment>) =>
@@ -203,7 +228,7 @@ describe('stat cards', () => {
     const { trip, day1, day2 } = buildTrip();
     day1.items = day1.items.slice(0, 1);
     day2.items = [];
-    expect(statCards({ trip, stats: undefined, routes: new Map() }).map((c) => c.id)).toEqual(['days', 'places']);
+    expect(statCards({ trip, stats: undefined, routes: new Map() }).map((c) => c.id)).toEqual(['days', 'places', 'highlights']);
   });
 
   it('waits for every day’s legs before it sums them', () => {

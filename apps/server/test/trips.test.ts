@@ -102,6 +102,61 @@ describe('trips', () => {
     expect((await client.patch(`/api/trips/${trip.id}/items/${id}`, { hiddenOnMap: 'ja' })).statusCode).toBe(400);
   });
 
+  it('stores a place kind, with no stay and no rating for transit stations', async () => {
+    const trip = await client.createTrip();
+    const day = days(trip)[0]!;
+    const item = (result: { trip: TripDetail }, id: string) =>
+      result.trip.sections.find((s) => s.id === day.id)!.items.find((i) => i.id === id)!;
+    const add = (body: object) =>
+      client.post(`/api/trips/${trip.id}/sections/${day.id}/items`, { type: 'place', placeId: 'mock_alfama', ...body });
+    const patch = (id: string, body: object) => client.patch(`/api/trips/${trip.id}/items/${id}`, body);
+
+    // New places are ordinary ones; a kind can come along (AI assistants), a transit one without an end.
+    const plain = (await add({})).json() as TripMutationResult;
+    expect(item(plain, plain.id!).placeKind).toBe('normal');
+    const created = (await add({ placeKind: 'highlight' })).json() as TripMutationResult;
+    expect(item(created, created.id!).placeKind).toBe('highlight');
+    const refused = await add({ placeKind: 'transit', startTime: '10:00', endTime: '10:30' });
+    expect(refused.json().message).toBe('Transit-Stationen haben keine Aufenthaltsdauer (nur eine Zeit)');
+    expect((await add({ placeKind: 'umstieg' })).statusCode).toBe(400);
+
+    // An ordinary place with a stay and stars becomes a transit station: both stay stored, unseen.
+    const id = plain.id!;
+    await patch(id, { startTime: '10:00', endTime: '11:00', rating: 4 });
+    const transit = (await patch(id, { placeKind: 'transit' })).json() as TripMutationResult;
+    expect(item(transit, id)).toMatchObject({ placeKind: 'transit', startTime: '10:00', endTime: '11:00', rating: 4 });
+    expect((await patch(id, { endTime: '11:30' })).json().message).toBe(
+      'Transit-Stationen haben keine Aufenthaltsdauer (nur eine Zeit)',
+    );
+    expect((await patch(id, { rating: 5 })).json().message).toBe('Transit-Stationen werden nicht bewertet');
+    // Not even cleared: the kept end is left alone, and removing the time takes only the time.
+    expect((await patch(id, { startTime: null, endTime: null })).json().message).toBe(
+      'Transit-Stationen haben keine Aufenthaltsdauer (nur eine Zeit)',
+    );
+    const untimed = (await patch(id, { startTime: null })).json() as TripMutationResult;
+    expect(item(untimed, id)).toMatchObject({ startTime: null, endTime: '11:00' });
+    await patch(id, { startTime: '10:00' });
+    // Moving its time past the kept end leaves that end alone: it is no stay while the place is transit.
+    const later = (await patch(id, { startTime: '10:30' })).json() as TripMutationResult;
+    expect(item(later, id)).toMatchObject({ startTime: '10:30', endTime: '11:00' });
+    // Back to an ordinary place: the stay and the stars are there again.
+    const back = (await patch(id, { placeKind: 'normal' })).json() as TripMutationResult;
+    expect(item(back, id)).toMatchObject({ placeKind: 'normal', startTime: '10:30', endTime: '11:00', rating: 4 });
+    // An end that by then lies before the start can be no stay: it goes with the change of kind, and
+    // only then.
+    await patch(id, { placeKind: 'transit' });
+    const passed = (await patch(id, { startTime: '12:00' })).json() as TripMutationResult;
+    expect(item(passed, id)).toMatchObject({ startTime: '12:00', endTime: '11:00' });
+    const ordinary = (await patch(id, { placeKind: 'highlight' })).json() as TripMutationResult;
+    expect(item(ordinary, id)).toMatchObject({ placeKind: 'highlight', startTime: '12:00', endTime: null });
+    expect((await patch(id, { endTime: '11:30' })).json().message).toBe('Endzeit liegt vor der Startzeit');
+    // Setting the kind and an end in one go is refused only towards transit.
+    expect((await patch(id, { placeKind: 'transit', endTime: '14:00' })).statusCode).toBe(400);
+
+    const note = (await client.post(`/api/trips/${trip.id}/sections/${day.id}/items`, { type: 'note', text: 'Notiz' })).json();
+    expect((await patch(note.id, { placeKind: 'highlight' })).json().message).toBe('Eine Art haben nur Orte');
+  });
+
   it('keeps checklists for todos only', async () => {
     const trip = await client.createTrip();
     const created = (await client.post(`/api/trips/${trip.id}/sections`, { type: 'checklist', title: 'Packliste' })).json();

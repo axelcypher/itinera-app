@@ -15,9 +15,11 @@ import {
   dayGroups,
   decodePolyline,
   encodePolyline,
+  markedName,
   sectionAccepts,
   type LatLng,
   type LegStop,
+  type PlaceKind,
   type PlaceSnapshot,
   type Reservation,
   type SectionRoute,
@@ -35,6 +37,7 @@ import { dayLegs } from './dayLegs';
 import { DayWayLines, DrawToolbar, LINE_STYLE, PathLine, type Emphasis } from './MapWays';
 import { focusDayOf, inScope, mapScope } from './mapScope';
 import { MONOCHROME_STYLE } from './mapStyles/monochrome';
+import { Marker } from './placeKinds';
 import { StatsPanel, StatsToggle, TripHeatmap, useMapStats } from './stats/MapStats';
 import { fallbackLabel } from './travel';
 import { useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
@@ -46,7 +49,14 @@ interface MapPlace {
   place: PlaceSnapshot;
   color: string;
   number: number | null;
+  kind: PlaceKind;
 }
+
+/**
+ * Stacking by place kind on top of the number: a highlight over ordinary places, which cover transit
+ * stations; the hovered or selected marker over all.
+ */
+const KIND_Z: Record<PlaceKind, number> = { transit: 0, normal: 200, highlight: 400 };
 
 interface TripMapProps {
   trip: TripDetail;
@@ -321,21 +331,19 @@ const PlaceMarker = memo(function PlaceMarker({ place, onSelect }: { place: MapP
   return (
     <AdvancedMarker
       position={position}
-      title={place.place.name}
-      zIndex={active ? 1000 : (place.number ?? 1)}
+      title={markedName(place.place.name, place.kind)}
+      zIndex={active ? 1000 : KIND_Z[place.kind] + (place.number ?? 1)}
       onClick={() => onSelect(place.itemId)}
       onMouseEnter={() => setHovered(place.itemId)}
       onMouseLeave={() => setHovered(null)}
     >
-      <div
-        className={clsx(
-          'flex h-7 w-7 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-white shadow-md transition-transform',
-          active && 'scale-125',
-        )}
-        style={{ backgroundColor: place.color }}
-      >
-        {place.number ?? <span className="h-2 w-2 rounded-full bg-white" />}
-      </div>
+      <Marker
+        color={place.color}
+        number={place.number}
+        kind={place.kind}
+        size="map"
+        className={clsx('transition-transform', active && 'scale-125')}
+      />
     </AdvancedMarker>
   );
 });
@@ -462,6 +470,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
           place: item.place,
           color: sectionColor(trip, section),
           number,
+          kind: item.placeKind,
         });
       }
     }

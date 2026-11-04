@@ -225,6 +225,48 @@ describe('trip export', () => {
     expect(utc(events.get('Abendessen in Alfama')!.startDate)).toBe('2026-05-02T19:00:00.000Z');
   });
 
+  it('weighs places by kind on the map: smaller transit pins, bigger highlights with a star', async () => {
+    const [castelo, alfama] = trip.sections.find((s) => s.type === 'day')!.items;
+    await client.patch(`/api/trips/${trip.id}/items/${castelo!.id}`, { placeKind: 'highlight' });
+    await client.patch(`/api/trips/${trip.id}/items/${alfama!.id}`, { startTime: '12:00', endTime: '13:00' });
+    await client.patch(`/api/trips/${trip.id}/items/${alfama!.id}`, { placeKind: 'transit' });
+    const kml = tripToKml(await reload());
+    expect(XMLValidator.validate(kml)).toBe(true);
+    const doc = xml.parse(kml).kml.Document;
+    const day1 = (doc.Folder as { Placemark: { name: string; description?: string; styleUrl: string }[] }[])[0]!;
+    expect(day1.Placemark.map((p) => [p.name, p.styleUrl])).toEqual([
+      ['1. ★ Castelo de São Jorge', '#day-0-highlight'],
+      ['2. Alfama', '#day-0-transit'],
+      // The day's line keeps the ordinary style, with its colour and width.
+      ['Weg Tag 1 – Freitag, 1. Mai', '#day-0'],
+    ]);
+    expect(day1.Placemark[0]!.description).toMatch(/^Highlight<br\/>ab 09:30<br\/>/);
+    // No stay at a transit station: its time alone, the kept end stays out.
+    expect(day1.Placemark[1]!.description).toMatch(/^Transit-Station<br\/>12:00<br\/>/);
+    const styles = doc.Style as { '@_id': string; IconStyle: { scale?: number; color: string; Icon: { href: string } } }[];
+    const icon = (id: string) => styles.find((s) => s['@_id'] === id)!.IconStyle;
+    expect([icon('day-0-transit').scale, icon('day-0').scale, icon('day-0-highlight').scale]).toEqual([0.7, undefined, 1.4]);
+    // A transit pin in the day's colour; a highlight is Google Earth's golden star, untinted.
+    expect(icon('day-0-transit')).toMatchObject({ color: icon('day-0').color, Icon: icon('day-0').Icon });
+    expect(icon('list-highlight')).toMatchObject({
+      color: 'ffffffff',
+      Icon: { href: 'https://maps.google.com/mapfiles/kml/shapes/star.png' },
+    });
+  });
+
+  it('gives a transit station a moment in the calendar instead of its kept stay', async () => {
+    const alfama = trip.sections.find((s) => s.type === 'day')!.items[1]!;
+    await client.patch(`/api/trips/${trip.id}/items/${alfama.id}`, { startTime: '12:00', endTime: '14:00' });
+    await client.patch(`/api/trips/${trip.id}/items/${alfama.id}`, { placeKind: 'transit' });
+    const ics = tripToIcs(await reload());
+    const event = parseEvents(ics).get('Alfama')!;
+    expect(utc(event.startDate)).toBe('2026-05-01T11:00:00.000Z');
+    // RFC 5545: an end must lie after the start, so a moment has none.
+    const vevent = ics.split('BEGIN:VEVENT').find((e) => e.includes('SUMMARY:Alfama'))!;
+    expect(vevent).toContain('DTSTART:20260501T110000Z');
+    expect(vevent).not.toContain('DTEND');
+  });
+
   it('ends an item after midnight when its end is before its start', () => {
     // The API keeps an item's end after its start; the export still handles older or imported data.
     const dinner = trip.sections.flatMap((s) => s.items).find((i) => i.text.startsWith('Abendessen'))!;

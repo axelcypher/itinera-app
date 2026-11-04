@@ -1,4 +1,4 @@
-import { DAY_COLORS, dayColors, type Section, type TripDetail, type TripStage } from '@itinera/shared';
+import { countsAsPlace, DAY_COLORS, dayColors, type Section, type TripDetail, type TripStage } from '@itinera/shared';
 import { formatDayHeader, formatDayRange } from './format';
 
 // The days' colours come from the shared dayColors (own colour, stage scheme, palette).
@@ -33,7 +33,8 @@ export function sectionLabel(trip: TripDetail, section: Section): string {
 
 /** A stage in one line, for its header: "28. Juni – 8. Juli · 11 Tage · 24 Orte". */
 export function stageSummary(stage: TripStage): string {
-  const places = stage.days.reduce((total, day) => total + day.items.filter((i) => i.place).length, 0);
+  // Transit stations, only passed through, are no places of the stage.
+  const places = stage.days.reduce((total, day) => total + day.items.filter(countsAsPlace).length, 0);
   return [
     formatDayRange(stage.startDate, stage.endDate),
     stage.days.length === 1 ? '1 Tag' : `${stage.days.length} Tage`,

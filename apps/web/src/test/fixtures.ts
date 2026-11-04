@@ -40,6 +40,7 @@ export const item = (sectionId: string, overrides: Partial<Item> = {}): Item => 
   legMinutesTo: null,
   legMinutesMode: null,
   hiddenOnMap: false,
+  placeKind: 'normal',
   rating: null,
   createdAt: '2026-01-01T00:00:00.000Z',
   ...overrides,

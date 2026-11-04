@@ -1,7 +1,19 @@
-import { dayColors, RESERVATION_TYPE_LABELS, type PlaceSnapshot, type Section, type TripDetail } from '@itinera/shared';
+import {
+  dayColors,
+  markedName,
+  PLACE_KIND_LABELS,
+  PLACE_KINDS,
+  RESERVATION_TYPE_LABELS,
+  stayLabel,
+  type PlaceKind,
+  type PlaceSnapshot,
+  type Section,
+  type TripDetail,
+} from '@itinera/shared';
 
 // KML 2.2 export for Google Earth and Google My Maps: one folder per day and list, the places as
 // numbered points with their notes and times, each day's order as a line, and the booked places.
+// Like on the planner's map, transit stations are smaller pins and highlights golden stars.
 // Google Earth keeps the folders; My Maps imports the file as one layer and keeps names, colours
 // and lines. Booking notes and the trip's notes stay out: a map is often shared, and they tend to
 // hold codes and names.
@@ -11,7 +23,22 @@ const LIST_COLOR = '#475569';
 const kmlColor = (hex: string) => `ff${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}`;
 /** A white pin that both Google Earth and My Maps tint with the style colour. */
 const PIN_ICON = 'https://www.gstatic.com/mapspro/images/stock/503-wht-blank_maps.png';
-const iconStyle = (color: string) => `<IconStyle><color>${color}</color><Icon><href>${PIN_ICON}</href></Icon></IconStyle>`;
+/** Google Earth's own star, left untinted: a highlight shows as a golden star, its name starred too. */
+const STAR_ICON = 'https://maps.google.com/mapfiles/kml/shapes/star.png';
+const UNTINTED = 'ffffffff';
+const iconStyle = (color: string, icon = PIN_ICON, scale = 1) =>
+  `<IconStyle><color>${color}</color>${scale === 1 ? '' : `<scale>${scale}</scale>`}<Icon><href>${icon}</href></Icon></IconStyle>`;
+/** A place's icon by its kind: a small pin for transit, the section's pin, a big golden star. */
+const KIND_ICONS: Record<PlaceKind, (color: string) => string> = {
+  transit: (color) => iconStyle(color, PIN_ICON, 0.7),
+  normal: (color) => iconStyle(color),
+  highlight: () => iconStyle(UNTINTED, STAR_ICON, 1.4),
+};
+/** The style of a place of the given kind: the section's own one for an ordinary place. */
+const kindStyle = (style: string, kind: PlaceKind) => (kind === 'normal' ? style : `${style}-${kind}`);
+/** A section's styles, one per place kind; the line of a day takes the ordinary one. */
+const placeStyles = (style: string, color: string, line = '') =>
+  PLACE_KINDS.map((kind) => `<Style id="${kindStyle(style, kind)}">${KIND_ICONS[kind](color)}${line}</Style>`);
 
 export function escapeXml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
@@ -53,11 +80,11 @@ export function tripToKml(trip: TripDetail): string {
   // The planner's day colours (own colours and stage schemes included): one style per day.
   const colors = dayColors(trip.sections);
   const styles = [
-    ...days.map((day, i) => {
+    ...days.flatMap((day, i) => {
       const color = kmlColor(colors.get(day.id)!);
-      return `<Style id="day-${i}">${iconStyle(color)}<LineStyle><color>${color}</color><width>4</width></LineStyle></Style>`;
+      return placeStyles(`day-${i}`, color, `<LineStyle><color>${color}</color><width>4</width></LineStyle>`);
     }),
-    `<Style id="list">${iconStyle(kmlColor(LIST_COLOR))}</Style>`,
+    ...placeStyles('list', kmlColor(LIST_COLOR)),
     `<Style id="lodging">${iconStyle('ff282320')}</Style>`,
   ];
 
@@ -67,9 +94,16 @@ export function tripToKml(trip: TripDetail): string {
     const places = section.items.filter((i) => i.place);
     if (places.length === 0) return '';
     const marks = places.map((item, n) => {
-      const time = item.startTime ? (item.endTime ? `${item.startTime}–${item.endTime}` : `ab ${item.startTime}`) : '';
-      const name = dayIndex >= 0 ? `${n + 1}. ${item.place!.name}` : item.place!.name;
-      return placemark(name, item.place!, style, [time, item.place!.category ?? '', item.place!.address ?? '', item.notes]);
+      const kind = item.placeKind;
+      const title = markedName(item.place!.name, kind);
+      const name = dayIndex >= 0 ? `${n + 1}. ${title}` : title;
+      return placemark(name, item.place!, kindStyle(style, kind), [
+        kind === 'normal' ? '' : PLACE_KIND_LABELS[kind],
+        stayLabel(item) ?? '',
+        item.place!.category ?? '',
+        item.place!.address ?? '',
+        item.notes,
+      ]);
     });
     // A day's order as a line: My Maps shows it as the day's path.
     const line =

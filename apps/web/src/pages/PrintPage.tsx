@@ -1,12 +1,16 @@
 import { Fragment, useEffect } from 'react';
+import clsx from 'clsx';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import {
+  firstLine,
   isFlightEstimate,
+  isTransit,
+  markedName,
   reservationDetailLines,
   stageOfDay,
+  stayLabel,
   tripStages,
-  type Item,
   type PlaceSnapshot,
   type LegRoute,
   type Section,
@@ -21,6 +25,7 @@ import { stageSummary } from '../lib/sections';
 import { budgetLines, CATEGORY_INFO, sum, totalsByCategory } from '../features/trip/budget';
 import { dayLegs, timelineLegs } from '../features/trip/dayLegs';
 import { dayReservations, dayTimeline, type DayReservation } from '../features/trip/dayReservations';
+import { TRANSIT_BADGE } from '../features/trip/placeKinds';
 import { RESERVATION_INFO } from '../features/trip/reservationTypes';
 import { fallbackReason, FLIGHT_ESTIMATE_LABEL, routeTotals, TRAVEL_MODE_INFO } from '../features/trip/travel';
 import { NotFoundPage } from './NotFoundPage';
@@ -43,8 +48,6 @@ export function PrintPage() {
 
 /** A reservation's own zone after its time ("07:10 (Europe/Berlin)"); none means the trip's. */
 const zoneNote = (zone: string | undefined) => (zone ? ` (${zone})` : '');
-
-const timeLabel = (item: Item) => (item.startTime ? (item.endTime ? `${item.startTime}–${item.endTime}` : item.startTime) : '');
 
 function ReservationLine({ entry }: { entry: DayReservation }) {
   return (
@@ -128,22 +131,38 @@ function DayBlock({ trip, section, number, inStage }: { trip: TripDetail; sectio
               );
             }
             placeNumber++;
+            const transit = isTransit(item);
+            const highlight = item.placeKind === 'highlight';
+            const name = `${placeNumber}. ${markedName(item.place.name, item.placeKind)}`;
             return (
-              <li key={item.id} className="print-avoid-break py-1">
+              <li
+                key={item.id}
+                className={clsx(
+                  'print-avoid-break',
+                  transit ? 'py-0.5 text-sm text-ink-muted' : 'py-1',
+                  highlight && '-ml-3 border-l-4 border-amber-400 pl-2',
+                )}
+              >
                 <div className="flex gap-3">
-                  <span className="w-24 shrink-0 text-sm font-semibold">{timeLabel(item)}</span>
-                  <div className="min-w-0">
-                    <p className="font-bold">
-                      {placeNumber}. {item.place.name}
+                  <span className={clsx('w-24 shrink-0', !transit && 'text-sm font-semibold')}>{stayLabel(item, '')}</span>
+                  {transit ? (
+                    // A station only passed through: one quiet line, at most the first line of its notes.
+                    <p className="min-w-0 truncate">
+                      {name} <span className="text-xs">· {TRANSIT_BADGE}</span>
+                      {item.notes.trim() && <span className="text-ink"> · {firstLine(item.notes)}</span>}
                     </p>
-                    <p className="text-xs text-ink-muted">
-                      {[item.place.category, item.place.address].filter(Boolean).join(' · ')}
-                    </p>
-                    {item.notes && <p className="mt-0.5 text-sm whitespace-pre-line">{item.notes}</p>}
-                  </div>
+                  ) : (
+                    <div className="min-w-0">
+                      <p className={clsx('font-bold', highlight && 'text-lg')}>{name}</p>
+                      <p className="text-xs text-ink-muted">
+                        {[item.place.category, item.place.address].filter(Boolean).join(' · ')}
+                      </p>
+                      {item.notes && <p className="mt-0.5 text-sm whitespace-pre-line">{item.notes}</p>}
+                    </div>
+                  )}
                 </div>
                 {leg && (
-                  <p className="mt-1 pl-[6.75rem] text-xs text-ink-muted">
+                  <p className={clsx('pl-[6.75rem] text-xs text-ink-muted', transit ? 'mt-0.5' : 'mt-1')}>
                     ↓ {legLine(leg, item.place, section.items.find((i) => i.id === leg.toItemId)?.place ?? item.place)}
                   </p>
                 )}
@@ -258,7 +277,9 @@ function PrintDocument({ trip }: { trip: TripDetail }) {
                   <li key={item.id}>
                     {item.place ? (
                       <>
-                        <span className="font-semibold">{item.place.name}</span>
+                        <span className={isTransit(item) ? 'text-ink-muted' : 'font-semibold'}>
+                          {markedName(item.place.name, item.placeKind)}
+                        </span>
                         {item.place.address && <span className="text-ink-muted"> · {item.place.address}</span>}
                         {item.notes && <span className="block whitespace-pre-line">{item.notes}</span>}
                       </>

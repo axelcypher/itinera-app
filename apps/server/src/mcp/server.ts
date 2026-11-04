@@ -13,9 +13,11 @@ import {
   EXPENSE_CATEGORIES,
   haversineMeters,
   isoDateSchema,
+  isTransit,
   legMinutesSchema,
   localDateTimeSchema,
   placeIdSchema,
+  placeKindSchema,
   RECOMMENDATION_CATEGORIES,
   RESERVATION_TYPES,
   sectionAccepts,
@@ -232,6 +234,9 @@ const localDateTime = localDateTimeSchema
   .describe('Local date and time YYYY-MM-DDTHH:MM at the reservation place; null clears it');
 const position = z.number().int().min(0).optional().describe('0-based index in the section; default: at the end');
 const travelMode = z.enum(TRAVEL_MODES);
+const placeKind = placeKindSchema.describe(
+  'transit: a station only passed through or changed at (no stay, no rating, not counted as visited); normal; highlight: a special place',
+);
 
 const costSplit = costSplitSchema
   .nullable()
@@ -334,7 +339,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'get_trip',
-    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), its stages (title, the day it starts at, first and last date, number of days), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating (Google’s), startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, myRating (the user’s own stars), photoCount), for days also the lodgings they start and end at (startLodging, endLodging; withoutPlace: no leg leads there) and the modes and times set for the legs there (startLegMode, startLegMinutes, endLegMode, endLegMinutes), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
+    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), its stages (title, the day it starts at, first and last date, number of days), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating (Google’s), startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, placeKind (transit or highlight; left out: normal), myRating (the user’s own stars), photoCount), for days also the lodgings they start and end at (startLodging, endLodging; withoutPlace: no leg leads there) and the modes and times set for the legs there (startLegMode, startLegMinutes, endLegMode, endLegMinutes), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
     READ,
     { tripId },
     async (args) => compactTrip(await getTrip(args.tripId)),
@@ -526,7 +531,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'add_place',
-    'Adds a Google place to a list or day, optionally with times (endTime not before startTime) and notes. Returns the new item and the order of its section.',
+    'Adds a Google place to a list or day, optionally with times (endTime not before startTime), notes and its placeKind (transit: only passed through or changed at, without endTime; highlight: a special place). Returns the new item and the order of its section.',
     { ...ADD, openWorldHint: true },
     {
       tripId,
@@ -535,6 +540,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       notes: z.string().max(10_000).optional(),
       startTime: time.optional(),
       endTime: time.optional(),
+      placeKind: placeKind.optional(),
       position,
     },
     async (args) => {
@@ -545,6 +551,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         notes: args.notes,
         startTime: args.startTime,
         endTime: args.endTime,
+        placeKind: args.placeKind,
       });
       const trip = await placeAt(created.trip, findSection(created.trip, args.sectionId), created.id!, args.position);
       return itemView(trip, created.id!);
@@ -574,7 +581,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'update_item',
-    "Changes an item: its text (notes and todos), notes (places), times, checked (todos), legModeToNext (the travel mode from this place to the next place of its section; null: the section's mode), legMinutes (the real travel time of that leg), hiddenOnMap (keeps a far-away place off the map), myRating (the user's own 1–5 stars after the visit), or moves it to another section and/or position. Only the given fields change.",
+    "Changes an item: its text (notes and todos), notes (places), times, checked (todos), legModeToNext (the travel mode from this place to the next place of its section; null: the section's mode), legMinutes (the real travel time of that leg), hiddenOnMap (keeps a far-away place off the map), placeKind (places: transit, normal or highlight), myRating (the user's own 1–5 stars after the visit), or moves it to another section and/or position. Only the given fields change.",
     EDIT,
     {
       tripId,
@@ -592,6 +599,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
           'Travel time in minutes (1–5999) from this place to the next place of its section, replacing the route duration: use it to record real times, e.g. a train ride the user looked up in Google Maps, where Google’s API has no transit (Japan) or only estimates. It belongs to the leg as it is after this call (the next place and the leg’s mode) and stops applying when either changes. null: the route’s duration again.',
         ),
       hiddenOnMap: z.boolean().optional(),
+      placeKind: placeKind.optional(),
       myRating: z
         .number()
         .int()
@@ -614,7 +622,9 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       }
       const start = fields.startTime === undefined ? item.startTime : fields.startTime;
       const end = fields.endTime === undefined ? item.endTime : fields.endTime;
-      if (start && end && end < start) throw new ToolError('Endzeit liegt vor der Startzeit');
+      // A transit station's kept end time is no stay, and the server settles it when the kind changes back.
+      const transitInvolved = isTransit(item) || (fields.placeKind !== undefined && isTransit(fields.placeKind));
+      if (!transitInvolved && start && end && end < start) throw new ToolError('Endzeit liegt vor der Startzeit');
       const order = to.items.filter((i) => i.id !== item.id);
       if (moving) order.splice(Math.min(index ?? order.length, order.length), 0, item);
       else order.splice(to.items.indexOf(item), 0, item);
@@ -857,7 +867,13 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
     'add_saved_place_to_trip',
     'Adds a saved place (Merkliste) with its notes to a list or day of a trip. It stays on the saved places list.',
     ADD,
-    { savedPlaceId: z.string().describe('Id from list_saved_places'), tripId, sectionId, position },
+    {
+      savedPlaceId: z.string().describe('Id from list_saved_places'),
+      tripId,
+      sectionId,
+      placeKind: placeKind.optional(),
+      position,
+    },
     async (args) => {
       const saved = (await api<SavedPlace[]>('GET', '/api/saved-places')).find((s) => s.id === args.savedPlaceId.toLowerCase());
       if (!saved?.place.placeId) throw new ToolError('Ort nicht auf der Merkliste');
@@ -865,6 +881,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         type: 'place',
         placeId: saved.place.placeId,
         notes: saved.notes || undefined,
+        placeKind: args.placeKind,
       });
       const trip = await placeAt(created.trip, findSection(created.trip, args.sectionId), created.id!, args.position);
       return itemView(trip, created.id!);

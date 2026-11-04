@@ -163,6 +163,55 @@ describe('MCP endpoint', () => {
     expect((await call('restore_item', { tripId: trip.id, itemId: tower.id })).data.item).toMatchObject({ id: tower.id });
   });
 
+  it('reads and sets place kinds: transit without stay or stars, highlights', async () => {
+    const { trip, day, tower } = await plannedTrip();
+    const added = await call('add_place', {
+      tripId: trip.id,
+      sectionId: day.id,
+      placeId: 'mock_jeronimos',
+      placeKind: 'highlight',
+    });
+    expect(added.data.item).toMatchObject({ placeKind: 'highlight' });
+
+    const timed = await call('update_item', {
+      tripId: trip.id,
+      itemId: tower.id,
+      startTime: '10:00',
+      endTime: '11:00',
+      myRating: 4,
+    });
+    expect(timed.data.item).toMatchObject({ endTime: '11:00', myRating: 4 });
+    expect(timed.data.item.placeKind).toBeUndefined();
+    // As a transit station its end and stars are kept but not shown, and new ones are refused.
+    const transit = await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'transit' });
+    expect(transit.data.item).toMatchObject({ placeKind: 'transit', startTime: '10:00' });
+    expect(transit.data.item.endTime).toBeUndefined();
+    expect(transit.data.item.myRating).toBeUndefined();
+    const ended = await call('update_item', { tripId: trip.id, itemId: tower.id, endTime: '10:30' });
+    expect(ended.content[0]!.text).toContain('Transit-Stationen haben keine Aufenthaltsdauer');
+    // A time past the kept end is fine: that end is no stay while the place is transit.
+    const later = await call('update_item', { tripId: trip.id, itemId: tower.id, startTime: '10:30' });
+    expect(later.isError).toBeFalsy();
+    expect((await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'normal' })).data.item).toMatchObject({
+      startTime: '10:30',
+      endTime: '11:00',
+      myRating: 4,
+    });
+    // Past the kept end, and clearing that end, as a transit station: the first is fine, the second refused.
+    await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'transit' });
+    expect((await call('update_item', { tripId: trip.id, itemId: tower.id, startTime: '12:00' })).isError).toBeFalsy();
+    const stored = () => t.db.prepare('SELECT start_time, end_time FROM items WHERE id = ?').get(tower.id);
+    expect(stored()).toEqual({ start_time: '12:00', end_time: '11:00' });
+    const cleared = await call('update_item', { tripId: trip.id, itemId: tower.id, endTime: null });
+    expect(cleared.content[0]!.text).toContain('Transit-Stationen haben keine Aufenthaltsdauer');
+    expect(stored()).toEqual({ start_time: '12:00', end_time: '11:00' });
+    // Back to an ordinary place, the end before the start is no stay: it goes with the change of kind.
+    const highlight = await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'highlight' });
+    expect(highlight.data.item).toMatchObject({ placeKind: 'highlight', startTime: '12:00', myRating: 4 });
+    expect(highlight.data.item.endTime).toBeUndefined();
+    expect((await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'wichtig' })).isError).toBe(true);
+  });
+
   it('adds places, routes and optimizes a day', async () => {
     const { trip, day } = await plannedTrip();
     const added = await call('add_place', { tripId: trip.id, sectionId: day.id, placeId: 'mock_jeronimos', startTime: '15:00' });

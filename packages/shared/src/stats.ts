@@ -1,3 +1,4 @@
+import { countsAsPlace } from './rules';
 import type { Item, PhotoAsset, Section } from './types';
 
 /**
@@ -82,7 +83,7 @@ export function plannedHours(item: Pick<Item, 'startTime' | 'endTime'>): number 
 /**
  * Heat from the plan, for trips without located photos: each place of a day weighs the hours planned
  * there (an hour when no time span is set). Lists hold ideas, not plans, and places hidden on the map
- * stay off the heatmap as well.
+ * and transit stations (only passed through) stay off the heatmap as well.
  */
 export function placeHeat(sections: Section[]): HeatCell[] {
   return heatCells(
@@ -90,7 +91,7 @@ export function placeHeat(sections: Section[]): HeatCell[] {
       section.type !== 'day'
         ? []
         : section.items.flatMap((item) =>
-            item.place && !item.hiddenOnMap
+            countsAsPlace(item) && !item.hiddenOnMap
               ? [{ lat: item.place.lat, lng: item.place.lng, date: section.date, weight: plannedHours(item) ?? 1 }]
               : [],
           ),

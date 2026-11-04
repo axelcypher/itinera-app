@@ -7,6 +7,7 @@ import {
   type Item,
   type ItemType,
   type LodgingLegPatch,
+  type PlaceKind,
   type PlacePhoto,
   type PlaceSnapshot,
   type ReorderItemsInput,
@@ -469,13 +470,21 @@ export class TripStore {
   createItem(
     tripId: string,
     sectionId: string,
-    input: { type: ItemType; text?: string; notes?: string; place?: PlaceSnapshot; startTime?: string; endTime?: string },
+    input: {
+      type: ItemType;
+      text?: string;
+      notes?: string;
+      place?: PlaceSnapshot;
+      startTime?: string;
+      endTime?: string;
+      placeKind?: PlaceKind;
+    },
   ): Item {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO items (id, trip_id, section_id, type, position, text, notes, place_json, start_time, end_time, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, trip_id, section_id, type, position, text, notes, place_json, start_time, end_time, place_kind, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -488,6 +497,7 @@ export class TripStore {
         input.place ? JSON.stringify(input.place) : null,
         input.startTime ?? null,
         input.endTime ?? null,
+        input.placeKind ?? 'normal',
         now(),
       );
     return this.getItem(id);
@@ -534,6 +544,7 @@ export class TripStore {
       leg_minutes_to: patch.legMinutes === null ? null : patch.legMinutesTo,
       leg_minutes_mode: patch.legMinutes === null ? null : patch.legMinutesMode,
       hidden_on_map: patch.hiddenOnMap === undefined ? undefined : patch.hiddenOnMap ? 1 : 0,
+      place_kind: patch.placeKind,
       rating: patch.rating,
     });
     return this.getItem(itemId);

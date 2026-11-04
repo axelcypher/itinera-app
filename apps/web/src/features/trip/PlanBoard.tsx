@@ -21,7 +21,7 @@ import { Button } from '../../components/ui/Button';
 import { api } from '../../lib/api';
 import { formatDateRange } from '../../lib/format';
 import { sectionColor, sectionLabel, shownLists } from '../../lib/sections';
-import { Marker } from './ItemCards';
+import { Marker } from './placeKinds';
 import { containerOf, DROP_PREFIX, moveAcross, moveWithin, type Containers } from './order';
 import { SectionBlock } from './SectionBlock';
 import { StageHeader } from './StageHeader';
@@ -200,7 +200,7 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
         {activeItem && activeSection && (
           <div className="flex items-center gap-3 rounded-xl bg-white p-3 shadow-pop">
             {activeItem.place ? (
-              <Marker color={sectionColor(trip, activeSection)} number={null} />
+              <Marker color={sectionColor(trip, activeSection)} number={null} kind={activeItem.placeKind} />
             ) : (
               <StickyNote className="h-4 w-4 text-amber-600" />
             )}

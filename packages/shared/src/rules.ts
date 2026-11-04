@@ -3,6 +3,7 @@ import {
   RESERVATION_ZONE_KEYS,
   type Item,
   type ItemType,
+  type PlaceKind,
   type PlaceSnapshot,
   type ReservationType,
   type SectionType,
@@ -23,6 +24,42 @@ export function sectionAccepts(sectionType: SectionType, itemType: ItemType): bo
 /** Whether an item (or a reservation) has a place: a filter that keeps the type knowing it. */
 export const hasPlace = <T extends { place: PlaceSnapshot | null }>(value: T): value is T & { place: PlaceSnapshot } =>
   value.place !== null;
+
+/**
+ * Transit stations (only passed through or changed at) step back: no stay, no rating of their own,
+ * not counted among the places planned or visited.
+ */
+export const isTransit = (value: PlaceKind | Pick<Item, 'placeKind'>): boolean =>
+  (typeof value === 'string' ? value : value.placeKind) === 'transit';
+
+/** Whether an item is a place of its day that counts: one with a place that is not only passed through. */
+export const countsAsPlace = <T extends Pick<Item, 'placeKind'> & { place: PlaceSnapshot | null }>(
+  item: T,
+): item is T & { place: PlaceSnapshot } => item.place !== null && !isTransit(item);
+
+/** A place's name as maps and printouts show it: a highlight with a star in front. */
+export const markedName = (name: string, kind: PlaceKind): string => (kind === 'highlight' ? `★ ${name}` : name);
+
+/** The first line of a text, as a folded transit card and the printout show a note: "" for none. */
+export const firstLine = (text: string): string => text.trim().split(/\r?\n/)[0] ?? '';
+
+/**
+ * The end of the stay at a place. A transit station has none: an end time it kept from before it
+ * became one stays stored (it comes back with the kind) but does not count.
+ */
+export const stayEnd = (item: Pick<Item, 'placeKind' | 'endTime'>): string | null => (isTransit(item) ? null : item.endTime);
+
+/**
+ * The planned time as the plan, the shared link and the map export show it: "10:00–12:00", "ab 10:00"
+ * (open end; `openEnd` is the word in front, the printout leaves it out), the bare time of a transit
+ * station (when the train is caught); null without a time.
+ */
+export function stayLabel(item: Pick<Item, 'placeKind' | 'startTime' | 'endTime'>, openEnd = 'ab '): string | null {
+  if (!item.startTime) return null;
+  const end = stayEnd(item);
+  if (end) return `${item.startTime}–${end}`;
+  return isTransit(item) ? item.startTime : `${openEnd}${item.startTime}`;
+}
 
 /**
  * The travel mode a place's own choice gives the leg to `nextPlaceId`: the choice belongs to the

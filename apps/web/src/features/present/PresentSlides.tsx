@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Clock, ExternalLink, Globe, Images, MapPin, Phone, Play, Star, StickyNote } from 'lucide-react';
 import clsx from 'clsx';
-import { stageOfDay, tripStages, type PlaceDetails, type PlacePhoto, type PresentedTrip } from '@itinera/shared';
+import { stageOfDay, stayLabel, tripStages, type PlaceDetails, type PlacePhoto, type PresentedTrip } from '@itinera/shared';
 import { formatCount, formatDateRange, formatDateTime, formatDayHeader, formatRating, parseIsoDate } from '../../lib/format';
 import { CoverCredit } from '../../components/ui/CoverImage';
 import { useMedia, useStationDetails, type PresentationMedia } from './media';
@@ -361,7 +361,7 @@ export function StationSlide({
   const date = station.day?.date ?? null;
   // Google lists Monday first.
   const hours = d?.openingHours.length && date ? d.openingHours[(parseIsoDate(date).getDay() + 6) % 7] : null;
-  const time = item.startTime ? (item.endTime ? `${item.startTime}–${item.endTime}` : `ab ${item.startTime}`) : null;
+  const time = stayLabel(item);
   const rating = d?.rating ?? place.rating;
   const ratingCount = d?.ratingCount ?? place.ratingCount;
   const mapsUri = d?.googleMapsUri ?? place.googleMapsUri;

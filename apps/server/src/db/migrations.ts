@@ -466,4 +466,14 @@ export const migrations: Migration[] = [
       ALTER TABLE api_tokens ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1));
     `,
   },
+  {
+    id: 22,
+    name: 'place kinds',
+    sql: `
+      -- How much a place weighs: a station passed through or changed at, an ordinary one, a highlight.
+      -- Notes and todos stay 'normal'.
+      ALTER TABLE items ADD COLUMN place_kind TEXT NOT NULL DEFAULT 'normal'
+        CHECK (place_kind IN ('transit', 'normal', 'highlight'));
+    `,
+  },
 ];

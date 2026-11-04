@@ -1,4 +1,5 @@
 import {
+  countsAsPlace,
   hasPlace,
   placeHeat,
   type HeatCell,
@@ -19,7 +20,7 @@ import { TRAVEL_MODE_INFO } from '../travel';
 
 /** One card of the map's statistics: a big value, a short label and an optional line or breakdown below. */
 export interface StatCard {
-  id: 'days' | 'places' | 'photos' | 'busiest-day' | 'top-place' | 'distance' | 'travel-time' | 'budget';
+  id: 'days' | 'places' | 'highlights' | 'photos' | 'busiest-day' | 'top-place' | 'distance' | 'travel-time' | 'budget';
   value: string;
   label: string;
   detail?: string;
@@ -47,31 +48,54 @@ interface Span {
 const within = (span: Span, date: string) => date >= span.startDate && date <= span.endDate;
 
 const count = (n: number) => n.toLocaleString('de-DE');
+/** How many highlights the card names. */
+const HIGHLIGHT_NAMES = 3;
 const placesOf = (section: Section) => section.items.filter(hasPlace);
+/** The places that were a destination: transit stations, only passed through, do not count. */
+const destinationsOf = (section: Section) => section.items.filter(countsAsPlace);
 /** The same place planned twice (a hotel on several days) is one place. */
 const placeKey = (item: Item & { place: PlaceSnapshot }) => item.place.placeId ?? item.id;
 
-function plannedPlaces(days: Section[], trip: TripDetail): StatCard | null {
-  const planned = new Set(days.flatMap((d) => placesOf(d).map(placeKey)));
-  if (planned.size === 0) return null;
-  const card: StatCard = {
+/** The places planned on the days, and the highlights among them (a card of its own, also at none). */
+function plannedPlaces(days: Section[], trip: TripDetail): StatCard[] {
+  const destinations = days.flatMap(destinationsOf);
+  const planned = new Set(destinations.map(placeKey));
+  if (planned.size === 0) return [];
+  const places: StatCard = {
     id: 'places',
     value: count(planned.size),
     label: planned.size === 1 ? 'geplanter Ort' : 'geplante Orte',
   };
-  if (trip.photos.length === 0) return card;
-  const items = new Map(days.flatMap((d) => placesOf(d).map((i) => [i.id, i] as const)));
-  const visited = new Set(trip.photos.flatMap((p) => (items.has(p.itemId) ? [placeKey(items.get(p.itemId)!)] : [])));
-  return { ...card, detail: `${count(visited.size)} mit Fotos · ${count(planned.size - visited.size)} ohne` };
+  if (trip.photos.length > 0) {
+    const items = new Map(destinations.map((i) => [i.id, i] as const));
+    const visited = new Set(trip.photos.flatMap((p) => (items.has(p.itemId) ? [placeKey(items.get(p.itemId)!)] : [])));
+    places.detail = `${count(visited.size)} mit Fotos · ${count(planned.size - visited.size)} ohne`;
+  }
+  const highlights = [
+    ...new Map(destinations.filter((i) => i.placeKind === 'highlight').map((i) => [placeKey(i), i.place.name])).values(),
+  ];
+  const shown = highlights.slice(0, HIGHLIGHT_NAMES);
+  return [
+    places,
+    {
+      id: 'highlights',
+      value: count(highlights.length),
+      label: highlights.length === 1 ? 'Highlight' : 'Highlights',
+      detail:
+        highlights.length === 0
+          ? 'Im Menü eines Ortes als Highlight markieren'
+          : `${shown.join(', ')}${highlights.length > shown.length ? ' …' : ''}`,
+    },
+  ];
 }
 
 /**
  * The place with the most photos assigned (hidden ones too: they were taken there all the same); in a
- * stage, among its days' places.
+ * stage, among its days' places (transit stations, only passed through, left out).
  */
 function topPlace(trip: TripDetail, span: Span): StatCard | null {
   const sections = span.stage ? span.days : trip.sections;
-  const items = new Map(sections.flatMap((s) => placesOf(s).map((i) => [i.id, i] as const)));
+  const items = new Map(sections.flatMap((s) => destinationsOf(s).map((i) => [i.id, i] as const)));
   const byPlace = new Map<string, { name: string; photos: number }>();
   for (const photo of trip.photos) {
     const item = items.get(photo.itemId);
@@ -251,7 +275,7 @@ export function statCards({ trip, stats, routes, stage = null }: StatInput): Sta
           detail: stage ? `Etappe ${stage.title} · ${range}` : range,
         }
       : null,
-    plannedPlaces(days, trip),
+    ...plannedPlaces(days, trip),
     ...photoCards(stats, trip, span),
     ...travelCards(trip, days, routes),
     budgetCard(trip, span),

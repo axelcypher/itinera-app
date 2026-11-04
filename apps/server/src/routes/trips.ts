@@ -8,6 +8,7 @@ import {
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
   hasPlace,
+  isTransit,
   lodgingLegs,
   NO_DAY_LODGINGS,
   optimizeDayOrder,
@@ -50,6 +51,7 @@ const RECOMMENDATION_QUERIES: Record<RecommendationCategory, (place: string) => 
 };
 
 const ROUTE_CONCURRENCY = 4;
+const NO_STAY = 'Transit-Stationen haben keine Aufenthaltsdauer (nur eine Zeit)';
 
 async function mapLimited<T, R>(values: T[], limit: number, fn: (value: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(values.length);
@@ -315,6 +317,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     if (input.type === 'place' && input.startTime && input.endTime && input.endTime < input.startTime) {
       throw badRequest('Endzeit liegt vor der Startzeit');
     }
+    if (input.type === 'place' && input.placeKind && isTransit(input.placeKind) && input.endTime) throw badRequest(NO_STAY);
     const item =
       input.type === 'place'
         ? ctx.trips.createItem(trip.id, section.id, {
@@ -322,6 +325,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
             notes: input.notes,
             startTime: input.startTime,
             endTime: input.endTime,
+            placeKind: input.placeKind,
             place: await ctx.places.requireSnapshot(input.placeId, input.sessionToken),
           })
         : ctx.trips.createItem(trip.id, section.id, { type: input.type, text: input.text });
@@ -333,9 +337,19 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const item = ctx.trips.findItem(trip.id, idParam(request, 'itemId'));
     if (!item) throw notFound('Eintrag');
     const patch = parse(updateItemSchema, request.body);
+    if (patch.placeKind && !item.place) throw badRequest('Eine Art haben nur Orte');
+    const transit = isTransit(patch.placeKind ?? item.placeKind);
+    // Not even clearing it: the end a transit station kept is left alone until it is an ordinary place again.
+    if (transit && patch.endTime !== undefined) throw badRequest(NO_STAY);
+    if (transit && patch.rating) throw badRequest('Transit-Stationen werden nicht bewertet');
     const start = patch.startTime === undefined ? item.startTime : patch.startTime;
     const end = patch.endTime === undefined ? item.endTime : patch.endTime;
-    if (start && end && end < start) throw badRequest('Endzeit liegt vor der Startzeit');
+    const reversed = !!(start && end && end < start);
+    // A transit station keeps the end time it had as an ordinary one, unseen and unchecked: moving its
+    // time leaves that end alone. It counts again only when the place becomes an ordinary one; an end
+    // that by then lies before the start can be no stay, so it goes with that change of kind.
+    const becomesOrdinary = !transit && isTransit(item) && patch.endTime === undefined;
+    if (reversed && !transit && !becomesOrdinary) throw badRequest('Endzeit liegt vor der Startzeit');
     if (patch.rating && !item.place) throw badRequest('Bewerten lassen sich nur Orte');
     if (patch.legMode) {
       // A leg starts at a place and goes to another place of this trip.
@@ -352,7 +366,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
         throw badRequest('Fahrzeiten gibt es nur für Strecken zwischen zwei Orten dieser Reise');
       }
     }
-    ctx.trips.updateItem(item.id, patch);
+    ctx.trips.updateItem(item.id, reversed && becomesOrdinary ? { ...patch, endTime: null } : patch);
     return tripResult(ctx, trip.id);
   });
 

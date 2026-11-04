@@ -1,4 +1,12 @@
-import type { Item, LegRoute, PlaceSnapshot, Section, SectionRoute, TripDetail } from '@itinera/shared';
+import {
+  countsAsPlace,
+  type Item,
+  type LegRoute,
+  type PlaceSnapshot,
+  type Section,
+  type SectionRoute,
+  type TripDetail,
+} from '@itinera/shared';
 import { dayLegs, stopPlace, timelineLegs } from '../dayLegs';
 import { dayReservations, dayTimeline, type DayReservation } from '../dayReservations';
 import { routeTotals } from '../travel';
@@ -23,6 +31,7 @@ export type TripTimelineEntry =
 /** A day of the timeline view: its rows and what it adds up to. */
 export interface TripTimelineDay {
   entries: TripTimelineEntry[];
+  /** The day's places, without the transit stations only passed through. */
   places: number;
   /** Every leg the route has answered for the day as it is (the same ones the plan adds up). */
   travel: { seconds: number; meters: number; legs: number; estimated: boolean };
@@ -44,6 +53,7 @@ export function tripTimelineDay(
   const byId = new Map(items.map((i) => [i.id, i]));
   const entries: TripTimelineEntry[] = [];
   let number = 0;
+  let places = 0;
   for (const row of rows) {
     if (row.kind === 'reservation') {
       entries.push({ kind: 'reservation', key: row.entry.key, dayReservation: row.entry });
@@ -61,6 +71,8 @@ export function tripTimelineDay(
     } else if (row.item.place) {
       const { item } = row;
       entries.push({ kind: 'place', key: item.id, item, place: item.place!, number: ++number });
+      // A station only passed through is no place of the day's tally.
+      if (countsAsPlace(item)) places++;
       const segment = legs.byItem.get(item.id);
       const next = segment && byId.get(segment.toItemId);
       if (segment && next?.place) {
@@ -71,7 +83,7 @@ export function tripTimelineDay(
   const totals = routeTotals(legs.all);
   return {
     entries,
-    places: number,
+    places,
     travel: { ...totals, legs: legs.all.length, estimated: legs.all.some((s) => s.estimated && !s.manual) },
   };
 }

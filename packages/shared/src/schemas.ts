@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { MAX_TRIP_DAYS, isIsoDate, tripLength } from './dates';
-import { EXPENSE_CATEGORIES, RECOMMENDATION_CATEGORIES, RESERVATION_TYPES, RESERVATION_ZONE_KEYS, TRAVEL_MODES } from './types';
+import {
+  EXPENSE_CATEGORIES,
+  PLACE_KINDS,
+  RECOMMENDATION_CATEGORIES,
+  RESERVATION_TYPES,
+  RESERVATION_ZONE_KEYS,
+  TRAVEL_MODES,
+} from './types';
 import { MAX_LEG_MINUTES } from './legs';
 import { MAX_STAGE_TITLE } from './stages';
 import { MAX_SPLIT_PEOPLE } from './budget';
@@ -187,6 +194,10 @@ export const updateSectionSchema = z
   .partial();
 export type UpdateSectionInput = z.infer<typeof updateSectionSchema>;
 
+export const placeKindSchema = z.enum(PLACE_KINDS, {
+  message: 'Art der Station: transit, normal oder highlight',
+});
+
 export const createItemSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('place'),
@@ -196,6 +207,7 @@ export const createItemSchema = z.discriminatedUnion('type', [
     // Planned straight away (AI assistants), so a place never exists without the times it was added with.
     startTime: timeOfDaySchema.optional(),
     endTime: timeOfDaySchema.optional(),
+    placeKind: placeKindSchema.optional(),
   }),
   z.object({ type: z.literal('note'), text: z.string().trim().min(1).max(10_000) }),
   z.object({ type: z.literal('todo'), text: shortText(500).min(1) }),
@@ -221,6 +233,7 @@ export const updateItemSchema = z
     legMinutesTo: idSchema,
     legMinutesMode: travelModeSchema,
     hiddenOnMap: z.boolean(),
+    placeKind: placeKindSchema,
     rating: z.number().int().min(MIN_RATING).max(MAX_RATING).nullable(),
   })
   .partial()

@@ -14,6 +14,21 @@ export type SectionType = (typeof SECTION_TYPES)[number];
 export const ITEM_TYPES = ['place', 'note', 'todo'] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
 
+/**
+ * How much a place of a trip weighs: a station only passed through or changed at ('transit'), an
+ * ordinary one, or a highlight. Transit steps back (smaller, no stay, no rating, not visited),
+ * highlights stand out. Notes and todos are always 'normal'.
+ */
+export const PLACE_KINDS = ['transit', 'normal', 'highlight'] as const;
+export type PlaceKind = (typeof PLACE_KINDS)[number];
+
+/** German names of the place kinds, for the badges in the plan and the descriptions in the map export. */
+export const PLACE_KIND_LABELS: Record<PlaceKind, string> = {
+  transit: 'Transit-Station',
+  normal: 'Station',
+  highlight: 'Highlight',
+};
+
 export const RESERVATION_TYPES = ['flight', 'lodging', 'rental_car', 'restaurant', 'transport', 'activity', 'other'] as const;
 export type ReservationType = (typeof RESERVATION_TYPES)[number];
 
@@ -173,6 +188,8 @@ export interface Item {
    * another continent; it stays in the plan.
    */
   hiddenOnMap: boolean;
+  /** Places: how much it weighs in the plan, on the map and in the timeline (see PLACE_KINDS). */
+  placeKind: PlaceKind;
   /** How it was, in whole stars (1–5); null: not rated. */
   rating: number | null;
   createdAt: string;
@@ -543,6 +560,8 @@ export interface VisitedPlace {
   lat: number;
   lng: number;
   kind: VisitedPlaceKind;
+  /** Only on a planned place the user marked as a highlight (left out otherwise). */
+  highlight?: true;
 }
 
 /** The answer of `GET /api/visited-places` (the contract with the owner's website, axelcypher/website#15). */

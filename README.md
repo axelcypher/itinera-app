@@ -210,7 +210,8 @@ Profilseite der Website ([axelcypher/website#15](https://github.com/axelcypher/w
   "places": [{ "date": "2026-05-01", "lat": 38.6916, "lng": -9.216, "kind": "place" }] }
 ```
 
-- `place`: Orte in Tagesabschnitten eigener Reisen, nicht gelöscht, sobald der Tag in der Zeitzone der Reise vorbei ist
+- `place`: Orte in Tagesabschnitten eigener Reisen, nicht gelöscht, sobald der Tag in der Zeitzone der Reise vorbei ist;
+  Transit-Stationen (nur durchreist oder umgestiegen) zählen nicht, Highlights tragen zusätzlich `"highlight": true`
 - `lodging`: Unterkünfte mit Ort, am Check-in-Tag
 - `visit`: von der Google-Timeline aufgezeichnete Aufenthalte, auch vom laufenden Tag
 
