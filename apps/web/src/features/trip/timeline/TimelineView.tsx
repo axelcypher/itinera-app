@@ -1,16 +1,16 @@
 import { useMemo, type ReactNode } from 'react';
 import { useQueries, type UseQueryResult } from '@tanstack/react-query';
-import { CalendarRange, Flag, Map as MapIcon, Plane } from 'lucide-react';
+import { CalendarRange, Flag, Map as MapIcon, Plane, Star } from 'lucide-react';
 import clsx from 'clsx';
-import { dayGroups, type Reservation, type Section, type SectionRoute, type TripDetail } from '@itinera/shared';
+import { dayGroups, stayEnd, type Reservation, type Section, type SectionRoute, type TripDetail } from '@itinera/shared';
 import { IconButton } from '../../../components/ui/Button';
 import { formatDateRange, formatDayHeader, formatDayShort, formatDistance, formatDuration } from '../../../lib/format';
 import { routeQueryOptions } from '../../../lib/queries';
 import { dayIndex, sectionColor, stageSummary } from '../../../lib/sections';
 import type { DayReservation } from '../dayReservations';
-import { Marker } from '../ItemCards';
 import { inScope, mapScope } from '../mapScope';
 import { LineBadge } from '../LineBadge';
+import { Marker } from '../placeKinds';
 import { RESERVATION_INFO } from '../reservationTypes';
 import { rideTitle } from '../TransitRides';
 import { Dot, fallbackLabel, FLIGHT_ESTIMATE_LABEL, FLIGHT_ESTIMATE_TITLE, legSummary, TRAVEL_MODE_INFO } from '../travel';
@@ -143,11 +143,28 @@ function PlaceRow({ trip, dayId, entry, color }: { trip: TripDetail; dayId: stri
     }
     ui.selectItem(item.id);
   };
+  const kind = item.placeKind;
+  const transit = kind === 'transit';
+  const highlight = kind === 'highlight';
+  const end = stayEnd(item);
+  // A transit station is one quiet line: no stay, so no end, and "Umstieg" instead of its category.
+  const meta = [
+    transit && <span key="transit">Umstieg</span>,
+    highlight && (
+      <span key="highlight" className="font-semibold text-amber-700">
+        Highlight
+      </span>
+    ),
+    end && <span key="end">{item.startTime ? `bis ${end}` : `endet ${end}`}</span>,
+    !transit && place.category && <span key="category">{place.category}</span>,
+  ].filter(Boolean);
   return (
-    <Row time={item.startTime} marker={<Marker color={color} number={entry.number} />}>
+    <Row time={item.startTime} marker={<Marker color={color} number={entry.number} kind={kind} />}>
       <div
+        data-place-kind={kind}
         className={clsx(
-          'group/place flex items-start gap-1 rounded-xl px-3 py-1.5',
+          'group/place flex items-start gap-1 rounded-xl px-3',
+          transit ? 'py-0.5' : 'py-1.5',
           selected ? 'bg-brand-50 ring-2 ring-brand-300' : 'hover:bg-gray-50',
         )}
         onMouseEnter={() => setHovered(item.id)}
@@ -158,14 +175,21 @@ function PlaceRow({ trip, dayId, entry, color }: { trip: TripDetail; dayId: stri
           onDoubleClick={openInPlan}
           aria-pressed={selected}
           title="Auf der Karte zeigen · Doppelklick: im Reiseplan öffnen"
-          className="min-w-0 flex-1 text-left"
+          className={clsx('min-w-0 flex-1 text-left', transit && 'flex flex-wrap items-baseline gap-x-1.5')}
         >
-          <span className="block break-words font-bold leading-snug">{place.name}</span>
-          {(item.endTime || place.category) && (
-            <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-ink-muted">
-              {item.endTime && <span>{item.startTime ? `bis ${item.endTime}` : `endet ${item.endTime}`}</span>}
-              {item.endTime && place.category && <Dot />}
-              {place.category && <span>{place.category}</span>}
+          <span
+            className={clsx(
+              'block break-words leading-snug',
+              transit ? 'text-sm text-ink-muted' : 'font-bold',
+              highlight && 'text-[17px]',
+            )}
+          >
+            {highlight && <Star className="-mt-0.5 mr-1 inline h-4 w-4 fill-amber-400 text-amber-500" aria-hidden />}
+            {place.name}
+          </span>
+          {meta.length > 0 && (
+            <span className={clsx('flex flex-wrap items-center gap-x-1.5 text-xs text-ink-muted', !transit && 'mt-0.5')}>
+              {meta.flatMap((part, i) => (i === 0 ? [part] : [<Dot key={`dot-${i}`} />, part]))}
             </span>
           )}
         </button>

@@ -294,6 +294,30 @@ describe('TimelineView', () => {
     expect(within(second).getByText('Fushimi Inari')).toBeInTheDocument();
   });
 
+  it('lets a transit station step back and a highlight stand out', () => {
+    const { trip, tokyo, sensoji, asakusa } = buildTrip();
+    tokyo.items = tokyo.items.map((i) =>
+      i.id === sensoji.id
+        ? { ...i, placeKind: 'highlight' as const }
+        : i.id === asakusa.id
+          ? { ...i, placeKind: 'transit' as const, endTime: '13:30' }
+          : i,
+    );
+    renderView(trip, {});
+    const list = screen.getByRole('list', { name: 'Ablauf Tag 1' });
+    const row = (name: string) => within(list).getByText(name).closest('[data-place-kind]')!;
+    expect(row('Senso-ji')).toHaveAttribute('data-place-kind', 'highlight');
+    expect(row('Senso-ji')).toHaveTextContent('Highlight');
+    expect(row('Mittag Asakusa')).toHaveAttribute('data-place-kind', 'transit');
+    // Changing trains: no stay (the kept end stays out) and no category, a quiet line.
+    expect(row('Mittag Asakusa')).toHaveTextContent('Umstieg');
+    expect(row('Mittag Asakusa')).not.toHaveTextContent('bis 13:30');
+    // Nor is it one of the day's or the stage's places.
+    const day = screen.getByRole('region', { name: 'Tag 1 · Freitag, 1. Mai' });
+    expect(within(day).getAllByText(/^1 Ort( ·|$)/)).toHaveLength(1);
+    expect(screen.getByText('1. Mai · 1 Tag · 1 Ort')).toBeInTheDocument();
+  });
+
   it('shows a place on the map with a click and opens it in the itinerary with a double click or its button', async () => {
     const { trip, tokyo, tokyoRoute, sensoji, asakusa } = buildTrip();
     const { ui } = renderView(trip, { [tokyo.id]: tokyoRoute });

@@ -1,5 +1,6 @@
 import { useState, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import {
+  ArrowLeftRight,
   ArrowRightLeft,
   Bookmark,
   BookmarkCheck,
@@ -18,7 +19,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import type { Item, TripDetail } from '@itinera/shared';
-import { ownShare, sectionAccepts } from '@itinera/shared';
+import { isTransit, ownShare, sectionAccepts, stayEnd, stayLabel } from '@itinera/shared';
 import { Button, IconButton } from '../../components/ui/Button';
 import { InlineText } from '../../components/ui/InlineText';
 import { Menu, type MenuItem } from '../../components/ui/Menu';
@@ -33,6 +34,7 @@ import { useSavedPlaceActions, useSavedPlaces } from '../saved/savedPlaces';
 import { MyRating } from './MyRating';
 import { PlaceDetailsPanel } from './PlaceDetailsPanel';
 import { PlacePhotoStrip } from './PlacePhotos';
+import { Marker, placeKindMenu } from './placeKinds';
 import { anchorId, useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
 
@@ -85,20 +87,6 @@ function MapHoverRing({ itemId }: { itemId: string }) {
   return hovered ? <span aria-hidden className="pointer-events-none absolute inset-0 rounded-xl ring-2 ring-brand-300" /> : null;
 }
 
-export function Marker({ color, number, className }: { color: string; number: number | null; className?: string }) {
-  return (
-    <span
-      className={clsx(
-        'flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-white shadow-card',
-        className,
-      )}
-      style={{ backgroundColor: color }}
-    >
-      {number ?? <span className="h-2 w-2 rounded-full bg-white" />}
-    </span>
-  );
-}
-
 function DragHandle({
   handle,
   children,
@@ -140,10 +128,12 @@ function moveItems(trip: TripDetail, item: Item, actions: TripActions): MenuItem
     }));
 }
 
+/** The time of a place: from–to, or for a transit station (no stay) one time only. */
 function TimeChip({ item, actions }: { item: Item; actions: TripActions }) {
+  const transit = isTransit(item);
   const [start, setStart] = useState(item.startTime ?? '');
-  const [end, setEnd] = useState(item.endTime ?? '');
-  const label = item.startTime ? (item.endTime ? `${item.startTime}–${item.endTime}` : `ab ${item.startTime}`) : null;
+  const [end, setEnd] = useState(stayEnd(item) ?? '');
+  const label = stayLabel(item);
   return (
     <Popover
       label={`Uhrzeit für ${item.place?.name ?? 'Eintrag'}`}
@@ -151,7 +141,7 @@ function TimeChip({ item, actions }: { item: Item; actions: TripActions }) {
         <button
           onClick={() => {
             setStart(item.startTime ?? '');
-            setEnd(item.endTime ?? '');
+            setEnd(stayEnd(item) ?? '');
             toggle();
           }}
           {...triggerProps}
@@ -170,20 +160,31 @@ function TimeChip({ item, actions }: { item: Item; actions: TripActions }) {
           className="w-56 space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void actions.updateItem(item.id, { startTime: start || null, endTime: end || null });
+            // A transit station's end time (kept from before) stays as it is: the server drops it if passed.
+            void actions.updateItem(
+              item.id,
+              transit ? { startTime: start || null } : { startTime: start || null, endTime: end || null },
+            );
             close();
           }}
         >
-          <div className="grid grid-cols-2 gap-2">
-            <label className="text-xs font-semibold text-ink-muted">
-              Von
+          {transit ? (
+            <label className="block text-xs font-semibold text-ink-muted">
+              Um (Umstieg, ohne Aufenthalt)
               <input type="time" className="input mt-1 px-2" value={start} onChange={(e) => setStart(e.target.value)} />
             </label>
-            <label className="text-xs font-semibold text-ink-muted">
-              Bis
-              <input type="time" className="input mt-1 px-2" value={end} min={start} onChange={(e) => setEnd(e.target.value)} />
-            </label>
-          </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <label className="text-xs font-semibold text-ink-muted">
+                Von
+                <input type="time" className="input mt-1 px-2" value={start} onChange={(e) => setStart(e.target.value)} />
+              </label>
+              <label className="text-xs font-semibold text-ink-muted">
+                Bis
+                <input type="time" className="input mt-1 px-2" value={end} min={start} onChange={(e) => setEnd(e.target.value)} />
+              </label>
+            </div>
+          )}
           <div className="flex justify-between">
             <Button
               variant="ghost"
@@ -245,7 +246,12 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
   const cost = linked.reduce((sum, e) => sum + Math.round(ownShare(e.amount, e.split) * 100), 0) / 100;
   const costShared = linked.some((e) => e.split !== null);
   const allHidden = photos.length > 0 && photos.every((p) => p.hidden);
+  const kind = item.placeKind;
+  const transit = kind === 'transit';
+  const highlight = kind === 'highlight';
   const menu: (MenuItem | 'divider')[] = [
+    ...placeKindMenu(kind, (placeKind) => void actions.updateItem(item.id, { placeKind })),
+    'divider',
     ...bookmark,
     item.hiddenOnMap
       ? {
@@ -301,12 +307,16 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
     >
       {/* A click (not a drag: the sensor needs 6 px of movement) selects the place on the map. */}
       <DragHandle handle={handle} label={`${place.name} verschieben`} onClick={() => ui.selectItem(item.id)}>
-        <Marker color={color} number={number} className="mt-3" />
+        <Marker color={color} number={number} kind={kind} className={transit ? 'mt-2.5' : 'mt-3'} />
       </DragHandle>
       <div
+        data-place-kind={kind}
         className={clsx(
-          'relative min-w-0 flex-1 rounded-xl bg-gray-50 p-3 transition-shadow',
-          selected ? 'ring-2 ring-brand-300' : 'hover:bg-gray-100/80',
+          'relative min-w-0 flex-1 rounded-xl transition-shadow',
+          // Transit steps back (a dashed outline, one line), a highlight stands out (a golden frame).
+          transit ? 'border border-dashed border-gray-300 px-3 py-1.5' : 'bg-gray-50 p-3',
+          highlight && 'border border-amber-300 bg-amber-50/50',
+          selected ? 'ring-2 ring-brand-300' : transit ? 'hover:bg-gray-50' : 'hover:bg-gray-100/80',
         )}
       >
         <div className="flex gap-3">
@@ -321,15 +331,33 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                 aria-expanded={expanded}
               >
                 {/* Two lines before it is cut: on a phone the time and the photo leave a name little room. */}
-                <h4 className="line-clamp-2 break-words font-bold leading-snug">{place.name}</h4>
+                <h4
+                  className={clsx(
+                    'line-clamp-2 break-words leading-snug',
+                    transit ? 'text-sm font-semibold text-ink-muted' : 'font-bold',
+                    highlight && 'text-[17px]',
+                  )}
+                >
+                  {highlight && <Star className="-mt-0.5 mr-1 inline h-4 w-4 fill-amber-400 text-amber-500" aria-hidden />}
+                  {place.name}
+                </h4>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
+                  {transit && (
+                    <span
+                      className="inline-flex items-center gap-0.5 font-semibold"
+                      title="Transit-Station: nur Durchreise oder Umstieg"
+                    >
+                      <ArrowLeftRight className="h-3 w-3" aria-hidden /> Umstieg
+                    </span>
+                  )}
+                  {highlight && <span className="font-semibold text-amber-700">Highlight</span>}
                   {item.hiddenOnMap && (
                     <span className="inline-flex items-center gap-0.5 font-semibold" title="Auf der Karte ausgeblendet">
                       <MapPinOff className="h-3 w-3" aria-hidden /> nicht auf der Karte
                     </span>
                   )}
                   {place.category && <span>{place.category}</span>}
-                  {place.rating !== null && (
+                  {place.rating !== null && !transit && (
                     <span className="inline-flex items-center gap-0.5">
                       <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
                       {formatRating(place.rating)}
@@ -363,17 +391,26 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                 />
               </div>
             </div>
-            <InlineText
-              multiline
-              value={item.notes}
-              placeholder="Notizen, Links, Tipps …"
-              ariaLabel={`Notizen zu ${place.name}`}
-              maxLength={10_000}
-              onSave={(notes) => void actions.updateItem(item.id, { notes })}
-              className="mt-1.5 text-sm text-ink"
-            />
-            {/* Stars once the day has come (or when rated already): before, there is nothing to rate. */}
-            {(item.rating !== null || (date != null && date <= todayIn(trip.timeZone))) && (
+            {/* A transit station keeps its notes folded away: they open with the card. */}
+            {(!transit || expanded) && (
+              <InlineText
+                multiline
+                value={item.notes}
+                placeholder="Notizen, Links, Tipps …"
+                ariaLabel={`Notizen zu ${place.name}`}
+                maxLength={10_000}
+                onSave={(notes) => void actions.updateItem(item.id, { notes })}
+                className="mt-1.5 text-sm text-ink"
+              />
+            )}
+            {transit && !expanded && item.notes.trim() && (
+              <p className="mt-0.5 truncate text-xs text-ink-muted" title={item.notes}>
+                {item.notes.trim().split(/\r?\n/)[0]}
+              </p>
+            )}
+            {/* Stars once the day has come (or when rated already): before, there is nothing to rate. A
+                transit station is only passed through: nothing to rate there. */}
+            {!transit && (item.rating !== null || (date != null && date <= todayIn(trip.timeZone))) && (
               <MyRating
                 value={item.rating}
                 placeName={place.name}
@@ -384,12 +421,14 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
               <PlacePhotoStrip trip={trip} photos={photos} placeName={place.name} webUrl={library.webUrl} actions={actions} />
             )}
           </div>
-          <PlacePhoto
-            photoName={place.photoName}
-            alt={place.name}
-            width={200}
-            className="h-16 w-16 shrink-0 rounded-lg sm:h-20 sm:w-20"
-          />
+          {!transit && (
+            <PlacePhoto
+              photoName={place.photoName}
+              alt={place.name}
+              width={200}
+              className="h-16 w-16 shrink-0 rounded-lg sm:h-20 sm:w-20"
+            />
+          )}
         </div>
         {expanded && <PlaceDetailsPanel place={place} date={date ?? null} />}
         <MapHoverRing itemId={item.id} />

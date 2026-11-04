@@ -191,6 +191,26 @@ describe('TripMap', () => {
     expect(onOpenReservation).toHaveBeenCalledWith(trip.reservations[0]);
   });
 
+  it('weighs markers by place kind: a small hollow transit marker, a bigger highlight with a star in its title', () => {
+    const trip = buildTrip();
+    const day = trip.sections[1]!;
+    day.items = [
+      { ...day.items[0]!, placeKind: 'highlight' },
+      { ...day.items[1]!, placeKind: 'transit' },
+    ];
+    renderMap(trip);
+    const highlight = screen.getByRole('button', { name: 'Marker ★ Castelo' });
+    const transit = screen.getByRole('button', { name: 'Marker Alfama' });
+    // The numbers stay those of the plan.
+    expect(highlight).toHaveTextContent('1');
+    expect(transit).toHaveTextContent('2');
+    const marker = (button: HTMLElement) => button.querySelector<HTMLElement>('[data-place-kind]')!;
+    expect(marker(highlight)).toHaveAttribute('data-place-kind', 'highlight');
+    expect(marker(highlight)).toHaveClass('h-9', 'ring-amber-400');
+    expect(marker(transit)).toHaveClass('h-5', 'bg-white');
+    expect(marker(transit).style.borderColor).not.toBe('');
+  });
+
   it('draws the car route standing in for transit along the road, dotted', async () => {
     const trip = buildTrip();
     const [a, b] = trip.sections[1]!.items;

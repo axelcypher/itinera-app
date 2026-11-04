@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import {
   shownPhotos,
   stageOfDay,
+  stayLabel,
   tripStages,
   type Item,
   type PresentedPhoto,
@@ -16,6 +17,7 @@ import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { formatCount, formatDateRange, formatDayHeader, formatDayShort, formatRating } from '../../lib/format';
 import { dayIndex, sectionColor, stageSummary } from '../../lib/sections';
 import { useMedia } from '../present/media';
+import { Marker } from '../trip/placeKinds';
 
 /** Own photos on a card; the last one leads to the rest. */
 const STRIP_SIZE = 6;
@@ -24,21 +26,7 @@ const GOOGLE_WIDTH = 400;
 const COVER_WIDTH = 1200;
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n} ${many}`);
-const timeLabel = (item: Item) =>
-  item.startTime ? (item.endTime ? `${item.startTime}–${item.endTime}` : `ab ${item.startTime}`) : null;
 const dayAnchor = (section: Section) => `tag-${section.id}`;
-
-function Marker({ color, number }: { color: string; number: number | null }) {
-  return (
-    <span
-      aria-hidden
-      className="mt-3 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-white text-xs font-bold text-white shadow-card"
-      style={{ backgroundColor: color }}
-    >
-      {number ?? <span className="h-2 w-2 rounded-full bg-white" />}
-    </span>
-  );
-}
 
 /** An own photo of the link; it disappears instead of showing a broken image. */
 function OwnThumbnail({ src }: { src: string }) {
@@ -107,15 +95,18 @@ function PlaceEntry({
 }) {
   const media = useMedia();
   const { place } = item;
-  const time = timeLabel(item);
+  const time = stayLabel(item);
   return (
     <li className="flex gap-3">
-      <Marker color={color} number={number} />
+      <Marker color={color} number={number} kind={item.placeKind} className={item.placeKind === 'transit' ? 'mt-3.5' : 'mt-3'} />
       <article className="min-w-0 flex-1 rounded-xl bg-white p-3 shadow-card sm:p-4">
         <div className="flex gap-3">
           <div className="min-w-0 flex-1">
             <h3 className="font-bold leading-snug">
               {number !== null && <span className="sr-only">{number}. </span>}
+              {item.placeKind === 'highlight' && (
+                <Star className="-mt-0.5 mr-1 inline h-4 w-4 fill-amber-400 text-amber-500" aria-label="Highlight" />
+              )}
               {place.name}
             </h3>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">

@@ -21,7 +21,7 @@ import { Button } from '../../components/ui/Button';
 import { api } from '../../lib/api';
 import { formatDateRange } from '../../lib/format';
 import { sectionColor, sectionLabel, shownLists } from '../../lib/sections';
-import { Marker } from './ItemCards';
+import { Marker } from './placeKinds';
 import { containerOf, DROP_PREFIX, moveAcross, moveWithin, type Containers } from './order';
 import { SectionBlock } from './SectionBlock';
 import { StageHeader } from './StageHeader';
