@@ -200,8 +200,11 @@ describe('MCP endpoint', () => {
     // Past the kept end, and clearing that end, as a transit station: the first is fine, the second refused.
     await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'transit' });
     expect((await call('update_item', { tripId: trip.id, itemId: tower.id, startTime: '12:00' })).isError).toBeFalsy();
+    const stored = () => t.db.prepare('SELECT start_time, end_time FROM items WHERE id = ?').get(tower.id);
+    expect(stored()).toEqual({ start_time: '12:00', end_time: '11:00' });
     const cleared = await call('update_item', { tripId: trip.id, itemId: tower.id, endTime: null });
     expect(cleared.content[0]!.text).toContain('Transit-Stationen haben keine Aufenthaltsdauer');
+    expect(stored()).toEqual({ start_time: '12:00', end_time: '11:00' });
     // Back to an ordinary place, the end before the start is no stay: it goes with the change of kind.
     const highlight = await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'highlight' });
     expect(highlight.data.item).toMatchObject({ placeKind: 'highlight', startTime: '12:00', myRating: 4 });

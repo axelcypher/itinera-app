@@ -200,7 +200,7 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
         {activeItem && activeSection && (
           <div className="flex items-center gap-3 rounded-xl bg-white p-3 shadow-pop">
             {activeItem.place ? (
-              <Marker color={sectionColor(trip, activeSection)} number={null} />
+              <Marker color={sectionColor(trip, activeSection)} number={null} kind={activeItem.placeKind} />
             ) : (
               <StickyNote className="h-4 w-4 text-amber-600" />
             )}
