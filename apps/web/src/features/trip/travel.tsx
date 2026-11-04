@@ -72,7 +72,10 @@ export const Dot = () => (
   </span>
 );
 
-/** A leg as every view words it: time and distance, each with its "ca." where it is only estimated. */
+/**
+ * A leg as the itinerary and the timeline word it: time and distance, each with its "ca." where it is
+ * only estimated (the print view words its legs in a line of its own).
+ */
 export interface LegSummary {
   duration: string;
   distance: string;
@@ -138,6 +141,7 @@ export function TravelLeg({
   const manual = legMinutes !== null;
   // A time entered by hand shows at once; after a reset the route's comes with the next answer.
   const stale = loading || (!manual && segment.manual);
+  // A time typed in counts at once, before the route answers with it.
   const { duration, distance, flight } = legSummary(
     { ...segment, manual, durationSeconds: manual ? legMinutes * 60 : segment.durationSeconds },
     from,

@@ -9,6 +9,7 @@ import { routeQueryOptions } from '../../../lib/queries';
 import { dayIndex, sectionColor, stageSummary } from '../../../lib/sections';
 import type { DayReservation } from '../dayReservations';
 import { Marker } from '../ItemCards';
+import { inScope, mapScope } from '../mapScope';
 import { LineBadge } from '../LineBadge';
 import { RESERVATION_INFO } from '../reservationTypes';
 import { rideTitle } from '../TransitRides';
@@ -53,11 +54,16 @@ function IconMarker({ color, children }: { color: string; children: ReactNode })
   );
 }
 
-/** "bis 17:15", or on another day "bis Sa 2.5. 08:00"; null for a stay (its end is the check-out's own row). */
+/**
+ * When a reservation that starts on this day ends: "bis 17:15", or on another day "bis Sa. 2.5. 08:00"
+ * (a flight over midnight). A lodging says so only for a stay within the day: a night's check-out has
+ * its own row on the day it happens.
+ */
 function untilLabel(entry: DayReservation, date: string): string | null {
   const { reservation } = entry;
-  if (entry.moment !== 'start' || reservation.type === 'lodging' || !reservation.endAt) return null;
+  if (entry.moment !== 'start' || !reservation.endAt) return null;
   const endDate = reservation.endAt.slice(0, 10);
+  if (reservation.type === 'lodging' && endDate !== date) return null;
   const endTime = reservation.endAt.slice(11, 16);
   const day = endDate === date ? '' : formatDayShort(endDate);
   return `bis ${[day, endTime].filter(Boolean).join(' ')}`;
@@ -123,12 +129,20 @@ function LegRow({ entry }: { entry: LegEntry }) {
  * A place: a click shows it on the map (and keeps the timeline), a double click or the plan button
  * opens it in the itinerary.
  */
-function PlaceRow({ entry, color }: { entry: PlaceEntry; color: string }) {
+function PlaceRow({ trip, dayId, entry, color }: { trip: TripDetail; dayId: string; entry: PlaceEntry; color: string }) {
   const ui = useTripUi();
   const setHovered = useSetHoveredItem();
   const { item, place } = entry;
   const selected = ui.selectedItemId === item.id;
   const openInPlan = () => ui.selectItem(item.id, { scroll: true });
+  const showOnMap = () => {
+    // The map cannot pan to a place its filter hides: it follows to the place's day (from a day filter)
+    // or shows everything (from a stage).
+    if (!inScope(mapScope(trip, ui.mapFilter), dayId)) {
+      ui.setMapFilter(ui.mapFilter?.kind === 'day' ? { kind: 'day', id: dayId } : null);
+    }
+    ui.selectItem(item.id);
+  };
   return (
     <Row time={item.startTime} marker={<Marker color={color} number={entry.number} />}>
       <div
@@ -140,7 +154,7 @@ function PlaceRow({ entry, color }: { entry: PlaceEntry; color: string }) {
         onMouseLeave={() => setHovered(null)}
       >
         <button
-          onClick={() => ui.selectItem(item.id)}
+          onClick={showOnMap}
           onDoubleClick={openInPlan}
           aria-pressed={selected}
           title="Auf der Karte zeigen · Doppelklick: im Reiseplan öffnen"
@@ -276,7 +290,7 @@ function DayTimeline({
           />
           {entries.map((entry) =>
             entry.kind === 'place' ? (
-              <PlaceRow key={entry.key} entry={entry} color={color} />
+              <PlaceRow key={entry.key} trip={trip} dayId={day.id} entry={entry} color={color} />
             ) : entry.kind === 'leg' ? (
               <LegRow key={entry.key} entry={entry} />
             ) : (

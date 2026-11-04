@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -331,6 +331,101 @@ describe('TimelineView', () => {
     expect(all).toHaveAttribute('aria-pressed', 'true');
     await user.click(all);
     expect(ui().mapSectionId).toBeNull();
+  });
+
+  it('lets the map follow a place its day filter hides, from a day or from a stage', async () => {
+    const { trip, tokyo, kyoto } = buildTrip();
+    const { ui } = renderView(trip, {});
+    const user = userEvent.setup();
+    const inari = kyoto.items[0]!;
+    await user.click(screen.getByRole('button', { name: 'Nur Tag 1 auf der Karte' }));
+    await user.click(screen.getByRole('button', { name: /^Fushimi Inari/, pressed: false }));
+    expect(ui().selectedItemId).toBe(inari.id);
+    expect(ui().mapFilter).toEqual({ kind: 'day', id: kyoto.id });
+
+    act(() => ui().setMapFilter({ kind: 'stage', id: tokyo.id }));
+    await user.click(screen.getByRole('button', { name: /^Fushimi Inari/, pressed: true }));
+    expect(ui().mapFilter).toBeNull();
+    // A place the filter shows leaves it alone.
+    act(() => ui().setMapFilter({ kind: 'stage', id: tokyo.id }));
+    await user.click(screen.getByRole('button', { name: /^Senso-ji/, pressed: false }));
+    expect(ui().mapFilter).toEqual({ kind: 'stage', id: tokyo.id });
+  });
+
+  it('shows a flight over midnight, a day room, a moving day without places and an empty day', async () => {
+    const days = ['2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04', '2026-06-05'].map((date) =>
+      section({ type: 'day', date, title: '' }),
+    );
+    const trip = makeTrip({
+      startDate: '2026-06-01',
+      endDate: '2026-06-05',
+      sections: days,
+      reservations: [
+        reservation({
+          id: 'flight',
+          type: 'flight',
+          title: 'JAL',
+          startAt: '2026-06-01T22:00',
+          endAt: '2026-06-02T06:30',
+          details: { flightNumber: 'JL 408' },
+        }),
+        reservation({
+          id: 'dayroom',
+          type: 'lodging',
+          title: 'Tageszimmer',
+          startAt: '2026-06-02T12:00',
+          endAt: '2026-06-02T16:00',
+        }),
+        reservation({
+          id: 'a',
+          type: 'lodging',
+          title: 'Hotel A',
+          startAt: '2026-06-02T18:00',
+          endAt: '2026-06-03T10:00',
+          place: place('Hotel A', 35.68, 139.76),
+        }),
+        reservation({
+          id: 'b',
+          type: 'lodging',
+          title: 'Hotel B',
+          startAt: '2026-06-03T15:00',
+          endAt: '2026-06-04T09:00',
+          place: place('Hotel B', 35.0, 135.76),
+        }),
+      ],
+    });
+    const move: SectionRoute = {
+      sectionId: days[2]!.id,
+      mode: 'TRANSIT',
+      segments: [],
+      start: null,
+      end: {
+        ...leg({ durationSeconds: 3 * 3600, distanceMeters: 450_000 }),
+        from: { type: 'lodging', id: 'a' },
+        to: { type: 'lodging', id: 'b' },
+      },
+    };
+    renderView(trip, { [days[2]!.id]: move });
+    const rowsOf = (number: number) =>
+      within(screen.getByRole('list', { name: `Ablauf Tag ${number}` }))
+        .getAllByRole('listitem')
+        .map((row) => row.textContent);
+
+    // The flight starts on its day with its arrival the next morning, and arrives there.
+    expect(rowsOf(1)).toEqual(['22:00AbflugJAL · JL 408bis Di. 2.6. 06:30']);
+    // A room for the day says when it ends; a night's check-out has its own row the next day.
+    expect(rowsOf(2)).toEqual(['06:30AnkunftJAL · JL 408', '12:00Check-inTageszimmerbis 16:00', '18:00Check-inHotel A']);
+    // Moving on without places: the way from one hotel to the next sits before the check-in.
+    expect(await screen.findByLabelText('Weg Hotel A → Hotel B: ÖPNV, 3 Std., 450 km')).toBeInTheDocument();
+    expect(rowsOf(3)).toEqual([
+      '10:00Check-outHotel A',
+      expect.stringContaining('von Hotel A zu Hotel B'),
+      '15:00Check-inHotel B',
+    ]);
+    expect(rowsOf(4)).toEqual(['09:00Check-outHotel B']);
+    const empty = screen.getByRole('region', { name: 'Tag 5 · Freitag, 5. Juni' });
+    expect(within(empty).getByText('Noch nichts geplant.')).toBeInTheDocument();
+    expect(within(empty).queryByRole('list')).not.toBeInTheDocument();
   });
 
   it('says so when the travel times cannot be had', async () => {
