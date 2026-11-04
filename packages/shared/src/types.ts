@@ -560,6 +560,8 @@ export interface VisitedPlace {
   lat: number;
   lng: number;
   kind: VisitedPlaceKind;
+  /** Only on a planned place the user marked as a highlight (left out otherwise). */
+  highlight?: true;
 }
 
 /** The answer of `GET /api/visited-places` (the contract with the owner's website, axelcypher/website#15). */

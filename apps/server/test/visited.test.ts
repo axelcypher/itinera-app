@@ -91,6 +91,20 @@ describe('GET /api/visited-places', () => {
     expect(response.body).not.toMatch(/Bel[ée]m|Café|Castelo|mock_|[0-9a-f]{8}-[0-9a-f]{4}/i);
   });
 
+  it('leaves out transit stations and marks highlights', async () => {
+    const tower = await addPlace(day('2026-05-01').id, 'mock_belem_tower');
+    const station = await addPlace(day('2026-05-01').id, 'mock_alfama');
+    await addPlace(day('2026-05-02').id, 'mock_castelo');
+    await client.patch(`/api/trips/${trip.id}/items/${tower}`, { placeKind: 'highlight' });
+    await client.patch(`/api/trips/${trip.id}/items/${station}`, { placeKind: 'transit' });
+    at('2026-06-01T12:00:00Z');
+    const response = await client.get('/api/visited-places?since=2026-04-01&until=2026-05-31');
+    expect((response.json() as VisitedPlaces).places).toEqual([
+      { date: '2026-05-01', lat: 38.6916, lng: -9.216, kind: 'place', highlight: true },
+      { date: '2026-05-02', lat: 38.7139, lng: -9.1335, kind: 'place' },
+    ]);
+  });
+
   it('takes since and until as inclusive bounds', async () => {
     await addPlace(day('2026-05-01').id, 'mock_belem_tower');
     await addPlace(day('2026-05-02').id, 'mock_castelo');
