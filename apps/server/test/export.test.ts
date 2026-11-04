@@ -258,9 +258,13 @@ describe('trip export', () => {
     const alfama = trip.sections.find((s) => s.type === 'day')!.items[1]!;
     await client.patch(`/api/trips/${trip.id}/items/${alfama.id}`, { startTime: '12:00', endTime: '14:00' });
     await client.patch(`/api/trips/${trip.id}/items/${alfama.id}`, { placeKind: 'transit' });
-    const event = parseEvents(tripToIcs(await reload())).get('Alfama')!;
+    const ics = tripToIcs(await reload());
+    const event = parseEvents(ics).get('Alfama')!;
     expect(utc(event.startDate)).toBe('2026-05-01T11:00:00.000Z');
-    expect(utc(event.endDate)).toBe('2026-05-01T11:00:00.000Z');
+    // RFC 5545: an end must lie after the start, so a moment has none.
+    const vevent = ics.split('BEGIN:VEVENT').find((e) => e.includes('SUMMARY:Alfama'))!;
+    expect(vevent).toContain('DTSTART:20260501T110000Z');
+    expect(vevent).not.toContain('DTEND');
   });
 
   it('ends an item after midnight when its end is before its start', () => {

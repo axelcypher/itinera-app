@@ -135,6 +135,10 @@ describe('PlaceCard', () => {
     await user.type(time, '10:05');
     await user.click(screen.getByRole('button', { name: 'Speichern' }));
     expect(updateItem).toHaveBeenLastCalledWith(start.id, { startTime: '10:05' });
+
+    await user.click(screen.getByRole('button', { name: '10:05' }));
+    await user.click(screen.getByRole('button', { name: 'Entfernen' }));
+    expect(updateItem).toHaveBeenLastCalledWith(start.id, { startTime: null });
   });
 
   it('hides its place from the map and shows it again, marked in the plan meanwhile', async () => {

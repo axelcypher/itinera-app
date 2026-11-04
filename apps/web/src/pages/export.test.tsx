@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { TripDetail } from '@itinera/shared';
+import type { Item, TripDetail } from '@itinera/shared';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { ToastProvider } from '../components/ui/Toast';
 import { ExportMenu } from '../features/trip/ExportMenu';
@@ -267,6 +267,25 @@ describe('PrintPage', () => {
     expect(screen.getByText('LX Factory')).toBeInTheDocument();
     expect(screen.getByText('Reisepass')).toBeInTheDocument();
     expect(screen.getByText(/Ausgegeben 195 € von 800 €/)).toBeInTheDocument();
+  });
+
+  it('prints a highlight larger with a star and a transit station on one line, without its kept end', async () => {
+    const trip = buildTrip();
+    const day = trip.sections[2]!;
+    const [a, b] = day.items as [Item, Item];
+    day.items = [
+      { ...a, placeKind: 'highlight' },
+      { ...b, placeKind: 'transit', startTime: '12:00', endTime: '12:40', notes: 'Gleis 3\nRichtung Belém' },
+      ...day.items.slice(2),
+    ];
+    renderAt(`/trips/${trip.id}/print`, trip);
+    const dayBlock = screen.getByRole('heading', { name: /Tag 1 · Freitag, 1\. Mai/ }).closest('section')!;
+    expect(within(dayBlock).getByText('1. ★ Castelo de São Jorge')).toHaveClass('text-lg');
+    const line = within(dayBlock).getByText(/^2\. Alfama/);
+    expect(line).toHaveTextContent(/^2\. Alfama · Umstieg · Gleis 3$/);
+    expect(line).toHaveClass('truncate');
+    expect(within(dayBlock).getByText('12:00')).toBeInTheDocument();
+    expect(within(dayBlock).queryByText(/12:40/)).not.toBeInTheDocument();
   });
 
   it('heads the days of a stage with its name', async () => {

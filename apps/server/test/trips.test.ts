@@ -129,6 +129,13 @@ describe('trips', () => {
       'Transit-Stationen haben keine Aufenthaltsdauer (nur eine Zeit)',
     );
     expect((await patch(id, { rating: 5 })).json().message).toBe('Transit-Stationen werden nicht bewertet');
+    // Not even cleared: the kept end is left alone, and removing the time takes only the time.
+    expect((await patch(id, { startTime: null, endTime: null })).json().message).toBe(
+      'Transit-Stationen haben keine Aufenthaltsdauer (nur eine Zeit)',
+    );
+    const untimed = (await patch(id, { startTime: null })).json() as TripMutationResult;
+    expect(item(untimed, id)).toMatchObject({ startTime: null, endTime: '11:00' });
+    await patch(id, { startTime: '10:00' });
     // Moving its time past the kept end leaves that end alone: it is no stay while the place is transit.
     const later = (await patch(id, { startTime: '10:30' })).json() as TripMutationResult;
     expect(item(later, id)).toMatchObject({ startTime: '10:30', endTime: '11:00' });

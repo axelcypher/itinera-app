@@ -339,7 +339,8 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const patch = parse(updateItemSchema, request.body);
     if (patch.placeKind && !item.place) throw badRequest('Eine Art haben nur Orte');
     const transit = isTransit(patch.placeKind ?? item.placeKind);
-    if (transit && patch.endTime) throw badRequest(NO_STAY);
+    // Not even clearing it: the end a transit station kept is left alone until it is an ordinary place again.
+    if (transit && patch.endTime !== undefined) throw badRequest(NO_STAY);
     if (transit && patch.rating) throw badRequest('Transit-Stationen werden nicht bewertet');
     const start = patch.startTime === undefined ? item.startTime : patch.startTime;
     const end = patch.endTime === undefined ? item.endTime : patch.endTime;

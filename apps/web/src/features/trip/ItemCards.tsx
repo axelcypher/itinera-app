@@ -189,7 +189,8 @@ function TimeChip({ item, actions }: { item: Item; actions: TripActions }) {
               variant="ghost"
               size="sm"
               onClick={() => {
-                void actions.updateItem(item.id, { startTime: null, endTime: null });
+                // A transit station loses only its time; the end it kept stays, unseen.
+                void actions.updateItem(item.id, transit ? { startTime: null } : { startTime: null, endTime: null });
                 close();
               }}
             >

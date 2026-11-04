@@ -197,6 +197,15 @@ describe('MCP endpoint', () => {
       endTime: '11:00',
       myRating: 4,
     });
+    // Past the kept end, and clearing that end, as a transit station: the first is fine, the second refused.
+    await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'transit' });
+    expect((await call('update_item', { tripId: trip.id, itemId: tower.id, startTime: '12:00' })).isError).toBeFalsy();
+    const cleared = await call('update_item', { tripId: trip.id, itemId: tower.id, endTime: null });
+    expect(cleared.content[0]!.text).toContain('Transit-Stationen haben keine Aufenthaltsdauer');
+    // Back to an ordinary place, the end before the start is no stay: it goes with the change of kind.
+    const highlight = await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'highlight' });
+    expect(highlight.data.item).toMatchObject({ placeKind: 'highlight', startTime: '12:00', myRating: 4 });
+    expect(highlight.data.item.endTime).toBeUndefined();
     expect((await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'wichtig' })).isError).toBe(true);
   });
 
