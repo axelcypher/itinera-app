@@ -1,10 +1,13 @@
 import { Fragment, useEffect } from 'react';
+import clsx from 'clsx';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import {
   isFlightEstimate,
+  isTransit,
   reservationDetailLines,
   stageOfDay,
+  stayEnd,
   tripStages,
   type Item,
   type PlaceSnapshot,
@@ -44,7 +47,10 @@ export function PrintPage() {
 /** A reservation's own zone after its time ("07:10 (Europe/Berlin)"); none means the trip's. */
 const zoneNote = (zone: string | undefined) => (zone ? ` (${zone})` : '');
 
-const timeLabel = (item: Item) => (item.startTime ? (item.endTime ? `${item.startTime}–${item.endTime}` : item.startTime) : '');
+const timeLabel = (item: Item) => {
+  const end = stayEnd(item);
+  return item.startTime ? (end ? `${item.startTime}–${end}` : item.startTime) : '';
+};
 
 function ReservationLine({ entry }: { entry: DayReservation }) {
   return (
@@ -128,13 +134,34 @@ function DayBlock({ trip, section, number, inStage }: { trip: TripDetail; sectio
               );
             }
             placeNumber++;
+            if (isTransit(item)) {
+              // A station only passed through: one quiet line, its notes after the name.
+              return (
+                <li key={item.id} className="print-avoid-break py-0.5 text-sm text-ink-muted">
+                  <div className="flex gap-3">
+                    <span className="w-24 shrink-0">{timeLabel(item)}</span>
+                    <p className="min-w-0">
+                      {placeNumber}. {item.place.name} <span className="text-xs">· Umstieg</span>
+                      {item.notes && <span className="whitespace-pre-line text-ink"> · {item.notes}</span>}
+                    </p>
+                  </div>
+                  {leg && (
+                    <p className="mt-0.5 pl-[6.75rem] text-xs">
+                      ↓ {legLine(leg, item.place, section.items.find((i) => i.id === leg.toItemId)?.place ?? item.place)}
+                    </p>
+                  )}
+                </li>
+              );
+            }
+            const highlight = item.placeKind === 'highlight';
             return (
-              <li key={item.id} className="print-avoid-break py-1">
+              <li key={item.id} className={clsx('print-avoid-break py-1', highlight && '-ml-3 border-l-4 border-amber-400 pl-2')}>
                 <div className="flex gap-3">
                   <span className="w-24 shrink-0 text-sm font-semibold">{timeLabel(item)}</span>
                   <div className="min-w-0">
-                    <p className="font-bold">
-                      {placeNumber}. {item.place.name}
+                    <p className={clsx('font-bold', highlight && 'text-lg')}>
+                      {placeNumber}. {highlight && <span aria-label="Highlight">★ </span>}
+                      {item.place.name}
                     </p>
                     <p className="text-xs text-ink-muted">
                       {[item.place.category, item.place.address].filter(Boolean).join(' · ')}
@@ -258,7 +285,10 @@ function PrintDocument({ trip }: { trip: TripDetail }) {
                   <li key={item.id}>
                     {item.place ? (
                       <>
-                        <span className="font-semibold">{item.place.name}</span>
+                        <span className={item.placeKind === 'transit' ? 'text-ink-muted' : 'font-semibold'}>
+                          {item.placeKind === 'highlight' && '★ '}
+                          {item.place.name}
+                        </span>
                         {item.place.address && <span className="text-ink-muted"> · {item.place.address}</span>}
                         {item.notes && <span className="block whitespace-pre-line">{item.notes}</span>}
                       </>

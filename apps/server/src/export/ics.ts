@@ -4,6 +4,7 @@ import {
   RESERVATION_TYPE_LABELS,
   reservationDetailLines,
   reservationZones,
+  stayEnd,
   zonedToUtc,
   type Item,
   type Reservation,
@@ -122,6 +123,8 @@ function eventLines(event: IcsEvent, dtstamp: string, revision: { sequence: numb
 }
 
 const DEFAULT_MINUTES = 60;
+/** A transit station has no stay: a short slot to change trains in, not an hour. */
+const TRANSIT_MINUTES = 15;
 const SUMMARY_LENGTH = 120;
 /** SEQUENCE counts seconds from here: rises with every saved change and fits 32 bits until 2088. */
 const SEQUENCE_EPOCH = Date.UTC(2020, 0, 1);
@@ -139,10 +142,11 @@ export interface IcsOptions {
 function itemEvent(trip: TripDetail, date: string, item: Item, zone: string | null): IcsEvent | null {
   if (!item.startTime) return null;
   // An end before the start is on the next day (a night train 22:00–01:00).
+  const endTime = stayEnd(item);
   const end =
-    item.endTime && item.endTime !== item.startTime
-      ? { date: item.endTime > item.startTime ? date : addDays(date, 1), time: item.endTime, zone }
-      : { ...plusMinutes(date, item.startTime, DEFAULT_MINUTES), zone };
+    endTime && endTime !== item.startTime
+      ? { date: endTime > item.startTime ? date : addDays(date, 1), time: endTime, zone }
+      : { ...plusMinutes(date, item.startTime, item.placeKind === 'transit' ? TRANSIT_MINUTES : DEFAULT_MINUTES), zone };
   let summary: string;
   let text: string;
   if (item.place) {
