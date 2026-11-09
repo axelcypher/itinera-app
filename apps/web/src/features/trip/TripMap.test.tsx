@@ -592,8 +592,9 @@ describe('TripMap', () => {
     expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
   });
 
-  describe('with the statistics open', () => {
-    const toggleStats = () => userEvent.setup().click(screen.getByRole('button', { name: 'Statistiken' }));
+  describe('with the statistics page open', () => {
+    /** Opens the statistics page in the left pane, or goes back to the plan, as the left rail does. */
+    const toggleStats = () => act(() => ui.setView(ui.view === 'stats' ? 'plan' : 'stats'));
     /** Two days; the first one's leg is drawn as a line. */
     const twoDays = () => {
       const trip = buildTrip();
@@ -635,10 +636,10 @@ describe('TripMap', () => {
       expect(screen.queryByRole('button', { name: 'Im Plan zeigen' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'POI anklicken' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Ansicht anpassen' })).not.toBeInTheDocument();
-      // What stays: the numbers, the toggle, the day chips (and Google's zoom buttons).
+      // What stays: the numbers and the day chips (and Google's zoom buttons); the page is closed in the left pane.
       expect(screen.getByRole('region', { name: 'Statistiken' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Statistiken' })).toHaveAttribute('aria-pressed', 'true');
       expect(screen.getByRole('button', { name: 'Tag 2' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Statistiken' })).not.toBeInTheDocument();
 
       // A raster map in greys, without the map ID (whose cloud style would win) and without Google's places;
       // zooming in fractions like the vector map, so switching does not change the zoom by a step.
@@ -668,7 +669,7 @@ describe('TripMap', () => {
       const chips = screen.getByRole('group', { name: 'Auf der Karte zeigen' });
       const layers = () => [screen.getByTestId('trip-planner'), screen.getByTestId('trip-stats')].map((m) => m.parentElement!);
       expect(chips).toHaveClass('z-10');
-      expect(screen.getByRole('button', { name: 'Statistiken' }).parentElement).toHaveClass('z-10');
+      expect(screen.getByRole('button', { name: 'Ansicht anpassen' })).toHaveClass('z-10');
       await toggleStats();
       // The maps' layers have no z-index of their own, and come before the chips in the page.
       for (const layer of layers()) {
@@ -736,22 +737,6 @@ describe('TripMap', () => {
       // Selecting on the planner map pans as before.
       act(() => ui.selectItem(castelo!.id));
       expect(fakeMap.panTo).toHaveBeenLastCalledWith({ lat: 38.71, lng: -9.13 });
-    });
-
-    it('open since the last visit: only the statistics map is made, fitted once; the planner map starts where it was left', async () => {
-      window.localStorage.setItem('itinera.map.stats', '1');
-      renderMap(twoDays());
-      await waitFor(() => expect(statsMap.fitBounds).toHaveBeenCalledTimes(1));
-      expect(mapProps.has('trip-planner')).toBe(false);
-      expect(screen.queryByRole('button', { name: /^Marker / })).not.toBeInTheDocument();
-
-      statsMap.getCenter.mockReturnValue({ toJSON: () => ({ lat: 38.75, lng: -9.2 }) });
-      await toggleStats();
-      expect(mapProps.get('trip-planner')).toMatchObject({ defaultCenter: { lat: 38.75, lng: -9.2 }, defaultZoom: 14 });
-      expect(fakeMap.moveCamera).not.toHaveBeenCalled();
-      expect(fakeMap.fitBounds).not.toHaveBeenCalled();
-      expect(statsMap.fitBounds).toHaveBeenCalledTimes(1);
-      expect(screen.getByRole('button', { name: 'Marker Castelo' })).toBeInTheDocument();
     });
   });
 });
