@@ -50,6 +50,10 @@ export function placeIdsInTrip(trip: TripDetail): Set<string> {
   return ids;
 }
 
+/** A day of the trip: a day section, which always has its date. */
+export type Day = Section & { date: string };
+export const isDay = (section: Section): section is Day => section.type === 'day' && !!section.date;
+
 /**
  * The numbers a day's places carry in the plan, on the map, in the timeline and the filter view: every
  * place counts in its order, whether it is hidden on the map, a transit station or filtered out.

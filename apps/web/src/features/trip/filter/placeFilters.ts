@@ -1,6 +1,5 @@
 import { hasPlace, isRestaurant, type Item, type PlaceSnapshot, type TripDetail } from '@itinera/shared';
-import { placeNumbers } from '../../../lib/sections';
-import { isDay, type Day } from '../timeline/TimelineView';
+import { isDay, placeNumbers, type Day } from '../../../lib/sections';
 
 /**
  * What the places of a trip can be filtered by: the restaurant mark and each kind of station (PLACE_KINDS),

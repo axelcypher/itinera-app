@@ -21,7 +21,10 @@ function findPlace(trip: TripDetail, itemId: string): { item: Item & { place: Pl
   return null;
 }
 
-/** Whether Escape belongs to something else: a field being edited, an open menu or a dialog. */
+/**
+ * Whether Escape belongs to something else: a field being edited, an open menu or a dialog. Not all of
+ * them mark the key as handled (a dialog closes on it from its own listener), so they are asked for too.
+ */
 const escapeTaken = (event: KeyboardEvent) =>
   event.defaultPrevented ||
   document.querySelector('[role="dialog"]') !== null ||

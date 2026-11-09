@@ -8,7 +8,6 @@ import {
   isTransit,
   stayEnd,
   type Reservation,
-  type Section,
   type SectionRoute,
   type TripDetail,
   type TripStage,
@@ -16,7 +15,7 @@ import {
 import { IconButton } from '../../../components/ui/Button';
 import { formatDateRange, formatDayHeader, formatDayShort, formatDistance, formatDuration } from '../../../lib/format';
 import { routeQueryOptions } from '../../../lib/queries';
-import { dayIndex, sectionColor, stageSummary } from '../../../lib/sections';
+import { dayIndex, isDay, sectionColor, stageSummary, type Day } from '../../../lib/sections';
 import type { DayReservation } from '../dayReservations';
 import { inScope, mapScope } from '../mapScope';
 import { LineBadge } from '../LineBadge';
@@ -28,11 +27,8 @@ import { Dot, fallbackLabel, FLIGHT_ESTIMATE_LABEL, FLIGHT_ESTIMATE_TITLE, legSu
 import { useSetHoveredItem, useTripUi } from '../TripUi';
 import { tripTimelineDay, type TripTimelineEntry } from './tripTimeline';
 
-export type Day = Section & { date: string };
 type LegEntry = Extract<TripTimelineEntry, { kind: 'leg' }>;
 type PlaceEntry = Extract<TripTimelineEntry, { kind: 'place' }>;
-
-export const isDay = (s: Section): s is Day => s.type === 'day' && !!s.date;
 
 /** A row of the day: the time on the left, the marker on the day's line, the content on the right. */
 function Row({ time, marker, children }: { time?: string | null; marker?: ReactNode; children: ReactNode }) {

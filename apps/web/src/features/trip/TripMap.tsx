@@ -479,10 +479,10 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     for (const section of trip.sections) {
       if (!inScope(scope, section.id)) continue;
       // Hidden and filtered places count all the same, so the markers keep the numbers the plan shows.
-      const numbers = placeNumbers(section);
+      const numbers = section.type === 'day' ? placeNumbers(section) : null;
       for (const item of section.items) {
         if (!item.place || item.hiddenOnMap || !passesFilters(item, filters)) continue;
-        const number = section.type === 'day' ? (numbers.get(item.id) ?? null) : null;
+        const number = numbers?.get(item.id) ?? null;
         result.push({
           itemId: item.id,
           sectionId: section.id,
