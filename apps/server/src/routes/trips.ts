@@ -7,6 +7,7 @@ import {
   effectiveLegMode,
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
+  hasFoodRating,
   hasPlace,
   isTransit,
   lodgingLegs,
@@ -319,10 +320,9 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     if (input.type === 'place' && input.startTime && input.endTime && input.endTime < input.startTime) {
       throw badRequest('Endzeit liegt vor der Startzeit');
     }
-    if (input.type === 'place' && input.placeKind && isTransit(input.placeKind) && input.endTime) throw badRequest(NO_STAY);
-    if (input.type === 'place' && input.placeKind && isTransit(input.placeKind) && input.restaurant) {
-      throw badRequest(NO_TRANSIT_RESTAURANT);
-    }
+    const transitPlace = input.type === 'place' && !!input.placeKind && isTransit(input.placeKind);
+    if (transitPlace && input.endTime) throw badRequest(NO_STAY);
+    if (transitPlace && input.restaurant) throw badRequest(NO_TRANSIT_RESTAURANT);
     const item =
       input.type === 'place'
         ? ctx.trips.createItem(trip.id, section.id, {
@@ -349,7 +349,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     if (transit && patch.endTime !== undefined) throw badRequest(NO_STAY);
     if (transit && patch.rating) throw badRequest(NO_TRANSIT_RATING);
     // Food stars are given, not only cleared: clearing is allowed wherever stars are kept, unseen.
-    const foodRated = Object.values(patch.foodRating ?? {}).some((stars) => stars !== null);
+    const foodRated = hasFoodRating(patch.foodRating ?? {});
     if ((patch.restaurant || foodRated) && !item.place) throw badRequest('Restaurants gibt es nur unter den Orten');
     if (transit && patch.restaurant) throw badRequest(NO_TRANSIT_RESTAURANT);
     if (transit && foodRated) throw badRequest(NO_TRANSIT_RATING);

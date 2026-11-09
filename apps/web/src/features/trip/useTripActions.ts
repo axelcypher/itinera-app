@@ -45,6 +45,13 @@ export function patchedLegChoice(choice: LodgingLegChoice, patch: LodgingLegPatc
   return next;
 }
 
+/** An item after a change, as the server stores it: the food's criteria change one at a time, the others stay. */
+export const patchedItem = (item: Item, patch: UpdateItemInput): Item => ({
+  ...item,
+  ...patch,
+  foodRating: { ...item.foodRating, ...patch.foodRating },
+});
+
 /** The trip edits used across the planner, each applied optimistically where that is safe. */
 export function useTripActions(tripId: string) {
   const mutate = useTripMutation(tripId);
@@ -80,13 +87,7 @@ export function useTripActions(tripId: string) {
       updateItem: (itemId: string, patch: UpdateItemInput) => {
         optimistic((t) => ({
           ...t,
-          sections: t.sections.map((s) => ({
-            ...s,
-            // The food's criteria change one at a time: the others stay.
-            items: s.items.map((i) =>
-              i.id === itemId ? { ...i, ...patch, foodRating: { ...i.foodRating, ...patch.foodRating } } : i,
-            ),
-          })),
+          sections: t.sections.map((s) => ({ ...s, items: s.items.map((i) => (i.id === itemId ? patchedItem(i, patch) : i)) })),
         }));
         return mutate(() => api.updateItem(tripId, itemId, patch));
       },

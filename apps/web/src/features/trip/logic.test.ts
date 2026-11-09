@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { item, section, trip as makeTrip } from '../../test/fixtures';
 import { budgetLines, sum, totalsByCategory } from './budget';
 import { applyContainers, changedSections, moveToSection, toContainers } from './order';
+import { patchedItem } from './useTripActions';
 
 describe('drag-and-drop order', () => {
   const list = section({ type: 'list' });
@@ -112,5 +113,14 @@ describe('budget', () => {
 
   it('groups totals by category, largest first', () => {
     expect(totalsByCategory(budgetLines(trip)).map((t) => t.category)).toEqual(['lodging', 'transport']);
+  });
+});
+
+describe('patchedItem', () => {
+  it('changes a restaurant’s food one criterion at a time, as the server does', () => {
+    const rated = item('day', { restaurant: true, foodRating: { taste: 5, service: 3, ambience: null, value: null } });
+    const next = patchedItem(patchedItem(rated, { foodRating: { ambience: 4 } }), { foodRating: { service: null } });
+    expect(next.foodRating).toEqual({ taste: 5, service: null, ambience: 4, value: null });
+    expect(patchedItem(rated, { rating: 2 })).toMatchObject({ rating: 2, foodRating: rated.foodRating });
   });
 });

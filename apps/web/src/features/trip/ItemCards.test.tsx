@@ -10,7 +10,7 @@ import { keys } from '../../lib/queries';
 import { item, place, section, trip as makeTrip } from '../../test/fixtures';
 import { PlaceCard } from './ItemCards';
 import { TripUiProvider } from './TripUi';
-import type { TripActions } from './useTripActions';
+import { patchedItem, type TripActions } from './useTripActions';
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -46,7 +46,7 @@ function renderCard(
   function Harness() {
     const [current, setCurrent] = useState<Item>(start);
     updateItem.mockImplementation(async (_id: string, patch: UpdateItemInput) => {
-      setCurrent((i) => ({ ...i, ...patch, foodRating: { ...i.foodRating, ...patch.foodRating } }) as Item);
+      setCurrent((i) => patchedItem(i, patch));
       return { trip };
     });
     const actions = { updateItem } as unknown as TripActions;
@@ -139,7 +139,7 @@ describe('PlaceCard', () => {
     expect(updateItem).toHaveBeenLastCalledWith(start.id, { foodRating: { service: 2 } });
     // Without own stars the overall rating is the food's mean: shown, but not chosen.
     const overall = screen.getByRole('radiogroup', { name: 'Deine Bewertung für Taberna, ohne sie Ø 3,5 aus dem Essen' });
-    expect(screen.getByText('Essen Ø 3,5')).toBeInTheDocument();
+    expect(screen.getByText('Ø 3,5 aus dem Essen')).toBeInTheDocument();
     expect(within(overall).queryByRole('radio', { checked: true })).not.toBeInTheDocument();
     await user.click(within(overall).getByRole('radio', { name: '2 Sterne' }));
     expect(updateItem).toHaveBeenLastCalledWith(start.id, { rating: 2 });
@@ -153,6 +153,13 @@ describe('PlaceCard', () => {
     expect(updateItem).toHaveBeenLastCalledWith(start.id, { restaurant: true });
     expect(screen.getByRole('group', { name: 'Essen in Cervejaria Ramiro' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Essen bewerten' })).not.toBeInTheDocument();
+  });
+
+  it('shows the food matrix of a restaurant rated overall only, even before its day', () => {
+    const { start, trip } = dayWith({ place: place('Taberna'), restaurant: true, rating: 4 });
+    renderCard(start, trip, { date: '2026-05-01' });
+    expect(screen.getByRole('radiogroup', { name: 'Deine Bewertung für Taberna' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Essen in Taberna' })).toBeInTheDocument();
   });
 
   it('keeps a transit station no restaurant, its stored mark unseen', async () => {

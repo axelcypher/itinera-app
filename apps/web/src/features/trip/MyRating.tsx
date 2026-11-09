@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Star } from 'lucide-react';
 import clsx from 'clsx';
-import { effectiveRating, foodAverage, MAX_RATING, type Item } from '@itinera/shared';
+import { effectiveRating, foodAverage, MAX_RATING, ratingFromFood, type Item } from '@itinera/shared';
 import { formatRating } from '../../lib/format';
 
 const STARS = Array.from({ length: MAX_RATING }, (_, i) => i + 1);
@@ -77,11 +77,11 @@ export function MyRating({
   onChange: (rating: number | null) => void;
 }) {
   const foodMean = foodAverage(item);
-  const fromFood = item.rating === null && foodMean !== null;
+  const fromFood = ratingFromFood(item);
   const mean = foodMean === null ? '' : formatRating(foodMean);
   return (
     <div className="mt-1.5 flex items-center gap-1.5 text-xs text-ink-muted">
-      <span aria-hidden>{item.rating !== null ? 'Deine Bewertung' : fromFood ? `Essen Ø ${mean}` : 'Bewerten'}</span>
+      <span aria-hidden>{item.rating !== null ? 'Deine Bewertung' : fromFood ? `Ø ${mean} aus dem Essen` : 'Bewerten'}</span>
       <StarRow
         value={effectiveRating(item)}
         derived={fromFood}

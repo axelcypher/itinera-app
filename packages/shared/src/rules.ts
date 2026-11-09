@@ -1,6 +1,7 @@
 import {
   FOOD_CRITERIA,
   RESERVATION_DETAIL_FIELDS,
+  type FoodRating,
   RESERVATION_ZONE_KEYS,
   type Item,
   type ItemType,
@@ -41,6 +42,10 @@ export const countsAsPlace = <T extends Pick<Item, 'placeKind'> & { place: Place
 /** Whether a place is a restaurant: marked as one and no transit station (where nothing is rated). */
 export const isRestaurant = (item: Pick<Item, 'placeKind' | 'restaurant'>): boolean => item.restaurant && !isTransit(item);
 
+/** Whether any criterion has stars (in a whole rating or in a change of some criteria, where null clears one). */
+export const hasFoodRating = (rating: Partial<FoodRating>): boolean =>
+  Object.values(rating).some((stars) => typeof stars === 'number');
+
 /** The mean of a restaurant's rated criteria; null for no restaurant or none rated yet. */
 export function foodAverage(item: Pick<Item, 'placeKind' | 'restaurant' | 'foodRating'>): number | null {
   if (!isRestaurant(item)) return null;
@@ -58,6 +63,10 @@ export function effectiveRating(item: Pick<Item, 'placeKind' | 'rating' | 'resta
   const mean = foodAverage(item);
   return mean === null ? null : Math.round(mean);
 }
+
+/** Whether a place's rating is its food's mean: a restaurant with food stars but none of the user's own overall. */
+export const ratingFromFood = (item: Pick<Item, 'placeKind' | 'rating' | 'restaurant' | 'foodRating'>): boolean =>
+  item.rating === null && foodAverage(item) !== null;
 
 /** A place's name as maps and printouts show it: a highlight with a star in front. */
 export const markedName = (name: string, kind: PlaceKind): string => (kind === 'highlight' ? `★ ${name}` : name);

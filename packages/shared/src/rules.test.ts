@@ -4,13 +4,15 @@ import {
   effectiveRating,
   firstLine,
   foodAverage,
+  hasFoodRating,
   isRestaurant,
   isTransit,
   markedName,
+  ratingFromFood,
   stayEnd,
   stayLabel,
 } from './rules';
-import type { FoodRating } from './types';
+import { NO_FOOD_RATING, type FoodRating } from './types';
 
 describe('place kinds', () => {
   const times = { startTime: '10:00', endTime: '11:30' };
@@ -49,13 +51,7 @@ describe('place kinds', () => {
 });
 
 describe('restaurants', () => {
-  const food = (rating: Partial<FoodRating>): FoodRating => ({
-    taste: null,
-    service: null,
-    ambience: null,
-    value: null,
-    ...rating,
-  });
+  const food = (rating: Partial<FoodRating>): FoodRating => ({ ...NO_FOOD_RATING, ...rating });
   const restaurant = {
     placeKind: 'normal' as const,
     restaurant: true,
@@ -66,6 +62,7 @@ describe('restaurants', () => {
   it('takes the mean of the rated criteria as the overall stars, rounded to whole ones', () => {
     expect(foodAverage(restaurant)).toBe(4);
     expect(effectiveRating(restaurant)).toBe(4);
+    expect(ratingFromFood(restaurant)).toBe(true);
     const halfway = { ...restaurant, foodRating: food({ taste: 4, service: 3 }) };
     expect(foodAverage(halfway)).toBe(3.5);
     expect(effectiveRating(halfway)).toBe(4);
@@ -73,6 +70,7 @@ describe('restaurants', () => {
 
   it('lets the own overall rating win over the food', () => {
     expect(effectiveRating({ ...restaurant, rating: 2 })).toBe(2);
+    expect(ratingFromFood({ ...restaurant, rating: 2 })).toBe(false);
   });
 
   it('counts the food only while the place is a restaurant, and never at a transit station', () => {
@@ -83,5 +81,11 @@ describe('restaurants', () => {
     expect(foodAverage(transit)).toBeNull();
     expect(effectiveRating({ ...transit, rating: 5 })).toBeNull();
     expect(isRestaurant({ placeKind: 'highlight', restaurant: true })).toBe(true);
+  });
+
+  it('tells whether any criterion has stars, a cleared one counting as none', () => {
+    expect(hasFoodRating(NO_FOOD_RATING)).toBe(false);
+    expect(hasFoodRating({ service: null })).toBe(false);
+    expect(hasFoodRating({ service: null, value: 2 })).toBe(true);
   });
 });

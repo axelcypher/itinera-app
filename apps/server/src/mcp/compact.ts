@@ -12,6 +12,7 @@ import {
   isRestaurant,
   lodgingLegs,
   ownShare,
+  ratingFromFood,
   RESERVATION_EXPENSE_CATEGORIES,
   sectionLodgings,
   stayEnd,
@@ -128,7 +129,7 @@ export function compactItem(item: Item, nextPlaceId: string | null | undefined, 
     foodRating: Object.keys(food).length > 0 ? food : null,
     // The user's own stars (the place's `rating` is Google's); a restaurant without them has its food's mean.
     myRating: effectiveRating(item),
-    myRatingFromFood: item.rating === null && effectiveRating(item) !== null,
+    myRatingFromFood: ratingFromFood(item),
     photoCount: photoCount || null,
   });
 }

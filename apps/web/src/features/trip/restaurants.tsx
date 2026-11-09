@@ -3,8 +3,22 @@ import { activityGroup, FOOD_CRITERIA, FOOD_CRITERION_LABELS, type FoodRating, t
 import type { MenuItem } from '../../components/ui/Menu';
 import { StarRow } from './MyRating';
 
-/** Whether Google files a place among those to eat at (by its category): its food is offered to be rated. */
-export const looksLikeRestaurant = (category: string | null): boolean => activityGroup(category) === 'food';
+/**
+ * Next to the stars of a place that is no restaurant: where Google files it among those to eat at (by
+ * its category), an offer to rate its food, which marks it as a restaurant.
+ */
+export function RateFoodOffer({ category, onAccept }: { category: string | null; onAccept: () => void }) {
+  if (activityGroup(category) !== 'food') return null;
+  return (
+    <button
+      type="button"
+      onClick={onAccept}
+      className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline"
+    >
+      <UtensilsCrossed className="h-3 w-3" aria-hidden /> Essen bewerten
+    </button>
+  );
+}
 
 /** The small word under a restaurant's name, next to the kind's. */
 export function RestaurantBadge() {

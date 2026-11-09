@@ -14,12 +14,11 @@ import {
   StickyNote,
   Star,
   Trash2,
-  UtensilsCrossed,
   Wallet,
 } from 'lucide-react';
 import clsx from 'clsx';
 import type { Item, TripDetail } from '@itinera/shared';
-import { firstLine, isRestaurant, isTransit, ownShare, sectionAccepts, stayEnd, stayLabel } from '@itinera/shared';
+import { firstLine, hasFoodRating, isRestaurant, isTransit, ownShare, sectionAccepts, stayEnd, stayLabel } from '@itinera/shared';
 import { Button, IconButton } from '../../components/ui/Button';
 import { InlineText } from '../../components/ui/InlineText';
 import { Menu, type MenuItem } from '../../components/ui/Menu';
@@ -35,7 +34,7 @@ import { MyRating } from './MyRating';
 import { PlaceDetailsPanel } from './PlaceDetailsPanel';
 import { PlacePhotoStrip } from './PlacePhotos';
 import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge, placeKindMenu } from './placeKinds';
-import { FoodRatingMatrix, looksLikeRestaurant, RestaurantBadge, restaurantMenuItem } from './restaurants';
+import { FoodRatingMatrix, RateFoodOffer, RestaurantBadge, restaurantMenuItem } from './restaurants';
 import { anchorId, useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
 
@@ -253,11 +252,11 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
   // A transit station steps back: its notes, own photos and details wait until the card is opened.
   const folded = transit && !expanded;
   const restaurant = isRestaurant(item);
-  const foodRated = restaurant && Object.values(item.foodRating).some((stars) => stars !== null);
+  const foodRated = restaurant && hasFoodRating(item.foodRating);
   // Stars once the day has come (or when rated already): before, there is nothing to rate. A transit
   // station is only passed through: nothing to rate there.
-  const dayCome = date != null && date <= todayIn(trip.timeZone);
-  const rating = !transit && (dayCome || item.rating !== null || foodRated);
+  const dayReached = date != null && date <= todayIn(trip.timeZone);
+  const showRating = !transit && (dayReached || item.rating !== null || foodRated);
   const setRestaurant = (value: boolean) => void actions.updateItem(item.id, { restaurant: value });
   const menu: (MenuItem | 'divider')[] = [
     ...placeKindMenu(kind, (placeKind) => void actions.updateItem(item.id, { placeKind })),
@@ -404,26 +403,17 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                 {firstLine(item.notes)}
               </p>
             )}
-            {rating && (
+            {showRating && (
               <div className="flex flex-wrap items-center gap-x-3">
                 <MyRating
                   item={item}
                   placeName={place.name}
                   onChange={(stars) => void actions.updateItem(item.id, { rating: stars })}
                 />
-                {/* Google calls it a place to eat: offer to rate the food (marking it as a restaurant). */}
-                {!item.restaurant && looksLikeRestaurant(place.category) && (
-                  <button
-                    type="button"
-                    onClick={() => setRestaurant(true)}
-                    className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:underline"
-                  >
-                    <UtensilsCrossed className="h-3 w-3" aria-hidden /> Essen bewerten
-                  </button>
-                )}
+                {!item.restaurant && <RateFoodOffer category={place.category} onAccept={() => setRestaurant(true)} />}
               </div>
             )}
-            {restaurant && (dayCome || foodRated) && (
+            {restaurant && showRating && (
               <FoodRatingMatrix
                 rating={item.foodRating}
                 placeName={place.name}
