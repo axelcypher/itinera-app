@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NO_LODGING_LEG_CHOICE } from './lodging';
 import { photoTargets, suggestPhotoPlaces } from './photos';
-import type { Item, PhotoAsset, Section } from './types';
+import { NO_FOOD_RATING, type Item, type PhotoAsset, type Section } from './types';
 
 const place = (id: string, lat: number, lng: number, times: Partial<Pick<Item, 'startTime' | 'endTime'>> = {}): Item => ({
   id,
@@ -33,6 +33,8 @@ const place = (id: string, lat: number, lng: number, times: Partial<Pick<Item, '
   hiddenOnMap: false,
   placeKind: 'normal',
   rating: null,
+  restaurant: false,
+  foodRating: NO_FOOD_RATING,
   createdAt: '',
 });
 

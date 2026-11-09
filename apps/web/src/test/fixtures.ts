@@ -1,4 +1,5 @@
 import {
+  NO_FOOD_RATING,
   NO_LODGING_LEG_CHOICE,
   type Item,
   type PlaceSnapshot,
@@ -42,6 +43,8 @@ export const item = (sectionId: string, overrides: Partial<Item> = {}): Item => 
   hiddenOnMap: false,
   placeKind: 'normal',
   rating: null,
+  restaurant: false,
+  foodRating: NO_FOOD_RATING,
   createdAt: '2026-01-01T00:00:00.000Z',
   ...overrides,
 });

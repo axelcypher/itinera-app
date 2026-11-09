@@ -1,4 +1,5 @@
 import {
+  FOOD_CRITERIA,
   RESERVATION_DETAIL_FIELDS,
   RESERVATION_ZONE_KEYS,
   type Item,
@@ -36,6 +37,27 @@ export const isTransit = (value: PlaceKind | Pick<Item, 'placeKind'>): boolean =
 export const countsAsPlace = <T extends Pick<Item, 'placeKind'> & { place: PlaceSnapshot | null }>(
   item: T,
 ): item is T & { place: PlaceSnapshot } => item.place !== null && !isTransit(item);
+
+/** Whether a place is a restaurant: marked as one and no transit station (where nothing is rated). */
+export const isRestaurant = (item: Pick<Item, 'placeKind' | 'restaurant'>): boolean => item.restaurant && !isTransit(item);
+
+/** The mean of a restaurant's rated criteria; null for no restaurant or none rated yet. */
+export function foodAverage(item: Pick<Item, 'placeKind' | 'restaurant' | 'foodRating'>): number | null {
+  if (!isRestaurant(item)) return null;
+  const stars = FOOD_CRITERIA.map((criterion) => item.foodRating[criterion]).filter((value) => value !== null);
+  return stars.length ? stars.reduce((sum, value) => sum + value, 0) / stars.length : null;
+}
+
+/**
+ * How a place was, in whole stars: the user's own overall rating, else (for a restaurant) the mean of its
+ * food rounded to whole stars; null when neither is there, and always for a transit station.
+ */
+export function effectiveRating(item: Pick<Item, 'placeKind' | 'rating' | 'restaurant' | 'foodRating'>): number | null {
+  if (isTransit(item)) return null;
+  if (item.rating !== null) return item.rating;
+  const mean = foodAverage(item);
+  return mean === null ? null : Math.round(mean);
+}
 
 /** A place's name as maps and printouts show it: a highlight with a star in front. */
 export const markedName = (name: string, kind: PlaceKind): string => (kind === 'highlight' ? `★ ${name}` : name);

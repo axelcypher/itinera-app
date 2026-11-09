@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { countsAsPlace, firstLine, isTransit, markedName, stayEnd, stayLabel } from './rules';
+import {
+  countsAsPlace,
+  effectiveRating,
+  firstLine,
+  foodAverage,
+  isRestaurant,
+  isTransit,
+  markedName,
+  stayEnd,
+  stayLabel,
+} from './rules';
+import type { FoodRating } from './types';
 
 describe('place kinds', () => {
   const times = { startTime: '10:00', endTime: '11:30' };
@@ -34,5 +45,43 @@ describe('place kinds', () => {
     expect(firstLine('  Gleis 22\r\nShinkansen nach Tokio')).toBe('Gleis 22');
     expect(firstLine('Gleis 22')).toBe('Gleis 22');
     expect(firstLine('   ')).toBe('');
+  });
+});
+
+describe('restaurants', () => {
+  const food = (rating: Partial<FoodRating>): FoodRating => ({
+    taste: null,
+    service: null,
+    ambience: null,
+    value: null,
+    ...rating,
+  });
+  const restaurant = {
+    placeKind: 'normal' as const,
+    restaurant: true,
+    rating: null,
+    foodRating: food({ taste: 5, service: 3, value: 4 }),
+  };
+
+  it('takes the mean of the rated criteria as the overall stars, rounded to whole ones', () => {
+    expect(foodAverage(restaurant)).toBe(4);
+    expect(effectiveRating(restaurant)).toBe(4);
+    const halfway = { ...restaurant, foodRating: food({ taste: 4, service: 3 }) };
+    expect(foodAverage(halfway)).toBe(3.5);
+    expect(effectiveRating(halfway)).toBe(4);
+  });
+
+  it('lets the own overall rating win over the food', () => {
+    expect(effectiveRating({ ...restaurant, rating: 2 })).toBe(2);
+  });
+
+  it('counts the food only while the place is a restaurant, and never at a transit station', () => {
+    expect(effectiveRating({ ...restaurant, restaurant: false })).toBeNull();
+    expect(effectiveRating({ ...restaurant, foodRating: food({}) })).toBeNull();
+    const transit = { ...restaurant, placeKind: 'transit' as const };
+    expect(isRestaurant(transit)).toBe(false);
+    expect(foodAverage(transit)).toBeNull();
+    expect(effectiveRating({ ...transit, rating: 5 })).toBeNull();
+    expect(isRestaurant({ placeKind: 'highlight', restaurant: true })).toBe(true);
   });
 });

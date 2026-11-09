@@ -476,4 +476,17 @@ export const migrations: Migration[] = [
         CHECK (place_kind IN ('transit', 'normal', 'highlight'));
     `,
   },
+  {
+    id: 23,
+    name: 'restaurants',
+    sql: `
+      -- A place marked as a restaurant (whatever its kind) and its food in stars by criterion. The stars
+      -- stay when the mark goes, unseen, and count again when it comes back.
+      ALTER TABLE items ADD COLUMN restaurant INTEGER NOT NULL DEFAULT 0 CHECK (restaurant IN (0, 1));
+      ALTER TABLE items ADD COLUMN food_taste INTEGER CHECK (food_taste BETWEEN 1 AND 5);
+      ALTER TABLE items ADD COLUMN food_service INTEGER CHECK (food_service BETWEEN 1 AND 5);
+      ALTER TABLE items ADD COLUMN food_ambience INTEGER CHECK (food_ambience BETWEEN 1 AND 5);
+      ALTER TABLE items ADD COLUMN food_value INTEGER CHECK (food_value BETWEEN 1 AND 5);
+    `,
+  },
 ];
