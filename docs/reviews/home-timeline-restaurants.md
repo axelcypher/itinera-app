@@ -82,3 +82,36 @@ einer Verzweigung je Art, `FOLD_WORDS`, `patchedItem` herausgezogen und getestet
 
 - Keine Punkte offen. Die Kleinigkeiten aus Standards sind danach nachgezogen (`hasFoodRating` in `compact.ts`,
   `todayDate`, `RateFoodOffer` bekommt den Eintrag, Beschriftung mit `if`, Importreihenfolge).
+
+# Review - Zeitabstände der Zeitleiste, aufklappbare Statistik (feat/home-timeline-spacing) - Runde 1
+
+Wertung: 8.8 / 10 - bestanden
+
+## Spec
+
+Modell: Opus 5.5 (high)
+Wertung: 9.0 / 10
+
+Beide Wünsche sind umgesetzt: Die Abstände folgen den Tagen logarithmisch zwischen Beschriftungsbreite und GAP_MAX
+(1 / 7 / 30 / 90 / 365 Tage ≈ 176 / 212 / 274 / 335 / 420 px), der Umbruch über die Wende ist schlüssig; alle fünf
+Statistik-Kategorien klappen zugänglich zu und merken sich das.
+
+- Auf mittleren Breiten schrumpft die Skala auf die Zeilenlänge, ohne Hinweis im Kommentar.
+- Kein Test, dass die gerenderte Zeitleiste verschieden lange Abstände verschieden weit zeigt.
+
+## Standards
+
+Modell: Opus 5.5 (high)
+Wertung: 8.8 / 10
+
+Keine dokumentierte Regel verletzt; `StatsSection` fasst zwei Überschriften-Varianten zusammen, die doppelte id ist
+behoben, die README ist nachgezogen. Übrig sind Lesbarkeitsdetails.
+
+- Zu langer Kommentar in `HomeTimeline`; `edge(r)` wegen des Zählers `row`; `map` mit Nebenwirkung; `gapWeight` gehört
+  zur Zeit, nicht zur Geometrie; „Tage zwischen zwei Daten“ zweimal von Hand; doppelter Verbergemechanismus und
+  unkommentierter Wrapper in der Statistik.
+
+## Weg zu 8.5 oder höher
+
+- Keine Punkte offen. Danach nachgezogen: Kommentar umbrochen, `currentRow` und Schleife, `gapWeight` neben `gapDays`,
+  `daysBetween` in `shared`, Kommentare in der Statistik, Hinweis auf die gestauchte Skala, Render-Test der Abstände.

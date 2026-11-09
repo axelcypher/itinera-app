@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Expense, Reservation } from '@itinera/shared';
 import { item, place, section, trip as makeTrip } from '../../../test/fixtures';
 import { tripSpending } from './spending';
@@ -94,6 +94,8 @@ describe('tripSpending', () => {
 });
 
 describe('SpendingSection', () => {
+  afterEach(() => window.localStorage.clear());
+
   it('shows the spending by day under the stages, by category and by place', () => {
     render(<SpendingSection trip={buildTrip().trip} />);
     expect(screen.getByText('Ausgegeben (dein Anteil)').nextSibling).toHaveTextContent('245,50');
@@ -106,6 +108,23 @@ describe('SpendingSection', () => {
     expect(screen.getByText(/Auf keinen Tag fallen 20\s€ ohne Datum und 50\s€ außerhalb der Reisetage/)).toBeInTheDocument();
     expect(screen.getByText('Unterkunft').closest('li')).toHaveTextContent('150,50');
     expect(screen.getByText('Castelo').closest('li')).toHaveAttribute('title', '2 Ausgaben');
+  });
+
+  it('folds away under its heading and stays folded in this browser, for every trip', async () => {
+    const { unmount } = render(<SpendingSection trip={buildTrip().trip} />);
+    const heading = screen.getByRole('button', { name: 'Ausgaben' });
+    expect(heading).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.setup().click(heading);
+    expect(heading).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Je Tag')).not.toBeInTheDocument();
+    unmount();
+
+    render(<SpendingSection trip={makeTrip()} />);
+    const again = screen.getByRole('button', { name: 'Ausgaben' });
+    expect(again).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.setup().click(again);
+    expect(screen.getByText(/Noch keine Ausgaben/)).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem('itinera.stats.collapsed')!)).toEqual([]);
   });
 
   it('opens a day to list what it cost', async () => {

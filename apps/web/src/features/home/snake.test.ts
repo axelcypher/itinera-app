@@ -1,36 +1,51 @@
 import { describe, expect, it } from 'vitest';
-import { ROW, SLOT_MIN, snake, TOP, TURN } from './snake';
+import { GAP_MAX, ROW, snake, STOP_WIDTH, TOP, TURN } from './snake';
+
+/** A page wide enough for GAP_MAX between two stops, and some room. */
+const WIDE = 2 * TURN + STOP_WIDTH + 1000;
+const gaps = (layout: ReturnType<typeof snake>) => layout.points.slice(1).map((p, i) => Math.round(p.x - layout.points[i]!.x));
 
 describe('snake', () => {
-  it('puts as many stops in a row as fit, at equal distances', () => {
-    const wide = snake(10, 2 * TURN + 5 * SLOT_MIN + 20);
-    expect(wide.cols).toBe(5);
-    expect(wide.points.slice(0, 5).map((p) => Math.round(p.x - wide.points[0]!.x))).toEqual(
-      [0, 1, 2, 3, 4].map((i) => Math.round(i * wide.slot)),
-    );
-    // A phone: one stop a row, winding from side to side.
-    expect(snake(4, 360).cols).toBe(1);
-    // Fewer stops than room: they share the whole width.
-    const few = snake(2, 1200);
-    expect(few.cols).toBe(2);
-    expect(few.slot).toBe((1200 - 2 * TURN) / 2);
+  it('puts stops as far apart as their weights say, between a stop’s width and GAP_MAX', () => {
+    const layout = snake([0, 0, 1, 0.5], WIDE);
+    expect(gaps(layout)).toEqual([STOP_WIDTH, GAP_MAX, Math.round((STOP_WIDTH + GAP_MAX) / 2)]);
+    expect(layout.points.every((p) => p.row === 0)).toBe(true);
+    expect(layout.height).toBe(TOP + ROW);
   });
 
-  it('runs the rows by turns to the right and back to the left, one row height apart', () => {
-    const layout = snake(7, 2 * TURN + 3 * SLOT_MIN);
-    const [a, b, c, d, e, f, g] = layout.points;
-    expect(layout.cols).toBe(3);
-    expect(a!.x < b!.x && b!.x < c!.x).toBe(true);
+  it('goes round the turn when a row is full and runs the next row back to the left', () => {
+    // Room for the first stop and three more at the nearest distance.
+    const width = 2 * TURN + 4 * STOP_WIDTH;
+    const layout = snake([0, 0, 0, 0, 0, 0], width);
+    expect(layout.points.map((p) => p.row)).toEqual([0, 0, 0, 0, 1, 1]);
+    const [, , , d, e, f] = layout.points;
     // The second row starts under the end of the first and runs back.
-    expect(d!.x).toBe(c!.x);
-    expect(d!.x > e!.x && e!.x > f!.x).toBe(true);
-    expect(g!.x).toBe(f!.x);
-    expect(d!.y - a!.y).toBe(ROW);
-    expect(layout.height).toBe(TOP + 3 * ROW);
+    expect(e!.x).toBe(d!.x);
+    expect(f!.x).toBe(e!.x - STOP_WIDTH);
+    expect(e!.y - d!.y).toBe(ROW);
+    expect(layout.height).toBe(TOP + 2 * ROW);
+  });
+
+  it('carries what is left of a long gap past the turn along the next row', () => {
+    const run = 500;
+    const layout = snake([0, 0, 0, 1], 2 * TURN + STOP_WIDTH + run);
+    // Two near gaps, then a far one that runs past the row's end; the turn counts as the nearest distance.
+    const left = 2 * STOP_WIDTH + GAP_MAX - run - STOP_WIDTH;
+    expect(layout.points.map((p) => p.row)).toEqual([0, 0, 0, 1]);
+    expect(layout.points[3]!.x).toBe(TURN + STOP_WIDTH / 2 + run - left);
+  });
+
+  it('gives a phone one stop a row, winding from side to side', () => {
+    const layout = snake([0, 1, 0, 0.5], 360);
+    expect(layout.points.map((p) => p.row)).toEqual([0, 1, 2, 3]);
+    const [a, b, c] = layout.points;
+    expect(b!.x).toBeGreaterThan(a!.x);
+    expect(c!.x).toBe(a!.x);
   });
 
   it('draws straight lines in a row and a half ellipse at its end, outward on each side', () => {
-    const layout = snake(5, 2 * TURN + 2 * SLOT_MIN);
+    const layout = snake([0, 0, 0, 0, 0], 2 * TURN + 2 * STOP_WIDTH);
+    expect(layout.points.map((p) => p.row)).toEqual([0, 0, 1, 1, 2]);
     expect(layout.path(0, 1)).not.toContain('A');
     // Right end: clockwise; left end: anticlockwise.
     expect(layout.path(1, 2)).toMatch(/ A \d+ 100 0 0 1 /);

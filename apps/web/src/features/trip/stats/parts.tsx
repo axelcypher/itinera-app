@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import clsx from 'clsx';
+import { readSetting, writeSetting } from '../../../lib/browser';
 
 // The pieces the statistics are built of: tiles, bar lists that write their values out, blocks.
 
@@ -112,6 +113,53 @@ export function BarRow({
         {children}
       </div>
     </li>
+  );
+}
+
+const COLLAPSED_SETTING = 'itinera.stats.collapsed';
+
+/** The categories folded away in this browser, by their ids. */
+function collapsedSections(): Set<string> {
+  try {
+    const ids: unknown = JSON.parse(readSetting(COLLAPSED_SETTING) ?? '[]');
+    return new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * One category of the statistics (spending, movement, …) under its heading, which folds it away and
+ * unfolds it again; which ones are folded is remembered in this browser, for every trip alike.
+ */
+export function StatsSection({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(() => !collapsedSections().has(id));
+  const toggle = () => {
+    const collapsed = collapsedSections();
+    if (open) collapsed.add(id);
+    else collapsed.delete(id);
+    writeSetting(COLLAPSED_SETTING, JSON.stringify([...collapsed]));
+    setOpen(!open);
+  };
+  return (
+    <section aria-labelledby={id} className="mt-10 first:mt-6">
+      <h3 id={id} className="text-xl font-extrabold">
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={open}
+          aria-controls={`${id}-body`}
+          className="-ml-1 flex items-center gap-1.5 rounded-lg px-1 hover:text-brand-700"
+        >
+          <ChevronDown className={clsx('h-5 w-5 transition-transform', !open && '-rotate-90')} aria-hidden />
+          {title}
+        </button>
+      </h3>
+      {/* Always there, so the heading's aria-controls has its target; folded, the numbers are not worked out at all. */}
+      <div id={`${id}-body`} hidden={!open}>
+        {open && children}
+      </div>
+    </section>
   );
 }
 

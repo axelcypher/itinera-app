@@ -1,6 +1,6 @@
 import { formatDistanceStrict } from 'date-fns';
 import { de } from 'date-fns/locale';
-import { tripLength, type TripSummary } from '@itinera/shared';
+import { daysBetween, tripLength, type TripSummary } from '@itinera/shared';
 import { parseIsoDate } from '../../lib/format';
 
 /** Past trips shown before the older ones fold away: the last one. */
@@ -61,9 +61,46 @@ export function timelineStops(trips: TripSummary[], today: string, open: Record<
 export const todayIndex = (stops: TimelineStop[]): number =>
   stops.findIndex((stop) => stop.kind === 'today' || (stop.kind === 'trip' && stop.when === 'current'));
 
+/** Where a stop begins and ends in time; a fold stands for no time at all. */
+function span(stop: TimelineStop): { start: string; end: string } | null {
+  switch (stop.kind) {
+    case 'trip':
+      return { start: stop.trip.startDate, end: stop.trip.endDate };
+    case 'today':
+      return { start: stop.date, end: stop.date };
+    case 'fold':
+      return null;
+  }
+}
+
+/**
+ * The days between each stop and the one before it (0 for the first): from the end of one trip to the
+ * start of the next, to today and from today; none where they overlap, or next to a fold.
+ */
+export function gapDays(stops: TimelineStop[]): number[] {
+  return stops.map((stop, i) => {
+    const before = i > 0 ? span(stops[i - 1]!) : null;
+    const after = span(stop);
+    if (!before || !after) return 0;
+    return Math.max(0, daysBetween(before.end, after.start));
+  });
+}
+
+const WEEK_DAYS = 7;
+const YEAR_DAYS = 365;
+
+/**
+ * How far apart two stops lie for the days between them, from 0 (as near as they come) to 1 (as far):
+ * on a log scale, so a week, a month and a quarter still look different while a year is the end of it.
+ */
+export function gapWeight(days: number): number {
+  if (days <= 0) return 0;
+  return Math.min(1, Math.log1p(days / WEEK_DAYS) / Math.log1p(YEAR_DAYS / WEEK_DAYS));
+}
+
 /** "heute", "morgen", "in 23 Tagen", "vor 3 Monaten": from today to a date. */
 export function relativeDay(date: string, today: string): string {
-  const days = tripLength(today, date) - 1;
+  const days = daysBetween(today, date);
   if (days === 0) return 'heute';
   if (days === 1) return 'morgen';
   if (days === -1) return 'gestern';

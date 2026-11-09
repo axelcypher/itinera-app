@@ -32,6 +32,9 @@ export function tripLength(startDate: string, endDate: string): number {
   return Math.round((toUtcMs(endDate) - toUtcMs(startDate)) / DAY_MS) + 1;
 }
 
+/** Days from one date to another: 1 to the next day, negative backwards. */
+export const daysBetween = (from: string, to: string): number => tripLength(from, to) - 1;
+
 export function eachDate(startDate: string, endDate: string): string[] {
   const length = tripLength(startDate, endDate);
   if (length < 1) return [];

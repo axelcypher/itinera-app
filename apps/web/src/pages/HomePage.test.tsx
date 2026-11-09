@@ -92,6 +92,22 @@ describe('home page', () => {
     expect(within(timeline()).getByRole('link', { name: /^Lyon/ })).toHaveTextContent('läuft · Tag 2 von 3');
   });
 
+  it('puts trips farther apart the more days lie between them', () => {
+    renderHome([
+      summary('Wien', '2026-04-16', '2026-04-18'),
+      summary('Graz', '2026-04-21', '2026-04-23'),
+      summary('Island', '2026-06-22', '2026-06-30'),
+    ]);
+    const left = (name: string) =>
+      parseFloat(
+        within(timeline())
+          .getByRole('link', { name: new RegExp(`^${name}`) })
+          .closest('li')!.style.left,
+      );
+    // Three days from Wien to Graz, two months from Graz to Island (all in one row).
+    expect(left('Island') - left('Graz')).toBeGreaterThan(left('Graz') - left('Wien') + 100);
+  });
+
   it('switches to the cards and remembers that in this browser', async () => {
     const { unmount } = renderHome();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Karten' }));
