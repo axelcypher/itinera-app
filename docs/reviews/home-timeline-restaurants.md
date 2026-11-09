@@ -170,3 +170,58 @@ Ortsnummern auch für Listen berechnet; eine Tabelle je Ansicht bleibt optional.
 ## Weg zu 8.5 oder höher
 
 - Keine Punkte offen. Danach nachgezogen: `Day`/`isDay` nach `lib/sections.ts`, Kommentar, Nummern nur für Tage.
+
+# Review - Wetter vergangener Reisetage und Wetterstatistik (feat/plan-filter-place-panel) - Runde 1
+
+Wertung: 8.3 / 10 - nicht bestanden
+
+## Spec
+
+Modell: Opus 5.5 (high)
+Wertung: 9.0 / 10
+
+Wetter vergangener Tage wird einmal geholt, in SQLite (und damit in den Backups) gehalten, vorläufige Werte werden durch
+Messwerte ersetzt; die Statistik hat eine eigene Kategorie „Wetter“, dazu der Chip an den Tagesköpfen.
+
+- Ein Ort je Tag (Reisetage) nicht in der README; `prune` nur mit Wetterdienst; Chip nur einzeln getestet; `GET /weather`
+  wartet auf bis zu 8 Anfragen.
+
+## Standards
+
+Modell: Opus 5.5 (high)
+Wertung: 8.3 / 10
+
+Server, Shared und Web sauber getrennt, Provider hinter einer Schnittstelle. Aber die Regel „vergangene Tage“ im Web
+nachgebaut (mit anderem Zeitzonen-Fallback), Formatierer außerhalb von `lib/format.ts`, Temperaturspanne und Leer-Kasten
+mehrfach, Ternärkette, Wetter je `SectionBlock` geholt, `DayWeather['source']` an fünf Stellen.
+
+## Weg zu 8.5 oder höher
+
+- Spec: README, `prune` ohne Wetterdienst, Integrationstest für den Chip.
+- Standards: `pastDays`/`tripToday` in `shared`; Formatierer nach `lib/format.ts`; `tempRange`, `weatherWords`,
+  `EmptyNote`; Wetter einmal im `PlanBoard`; `WeatherSource`.
+
+# Review - Wetter vergangener Reisetage und Wetterstatistik (feat/plan-filter-place-panel) - Runde 2
+
+Wertung: 8.9 / 10 - bestanden
+
+## Spec
+
+Modell: Opus 5.5 (high)
+Wertung: 9.4 / 10
+
+Die Punkte aus Runde 1 sind behoben und getestet; Server und Browser zählen vergangene Tage nach derselben Regel.
+`GET /weather` wartet weiter auf bis zu 8 Anfragen (begründet, das Housekeeping holt den Rest).
+
+## Standards
+
+Modell: Opus 5.5 (high)
+Wertung: 8.9 / 10
+
+Die Punkte aus Runde 1 sind erledigt. Übrig: `Day`/`isDay` doppelt zu `shared`, zwei Helfer für „heute“, eine
+untypisierte Inhaltsvariable, Formatierer ohne Doc-Kommentar.
+
+## Weg zu 8.5 oder höher
+
+- Keine Punkte offen. Danach nachgezogen: `Day`/`isDay` in `shared`, Doc-Kommentare zu den Helfern für „heute“ und den
+  Formatierern, `WeatherBody` mit frühen Returns.
