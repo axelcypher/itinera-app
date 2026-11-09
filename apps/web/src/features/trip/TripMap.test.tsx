@@ -721,6 +721,21 @@ describe('TripMap', () => {
       expect(createHeatmap).toHaveBeenCalledTimes(1);
     });
 
+    it('draws on the planner map, taking over the statistics map’s view, and comes back afterwards', async () => {
+      renderMap(twoDays());
+      await toggleStats();
+      expect(screen.getByRole('region', { name: 'Statistiken' })).toBeInTheDocument();
+      statsMap.getCenter.mockReturnValue({ toJSON: () => ({ lat: 38.72, lng: -9.15 }) });
+      statsMap.getZoom.mockReturnValue(15);
+
+      act(() => ui.setDrawing({ label: 'Wanderung am 1. Mai', kind: 'walk', date: '2026-05-01' }));
+      expect(screen.queryByRole('region', { name: 'Statistiken' })).not.toBeInTheDocument();
+      expect(fakeMap.moveCamera).toHaveBeenLastCalledWith({ center: { lat: 38.72, lng: -9.15 }, zoom: 15 });
+
+      act(() => ui.setDrawing(null));
+      expect(screen.getByRole('region', { name: 'Statistiken' })).toBeInTheDocument();
+    });
+
     it('does not pan the hidden planner map to a place selected meanwhile, nor on the way back', async () => {
       const trip = twoDays();
       renderMap(trip);

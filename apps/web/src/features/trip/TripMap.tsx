@@ -415,7 +415,8 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   const [poiPlaceId, setPoiPlaceId] = useState<string | null>(null);
   const days = trip.sections.filter((s) => s.type === 'day');
   const scope = useMemo(() => mapScope(trip, ui.mapFilter), [trip, ui.mapFilter]);
-  const stats = useMapStats(trip, scope, ui.view === 'stats');
+  const statsOpen = ui.view === 'stats';
+  const stats = useMapStats(trip, scope, statsOpen);
   // Ways of days (imported, GPX, drawn): with the activity, loaded once and kept.
   const activity = useTripActivity(trip.id).data;
 
@@ -423,7 +424,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   // planner's vector map, whose look comes from the map ID's cloud style). It shows while the statistics
   // page is open. Each map is created the first time it is shown and then kept, hidden, so switching
   // reloads neither map nor heat overlay. Drawing happens on the planner map; the statistics come back afterwards.
-  const statsShown = stats.open && !ui.drawing;
+  const statsShown = statsOpen && !ui.drawing;
   const mode: MapMode = statsShown ? 'stats' : 'planner';
   const plannerMap = useMap(PLANNER_MAP);
   const statsMap = useMap(STATS_MAP);

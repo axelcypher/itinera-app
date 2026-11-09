@@ -10,7 +10,6 @@ import type { Heatmap, HeatPoint } from './deckHeatmap';
 import { heatCaption, statCards, tripHeat, type HeatSource, type StatCard } from './tripStats';
 
 export interface MapStats {
-  open: boolean;
   /** The heat to draw; null while the statistics are closed or the album's photos are still loading. */
   points: HeatPoint[] | null;
   source: HeatSource;
@@ -48,7 +47,6 @@ export function useMapStats(trip: TripDetail, scope: MapScope | null, open: bool
   const points = useMemo(() => heatForDates(heat.cells, dates), [heat.cells, dates]);
   const loading = albumId !== null && stats.isPending;
   return {
-    open,
     points: open && !loading ? points : null,
     source: heat.source,
     dayFiltered: scope?.kind === 'day',
