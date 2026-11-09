@@ -115,3 +115,58 @@ behoben, die README ist nachgezogen. Übrig sind Lesbarkeitsdetails.
 
 - Keine Punkte offen. Danach nachgezogen: Kommentar umbrochen, `currentRow` und Schleife, `gapWeight` neben `gapDays`,
   `daysBetween` in `shared`, Kommentare in der Statistik, Hinweis auf die gestauchte Skala, Render-Test der Abstände.
+
+# Review - Filteransicht, Detailpanel, Fotos vergrößern (feat/plan-filter-place-panel) - Runde 1
+
+Wertung: 8.4 / 10 - nicht bestanden
+
+## Spec
+
+Modell: Opus 5.5 (high)
+Wertung: 8.8 / 10
+
+Filteransicht (vier Chips mit ODER, Lücken je Tag, Zählung mit Sprung, Karte zeigt dasselbe), Vergrößern der
+Google-Fotos und das Panel von rechts mit Ein- und Ausklapppfeil sind umgesetzt und getestet.
+
+- Escape klappt nur mit Fokus im Panel ein.
+- Auf schmalen Bildschirmen liegt das Panel über der Liste; über der Statistik bleibt es stehen.
+- Das Panel folgt jeder Auswahl, auch Marker-Klicks (so vereinbart, zu beobachten).
+
+## Standards
+
+Modell: Opus 5.5 (high)
+Wertung: 8.4 / 10
+
+Keine dokumentierte Regel verletzt; `usePhotoSteps`, `StepButtons` und `PhotoCredit` bündeln Vorhandenes. Dafür neue
+Kopien: Ortsnummern (dreimal), Etappenkopf, Foto mit Knopf, Google-Sterne; `PlaceDetailsPanel` war nur noch Inhalt.
+
+## Weg zu 8.5 oder höher
+
+- Spec: Escape dokumentweit; Panel nicht über der Statistik; Verhalten auf dem Handy nennen.
+- Standards: `placeNumbers`; `StageSection` teilen; `GoogleDetails`, `hasPlace`; `PhotoButton` und `GoogleRating`;
+  Konstanten und Importe ordnen.
+
+# Review - Filteransicht, Detailpanel, Fotos vergrößern (feat/plan-filter-place-panel) - Runde 2
+
+Wertung: 8.9 / 10 - bestanden
+
+## Spec
+
+Modell: Opus 5.5 (high)
+Wertung: 9.3 / 10
+
+Escape wirkt dokumentweit (außer in Feldern, Menüs und Dialogen), das Panel bleibt der Statistik fern, das Verhalten auf
+dem Handy steht in der README; das Refactoring ändert kein Verhalten. Ein Lauf traf einen Zwischenstand im
+Arbeitsverzeichnis; nach dem Commit ist `npm run check` grün.
+
+## Standards
+
+Modell: Opus 5.5 (high)
+Wertung: 8.9 / 10
+
+Die Punkte aus Runde 1 sind erledigt. Übrig: `Day`/`isDay` kamen aus einer Komponente, Kommentar zu `escapeTaken`,
+Ortsnummern auch für Listen berechnet; eine Tabelle je Ansicht bleibt optional.
+
+## Weg zu 8.5 oder höher
+
+- Keine Punkte offen. Danach nachgezogen: `Day`/`isDay` nach `lib/sections.ts`, Kommentar, Nummern nur für Tage.
