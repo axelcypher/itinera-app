@@ -107,9 +107,9 @@ export function HomePage() {
   };
 
   const all = trips.data ?? [];
-  const on = today();
-  const upcoming = all.filter((t) => tripWhen(t, on) !== 'past').sort((a, b) => a.startDate.localeCompare(b.startDate));
-  const past = all.filter((t) => tripWhen(t, on) === 'past').sort((a, b) => b.startDate.localeCompare(a.startDate));
+  const todayDate = today();
+  const upcoming = all.filter((t) => tripWhen(t, todayDate) !== 'past').sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const past = all.filter((t) => tripWhen(t, todayDate) === 'past').sort((a, b) => b.startDate.localeCompare(a.startDate));
 
   return (
     <div className="min-h-full bg-canvas">
@@ -169,7 +169,7 @@ export function HomePage() {
             </div>
             {view === 'timeline' ? (
               <section aria-label="Zeitleiste" className="rounded-2xl bg-white px-2 py-4 shadow-card sm:px-4">
-                <HomeTimeline trips={all} today={on} />
+                <HomeTimeline trips={all} today={todayDate} />
               </section>
             ) : (
               <>

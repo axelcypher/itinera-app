@@ -79,9 +79,12 @@ export function MyRating({
   const foodMean = foodAverage(item);
   const fromFood = ratingFromFood(item);
   const mean = foodMean === null ? '' : formatRating(foodMean);
+  let caption = 'Bewerten';
+  if (item.rating !== null) caption = 'Deine Bewertung';
+  else if (fromFood) caption = `Ø ${mean} aus dem Essen`;
   return (
     <div className="mt-1.5 flex items-center gap-1.5 text-xs text-ink-muted">
-      <span aria-hidden>{item.rating !== null ? 'Deine Bewertung' : fromFood ? `Ø ${mean} aus dem Essen` : 'Bewerten'}</span>
+      <span aria-hidden>{caption}</span>
       <StarRow
         value={effectiveRating(item)}
         derived={fromFood}

@@ -1,14 +1,21 @@
 import { UtensilsCrossed } from 'lucide-react';
-import { activityGroup, FOOD_CRITERIA, FOOD_CRITERION_LABELS, type FoodRating, type FoodRatingPatch } from '@itinera/shared';
+import {
+  activityGroup,
+  FOOD_CRITERIA,
+  FOOD_CRITERION_LABELS,
+  type FoodRating,
+  type FoodRatingPatch,
+  type Item,
+} from '@itinera/shared';
 import type { MenuItem } from '../../components/ui/Menu';
 import { StarRow } from './MyRating';
 
 /**
- * Next to the stars of a place that is no restaurant: where Google files it among those to eat at (by
- * its category), an offer to rate its food, which marks it as a restaurant.
+ * Next to the stars of a place not marked as a restaurant: where Google files it among those to eat at
+ * (by its category), an offer to rate its food, which marks it as a restaurant.
  */
-export function RateFoodOffer({ category, onAccept }: { category: string | null; onAccept: () => void }) {
-  if (activityGroup(category) !== 'food') return null;
+export function RateFoodOffer({ item, onAccept }: { item: Pick<Item, 'restaurant' | 'place'>; onAccept: () => void }) {
+  if (item.restaurant || activityGroup(item.place?.category ?? null) !== 'food') return null;
   return (
     <button
       type="button"

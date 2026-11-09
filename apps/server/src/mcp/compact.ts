@@ -7,6 +7,7 @@ import {
   effectiveRating,
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
+  hasFoodRating,
   hasPlace,
   haversineMeters,
   isRestaurant,
@@ -108,8 +109,6 @@ function nextPlaceIds(section: Section): Map<string, string | null> {
 /** `sectionMode`: the travel mode of the item's section, which a leg without its own mode has. */
 export function compactItem(item: Item, nextPlaceId: string | null | undefined, sectionMode: TravelMode, photoCount = 0) {
   const legMode = item.place && nextPlaceId ? effectiveLegMode(item, nextPlaceId) : null;
-  // Only the criteria rated, and only while it is a restaurant (otherwise they are kept, unseen).
-  const food = isRestaurant(item) ? prune(item.foodRating) : {};
   return prune({
     id: item.id,
     kind: item.type,
@@ -126,7 +125,8 @@ export function compactItem(item: Item, nextPlaceId: string | null | undefined, 
     hiddenOnMap: item.hiddenOnMap,
     placeKind: item.place && item.placeKind !== 'normal' ? item.placeKind : null,
     restaurant: isRestaurant(item),
-    foodRating: Object.keys(food).length > 0 ? food : null,
+    // Only the criteria rated, and only while it is a restaurant (otherwise they are kept, unseen).
+    foodRating: isRestaurant(item) && hasFoodRating(item.foodRating) ? prune(item.foodRating) : null,
     // The user's own stars (the place's `rating` is Google's); a restaurant without them has its food's mean.
     myRating: effectiveRating(item),
     myRatingFromFood: ratingFromFood(item),

@@ -1,8 +1,8 @@
 import {
   FOOD_CRITERIA,
   RESERVATION_DETAIL_FIELDS,
-  type FoodRating,
   RESERVATION_ZONE_KEYS,
+  type FoodRating,
   type Item,
   type ItemType,
   type PlaceKind,

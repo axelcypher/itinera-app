@@ -410,7 +410,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                   placeName={place.name}
                   onChange={(stars) => void actions.updateItem(item.id, { rating: stars })}
                 />
-                {!item.restaurant && <RateFoodOffer category={place.category} onAccept={() => setRestaurant(true)} />}
+                <RateFoodOffer item={item} onAccept={() => setRestaurant(true)} />
               </div>
             )}
             {restaurant && showRating && (
