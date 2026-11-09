@@ -11,6 +11,7 @@ import {
   type Section,
   type SectionRoute,
   type TripDetail,
+  type TripStage,
 } from '@itinera/shared';
 import { IconButton } from '../../../components/ui/Button';
 import { formatDateRange, formatDayHeader, formatDayShort, formatDistance, formatDuration } from '../../../lib/format';
@@ -31,7 +32,7 @@ export type Day = Section & { date: string };
 type LegEntry = Extract<TripTimelineEntry, { kind: 'leg' }>;
 type PlaceEntry = Extract<TripTimelineEntry, { kind: 'place' }>;
 
-const isDay = (s: Section): s is Day => s.type === 'day' && !!s.date;
+export const isDay = (s: Section): s is Day => s.type === 'day' && !!s.date;
 
 /** A row of the day: the time on the left, the marker on the day's line, the content on the right. */
 function Row({ time, marker, children }: { time?: string | null; marker?: ReactNode; children: ReactNode }) {
@@ -74,6 +75,21 @@ export function DayTitle({ trip, day, id, as: Heading }: { trip: TripDetail; day
       </Heading>
       {day.subtitle && <p className="mt-0.5 text-sm font-medium text-ink-muted">{day.subtitle}</p>}
     </>
+  );
+}
+
+/** A stage over its days: its flag, name and summary as the heading, then the days. */
+export function StageSection({ stage, idPrefix, children }: { stage: TripStage; idPrefix: string; children: ReactNode }) {
+  const id = `${idPrefix}-stage-${stage.id}`;
+  return (
+    <section aria-labelledby={id} className="mt-6">
+      <h3 id={id} className="flex items-center gap-2 text-xl font-extrabold">
+        <Flag className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
+        {stage.title}
+      </h3>
+      <p className="text-xs text-ink-muted">{stageSummary(stage)}</p>
+      {children}
+    </section>
   );
 }
 
@@ -393,14 +409,9 @@ export function TimelineView({
         ));
         if (!stage) return list;
         return (
-          <section key={stage.id} aria-labelledby={`timeline-stage-${stage.id}`} className="mt-6">
-            <h3 id={`timeline-stage-${stage.id}`} className="flex items-center gap-2 text-xl font-extrabold">
-              <Flag className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
-              {stage.title}
-            </h3>
-            <p className="text-xs text-ink-muted">{stageSummary(stage)}</p>
+          <StageSection key={stage.id} stage={stage} idPrefix="timeline">
             {list}
-          </section>
+          </StageSection>
         );
       })}
     </div>

@@ -1,8 +1,37 @@
+import clsx from 'clsx';
 import type { PlacePhoto as GooglePhoto, PlaceSnapshot } from '@itinera/shared';
 import { Modal } from '../../components/ui/Modal';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { usePlaceDetails } from '../../lib/queries';
 import { StepButtons, usePhotoSteps } from './photoSteps';
+
+/**
+ * A place's Google photo that opens the viewer with a click; without one, the calm stand-in. `className`
+ * sizes and rounds it.
+ */
+export function PhotoButton({
+  place,
+  width,
+  className,
+  onOpen,
+}: {
+  place: PlaceSnapshot;
+  width: number;
+  className: string;
+  onOpen: () => void;
+}) {
+  if (!place.photoName) return <PlacePhoto photoName={null} alt="" className={className} />;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`Fotos von ${place.name} vergrößern`}
+      className={clsx('overflow-hidden', className)}
+    >
+      <PlacePhoto photoName={place.photoName} alt="" width={width} className="h-full w-full" />
+    </button>
+  );
+}
 
 /** The author Google names for a photo, linked where Google gives a page; nothing without one. */
 export function PhotoCredit({ photo, className }: { photo: GooglePhoto; className?: string }) {

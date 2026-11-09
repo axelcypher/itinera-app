@@ -1,6 +1,11 @@
-import { isRestaurant, type Item, type PlaceSnapshot, type Section, type TripDetail } from '@itinera/shared';
+import { hasPlace, isRestaurant, type Item, type PlaceSnapshot, type TripDetail } from '@itinera/shared';
+import { placeNumbers } from '../../../lib/sections';
+import { isDay, type Day } from '../timeline/TimelineView';
 
-/** What the places of a trip can be filtered by: the restaurant mark and each kind of station. */
+/**
+ * What the places of a trip can be filtered by: the restaurant mark and each kind of station (PLACE_KINDS),
+ * the kinds in the order they are usually looked for, not that of PLACE_KINDS.
+ */
 export const PLACE_FILTERS = ['restaurant', 'highlight', 'normal', 'transit'] as const;
 export type PlaceFilter = (typeof PLACE_FILTERS)[number];
 
@@ -28,27 +33,23 @@ export function missingLabel(filters: ReadonlySet<PlaceFilter>): string {
 export interface FilteredPlace {
   item: Item;
   place: PlaceSnapshot;
-  /** The place's number in its day, as the plan and the map count it (all places, whether they pass or not). */
+  /** The place's number in its day, as the plan counts it (see placeNumbers). */
   number: number;
 }
 
 export interface FilteredDay {
-  day: Section & { date: string };
+  day: Day;
   places: FilteredPlace[];
 }
 
 /** The days of the trip with the places that pass the filters, numbered as in the plan. */
 export function filterDays(trip: TripDetail, filters: ReadonlySet<PlaceFilter>): FilteredDay[] {
-  return trip.sections
-    .filter((section): section is Section & { date: string } => section.type === 'day' && !!section.date)
-    .map((day) => {
-      let number = 0;
-      const places: FilteredPlace[] = [];
-      for (const item of day.items) {
-        if (!item.place) continue;
-        number += 1;
-        if (passesFilters(item, filters)) places.push({ item, place: item.place, number });
-      }
-      return { day, places };
-    });
+  return trip.sections.filter(isDay).map((day) => {
+    const numbers = placeNumbers(day);
+    const places = day.items
+      .filter(hasPlace)
+      .filter((item) => passesFilters(item, filters))
+      .map((item) => ({ item, place: item.place, number: numbers.get(item.id)! }));
+    return { day, places };
+  });
 }

@@ -1,9 +1,8 @@
-import { Flag } from 'lucide-react';
 import clsx from 'clsx';
 import { dayGroups, type TripDetail } from '@itinera/shared';
 import { formatDayShort } from '../../../lib/format';
-import { dayIndex, sectionColor, stageSummary } from '../../../lib/sections';
-import { DayRail, DayTitle, PlaceRow } from '../timeline/TimelineView';
+import { dayIndex, sectionColor } from '../../../lib/sections';
+import { DayRail, DayTitle, PlaceRow, StageSection } from '../timeline/TimelineView';
 import { useTripUi } from '../TripUi';
 import { filterDays, missingLabel, PLACE_FILTER_WORDS, PLACE_FILTERS, type FilteredDay, type PlaceFilter } from './placeFilters';
 
@@ -129,14 +128,9 @@ export function FilterView({ trip }: { trip: TripDetail }) {
         });
         if (!stage) return blocks;
         return (
-          <section key={stage.id} aria-labelledby={`filter-stage-${stage.id}`} className="mt-6">
-            <h3 id={`filter-stage-${stage.id}`} className="flex items-center gap-2 text-xl font-extrabold">
-              <Flag className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
-              {stage.title}
-            </h3>
-            <p className="text-xs text-ink-muted">{stageSummary(stage)}</p>
+          <StageSection key={stage.id} stage={stage} idPrefix="filter">
             {blocks}
-          </section>
+          </StageSection>
         );
       })}
     </div>

@@ -1,19 +1,31 @@
 import { useState } from 'react';
-import { ChevronDown, Clock, ExternalLink, Globe, Loader2, MapPin, Phone } from 'lucide-react';
+import { ChevronDown, Clock, ExternalLink, Globe, Loader2, MapPin, Phone, Star } from 'lucide-react';
 import type { PlaceSnapshot } from '@itinera/shared';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { errorMessage } from '../../lib/api';
-import { parseIsoDate } from '../../lib/format';
+import { formatCount, formatRating, parseIsoDate } from '../../lib/format';
 import { usePlaceDetails } from '../../lib/queries';
 import { PhotoCredit } from './GooglePhotos';
 
 const PRICE = ['kostenlos', '€', '€€', '€€€', '€€€€'];
 
+/** Google's stars for a place and how many rated it; nothing without a rating. */
+export function GoogleRating({ place }: { place: Pick<PlaceSnapshot, 'rating' | 'ratingCount'> }) {
+  if (place.rating === null) return null;
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden />
+      {formatRating(place.rating)}
+      {place.ratingCount !== null && <span className="text-ink-soft">({formatCount(place.ratingCount)})</span>}
+    </span>
+  );
+}
+
 /**
  * The Google details of a place, loaded when its panel opens: summary, photos (a click shows one large),
  * address, opening hours, website, phone and price. `date` picks the weekday for the opening hours.
  */
-export function PlaceDetailsPanel({
+export function GoogleDetails({
   place,
   date,
   onOpenPhoto,

@@ -12,7 +12,6 @@ import {
   MapPinOff,
   MoreHorizontal,
   StickyNote,
-  Star,
   Trash2,
   Wallet,
 } from 'lucide-react';
@@ -22,16 +21,16 @@ import { firstLine, hasFoodRating, isRestaurant, isTransit, ownShare, sectionAcc
 import { Button, IconButton } from '../../components/ui/Button';
 import { InlineText } from '../../components/ui/InlineText';
 import { Menu, type MenuItem } from '../../components/ui/Menu';
-import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { Popover } from '../../components/ui/Popover';
 import { useToast } from '../../components/ui/Toast';
 import { api } from '../../lib/api';
-import { formatCount, formatMoney, formatRating } from '../../lib/format';
+import { formatMoney } from '../../lib/format';
 import { useConfig } from '../../lib/queries';
 import { sectionLabel, todayIn } from '../../lib/sections';
 import { useSavedPlaceActions, useSavedPlaces } from '../saved/savedPlaces';
 import { MyRating } from './MyRating';
-import { GooglePhotoViewer } from './GooglePhotos';
+import { GoogleRating } from './GoogleDetails';
+import { GooglePhotoViewer, PhotoButton } from './GooglePhotos';
 import { PlacePhotoStrip } from './PlacePhotos';
 import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge, placeKindMenu } from './placeKinds';
 import { FoodRatingMatrix, RateFoodOffer, RestaurantBadge, restaurantMenuItem } from './restaurants';
@@ -356,13 +355,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                     </span>
                   )}
                   {place.category && <span>{place.category}</span>}
-                  {place.rating !== null && !transit && (
-                    <span className="inline-flex items-center gap-0.5">
-                      <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                      {formatRating(place.rating)}
-                      {place.ratingCount !== null && <span className="text-ink-soft">({formatCount(place.ratingCount)})</span>}
-                    </span>
-                  )}
+                  {!transit && <GoogleRating place={place} />}
                 </div>
               </button>
               <div className="flex shrink-0 items-center gap-1">
@@ -427,19 +420,14 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
               <PlacePhotoStrip trip={trip} photos={photos} placeName={place.name} webUrl={library.webUrl} actions={actions} />
             )}
           </div>
-          {!transit &&
-            (place.photoName ? (
-              <button
-                type="button"
-                onClick={() => setViewingPhotos(true)}
-                aria-label={`Fotos von ${place.name} vergrößern`}
-                className="shrink-0 self-start overflow-hidden rounded-lg"
-              >
-                <PlacePhoto photoName={place.photoName} alt="" width={200} className="h-16 w-16 sm:h-20 sm:w-20" />
-              </button>
-            ) : (
-              <PlacePhoto photoName={null} alt="" className="h-16 w-16 shrink-0 rounded-lg sm:h-20 sm:w-20" />
-            ))}
+          {!transit && (
+            <PhotoButton
+              place={place}
+              width={200}
+              className="h-16 w-16 shrink-0 self-start rounded-lg sm:h-20 sm:w-20"
+              onOpen={() => setViewingPhotos(true)}
+            />
+          )}
         </div>
         {viewingPhotos && <GooglePhotoViewer place={place} onClose={() => setViewingPhotos(false)} />}
         <MapHoverRing itemId={item.id} />

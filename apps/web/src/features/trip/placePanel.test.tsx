@@ -110,6 +110,27 @@ describe('PlacePanel', () => {
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
   });
 
+  it('folds away with Escape from anywhere, but not while a field or dialog takes it, and keeps off the statistics', async () => {
+    const trip = renderPanel();
+    const user = userEvent.setup();
+    act(() => ui.selectItem(trip.sections[0]!.items[0]!.id));
+    // Focus is not in the panel (a name was clicked in the plan).
+    await user.keyboard('{Escape}');
+    expect(ui.detailsFolded).toBe(true);
+
+    act(() => ui.showDetails(trip.sections[0]!.items[0]!.id));
+    const field = document.body.appendChild(document.createElement('input'));
+    field.focus();
+    await user.keyboard('{Escape}');
+    expect(ui.detailsFolded).toBe(false);
+    field.remove();
+
+    act(() => ui.setView('stats'));
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+    act(() => ui.setView('plan'));
+    expect(screen.getByRole('complementary', { name: 'Details zu Castelo' })).toBeInTheDocument();
+  });
+
   it('shows Google’s photos large, one after the other, with their authors', async () => {
     const trip = renderPanel();
     const user = userEvent.setup();

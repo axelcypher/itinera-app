@@ -32,13 +32,13 @@ import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { errorMessage } from '../../lib/api';
 import { formatRating } from '../../lib/format';
 import { routeQueryOptions, useConfig, usePlaceDetails, useTripActivity } from '../../lib/queries';
-import { dayIndex, placeIdsInTrip, sectionColor, sectionLabel, todayIn } from '../../lib/sections';
+import { dayIndex, placeIdsInTrip, placeNumbers, sectionColor, sectionLabel, todayIn } from '../../lib/sections';
 import { dayLegs } from './dayLegs';
+import { passesFilters, type PlaceFilter } from './filter/placeFilters';
 import { DayWayLines, DrawToolbar, LINE_STYLE, PathLine, type Emphasis } from './MapWays';
 import { focusDayOf, inScope, mapScope } from './mapScope';
 import { MONOCHROME_STYLE } from './mapStyles/monochrome';
 import { Marker } from './placeKinds';
-import { passesFilters, type PlaceFilter } from './filter/placeFilters';
 import { PANEL_WIDTH } from './PlacePanel';
 import { StatsPanel, TripHeatmap, useMapStats } from './stats/MapStats';
 import { fallbackLabel } from './travel';
@@ -70,10 +70,11 @@ interface TripMapProps {
 type MapMode = 'planner' | 'stats';
 // The maps' ids in the API provider: two maps live side by side, so each needs its own.
 const PLANNER_MAP = 'trip-planner';
+const STATS_MAP = 'trip-stats';
+/** Outside the filter view the map shows every place. */
 const NO_FILTERS: ReadonlySet<PlaceFilter> = new Set();
 /** The least of the map that has to stay beside the place's details for a selection to be centred there. */
 const BESIDE_PANEL = 240;
-const STATS_MAP = 'trip-stats';
 
 interface Camera {
   center: google.maps.LatLngLiteral;
@@ -477,12 +478,11 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     const result: MapPlace[] = [];
     for (const section of trip.sections) {
       if (!inScope(scope, section.id)) continue;
-      let n = 0;
+      // Hidden and filtered places count all the same, so the markers keep the numbers the plan shows.
+      const numbers = placeNumbers(section);
       for (const item of section.items) {
-        if (!item.place) continue;
-        // Counted all the same, so the markers keep the numbers the plan shows.
-        const number = section.type === 'day' ? ++n : null;
-        if (item.hiddenOnMap || !passesFilters(item, filters)) continue;
+        if (!item.place || item.hiddenOnMap || !passesFilters(item, filters)) continue;
+        const number = section.type === 'day' ? (numbers.get(item.id) ?? null) : null;
         result.push({
           itemId: item.id,
           sectionId: section.id,

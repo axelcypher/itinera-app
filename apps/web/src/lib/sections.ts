@@ -50,6 +50,16 @@ export function placeIdsInTrip(trip: TripDetail): Set<string> {
   return ids;
 }
 
+/**
+ * The numbers a day's places carry in the plan, on the map, in the timeline and the filter view: every
+ * place counts in its order, whether it is hidden on the map, a transit station or filtered out.
+ */
+export function placeNumbers(section: Pick<Section, 'items'>): Map<string, number> {
+  const numbers = new Map<string, number>();
+  for (const item of section.items) if (item.place) numbers.set(item.id, numbers.size + 1);
+  return numbers;
+}
+
 /** Today's date where the trip is (its zone; the browser's without one). */
 export function todayIn(timeZone: string | null): string {
   if (!timeZone) return today();
