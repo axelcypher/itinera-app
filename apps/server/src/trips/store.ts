@@ -77,6 +77,7 @@ export class TripStore {
   // ---------------------------------------------------------------- trips
 
   listTrips(ownerId: string): TripSummary[] {
+    // The trip's stations (see isStation): places of their own, not the stops at a lodging.
     const rows = this.db
       .prepare(
         `SELECT t.*, (SELECT COUNT(*) FROM items i WHERE i.trip_id = t.id AND i.type = 'place' AND i.lodging_id IS NULL AND i.deleted_at IS NULL) AS place_count
@@ -260,7 +261,8 @@ export class TripStore {
 
       const target = this.firstListOrCreate(tripId);
       let position = this.nextItemPosition(target);
-      const move = this.db.prepare('UPDATE items SET section_id = ?, position = ? WHERE id = ?');
+      // A stop at the lodging becomes the place it was: a list holds no stops (see fitsSection).
+      const move = this.db.prepare('UPDATE items SET section_id = ?, position = ?, lodging_id = NULL WHERE id = ?');
       for (const day of removed) {
         // Live items first, so the moved ones get consecutive positions; soft-deleted ones go behind them.
         const items = this.db

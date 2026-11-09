@@ -1,6 +1,7 @@
 import {
   addDays,
   endsBeforeStart,
+  hasPlace,
   isTransit,
   RESERVATION_TYPE_LABELS,
   reservationDetailLines,
@@ -152,9 +153,9 @@ function itemEvent(trip: TripDetail, date: string, item: Item, zone: string | nu
       : { ...plusMinutes(date, item.startTime, DEFAULT_MINUTES), zone };
   let summary: string;
   let text: string;
-  if (item.place) {
+  if (hasPlace(item)) {
     // A stop at the lodging under the lodging's name, as the plan shows it.
-    summary = shownPlace({ ...item, place: item.place }, trip.reservations).name;
+    summary = shownPlace(item, trip.reservations).name;
     text = item.notes;
   } else {
     // A note's first line is its title; only what does not fit there goes into the description.

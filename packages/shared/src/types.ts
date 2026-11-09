@@ -220,7 +220,8 @@ export interface Item {
    * A stop at one of the trip's lodgings during a day (its reservation's id), e.g. a rest at the hotel
    * between two places: its place is the lodging's, kept in step with it. Legs run through it like
    * through any place, but it is no station of the day (see isStation). Null for every other item, and
-   * for a former stop whose booking was deleted (it stays as the place it was).
+   * for a former stop that stays as the place it was: its booking was deleted, lost its place or is no
+   * lodging any more, or its day was dropped from the trip (its items go to a list).
    */
   lodgingId: string | null;
   createdAt: string;

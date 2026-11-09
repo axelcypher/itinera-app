@@ -15,7 +15,7 @@ import {
   dayGroups,
   decodePolyline,
   encodePolyline,
-  isLodgingStop,
+  isStation,
   markedName,
   sectionAccepts,
   type LatLng,
@@ -482,8 +482,8 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
       // Hidden and filtered places count all the same, so the markers keep the numbers the plan shows.
       const numbers = section.type === 'day' ? placeNumbers(section) : null;
       for (const item of section.items) {
-        // A stop at the lodging has the lodging's own marker; the legs still run through it.
-        if (!item.place || isLodgingStop(item) || item.hiddenOnMap || !passesFilters(item, filters)) continue;
+        // Stations only: a stop at the lodging has the lodging's own marker (the legs still run through it).
+        if (!isStation(item) || item.hiddenOnMap || !passesFilters(item, filters)) continue;
         const number = numbers?.get(item.id) ?? null;
         result.push({
           itemId: item.id,

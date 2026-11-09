@@ -94,7 +94,7 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
     const next = moveAcross(containers, {
       activeId: item.id,
       overId: String(over.id),
-      itemType: item.type,
+      item,
       targetType: target.type,
       aboveFirstItem: isSection && aboveFirstItem(active, over, containers),
     });

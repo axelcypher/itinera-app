@@ -1,5 +1,5 @@
-import type { Item, ItemType, ReorderItemsInput, SectionType, TripDetail } from '@itinera/shared';
-import { sectionAccepts } from '@itinera/shared';
+import type { Item, ReorderItemsInput, SectionType, TripDetail } from '@itinera/shared';
+import { fitsSection } from '@itinera/shared';
 
 /** Item ids per section id: the shape drag and drop works on. */
 export type Containers = Record<string, string[]>;
@@ -73,7 +73,7 @@ export function containerOf(containers: Containers, id: string): string | undefi
 interface DragTarget {
   activeId: string;
   overId: string;
-  itemType: ItemType;
+  item: Pick<Item, 'type' | 'lodgingId'>;
   targetType: SectionType;
   /** Dropped over a section's own area (header or empty space) above its first item. */
   aboveFirstItem?: boolean;
@@ -87,7 +87,7 @@ interface DragTarget {
 export function moveAcross(containers: Containers, target: DragTarget): Containers {
   const from = containerOf(containers, target.activeId);
   const to = containerOf(containers, target.overId);
-  if (!from || !to || from === to || !sectionAccepts(target.targetType, target.itemType)) return containers;
+  if (!from || !to || from === to || !fitsSection(target.targetType, target.item)) return containers;
   const toList = [...(containers[to] ?? [])];
   const overIndex = toList.indexOf(target.overId);
   const index = overIndex >= 0 ? overIndex : target.aboveFirstItem ? 0 : toList.length;

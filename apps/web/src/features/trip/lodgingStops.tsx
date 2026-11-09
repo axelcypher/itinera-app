@@ -4,6 +4,9 @@ import { IconButton } from '../../components/ui/Button';
 import { Menu, type MenuItem } from '../../components/ui/Menu';
 import type { TripActions } from './useTripActions';
 
+/** What a stop at the lodging is called wherever the plan shows or offers one. */
+export const LODGING_STOP_LABEL = 'Zwischenstopp in der Unterkunft';
+
 /** The lodgings a section's day can stop at between its places (see stopLodgings); none for a list. */
 export function sectionStopLodgings(trip: TripDetail, section: Pick<Section, 'type' | 'date'>) {
   return stopLodgings(sectionLodgings(trip.reservations, section));
@@ -17,7 +20,7 @@ export function stopAfterMenu(trip: TripDetail, item: Item, actions: TripActions
   const section = trip.sections.find((s) => s.id === item.sectionId);
   const lodgings = section ? sectionStopLodgings(trip, section) : [];
   return lodgings.map((lodging) => ({
-    label: lodgings.length === 1 ? 'Danach Halt in der Unterkunft' : `Danach Halt in ${lodgingName(lodging)}`,
+    label: lodgings.length === 1 ? `Danach ${LODGING_STOP_LABEL}` : `Danach Zwischenstopp in ${lodgingName(lodging)}`,
     icon: <BedDouble className="h-4 w-4" />,
     onSelect: () => void actions.addLodgingStop(item.sectionId, lodging.id, item.id),
   }));
@@ -30,15 +33,14 @@ export function stopAfterMenu(trip: TripDetail, item: Item, actions: TripActions
  */
 export function AddStopButton({ trip, section, actions }: { trip: TripDetail; section: Section; actions: TripActions }) {
   const lodgings = sectionStopLodgings(trip, section);
-  const [only] = lodgings;
-  if (!only) return null;
-  const label = 'Zwischenstopp in der Unterkunft';
+  const [first] = lodgings;
+  if (!first) return null;
   const className = 'h-10 w-10 bg-gray-50';
   if (lodgings.length === 1) {
     return (
       <IconButton
-        label={`${label} (${lodgingName(only)})`}
-        onClick={() => void actions.addLodgingStop(section.id, only.id)}
+        label={`${LODGING_STOP_LABEL} (${lodgingName(first)})`}
+        onClick={() => void actions.addLodgingStop(section.id, first.id)}
         className={className}
       >
         <BedDouble className="h-4 w-4" />
@@ -53,7 +55,7 @@ export function AddStopButton({ trip, section, actions }: { trip: TripDetail; se
         onSelect: () => void actions.addLodgingStop(section.id, lodging.id),
       }))}
       trigger={({ toggle, triggerProps }) => (
-        <IconButton label={label} onClick={toggle} {...triggerProps} className={className}>
+        <IconButton label={LODGING_STOP_LABEL} onClick={toggle} {...triggerProps} className={className}>
           <BedDouble className="h-4 w-4" />
         </IconButton>
       )}

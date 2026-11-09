@@ -90,7 +90,7 @@ export function useTripActions(tripId: string) {
        */
       addLodgingStop: (sectionId: string, reservationId: string, afterItemId?: string) =>
         mutate(async () => {
-          const created = await api.createItem(tripId, sectionId, { type: 'lodging', reservationId });
+          const created = await api.createItem(tripId, sectionId, { type: 'lodgingStop', reservationId });
           const stopId = created.id;
           const order = (created.trip.sections.find((s) => s.id === sectionId)?.items ?? [])
             .map((i) => i.id)

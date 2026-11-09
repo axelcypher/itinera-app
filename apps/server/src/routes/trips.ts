@@ -7,6 +7,7 @@ import {
   effectiveLegMode,
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
+  fitsSection,
   hasFoodRating,
   hasPlace,
   isLodgingStop,
@@ -18,7 +19,6 @@ import {
   recommendationQuerySchema,
   reorderItemsSchema,
   routeQuerySchema,
-  sectionAccepts,
   sectionLodgings,
   updateItemSchema,
   updateSectionSchema,
@@ -319,13 +319,16 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const trip = requireTrip(ctx, request);
     const section = requireSection(trip.id, idParam(request, 'sectionId'));
     const input = parse(createItemSchema, request.body);
-    if (input.type === 'lodging' ? section.type !== 'day' : !sectionAccepts(section.type, input.type)) {
-      throw badRequest('Dieser Eintrag passt nicht in diesen Abschnitt');
-    }
-    if (input.type !== 'note' && input.type !== 'todo' && input.startTime && input.endTime && input.endTime < input.startTime) {
+    // A stop at the lodging becomes a place item that points at its booking.
+    const created =
+      input.type === 'lodgingStop'
+        ? { type: 'place' as const, lodgingId: input.reservationId }
+        : { type: input.type, lodgingId: null };
+    if (!fitsSection(section.type, created)) throw badRequest('Dieser Eintrag passt nicht in diesen Abschnitt');
+    if (created.type === 'place' && 'startTime' in input && input.startTime && input.endTime && input.endTime < input.startTime) {
       throw badRequest('Endzeit liegt vor der Startzeit');
     }
-    if (input.type === 'lodging') {
+    if (input.type === 'lodgingStop') {
       const lodging = ctx.extras.findReservation(trip.id, input.reservationId);
       if (lodging?.type !== 'lodging') throw notFound('Unterkunft');
       if (!hasPlace(lodging)) throw badRequest('Die Unterkunft hat keinen Ort');

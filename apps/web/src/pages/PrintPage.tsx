@@ -4,6 +4,7 @@ import { ArrowLeft, Printer } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import {
   firstLine,
+  hasPlace,
   isFlightEstimate,
   isLodgingStop,
   isTransit,
@@ -27,6 +28,7 @@ import { stageSummary } from '../lib/sections';
 import { budgetLines, CATEGORY_INFO, sum, totalsByCategory } from '../features/trip/budget';
 import { dayLegs, timelineLegs } from '../features/trip/dayLegs';
 import { dayReservations, dayTimeline, type DayReservation } from '../features/trip/dayReservations';
+import { LODGING_STOP_LABEL } from '../features/trip/lodgingStops';
 import { TRANSIT_BADGE } from '../features/trip/placeKinds';
 import { RESERVATION_INFO } from '../features/trip/reservationTypes';
 import { fallbackReason, FLIGHT_ESTIMATE_LABEL, routeTotals, TRAVEL_MODE_INFO } from '../features/trip/travel';
@@ -125,7 +127,7 @@ function DayBlock({ trip, section, number, inStage }: { trip: TripDetail; sectio
             }
             const item = row.item;
             const leg = legs.byItem.get(item.id);
-            if (!item.place) {
+            if (!hasPlace(item)) {
               return (
                 <li key={item.id} className="print-avoid-break border-l-2 border-amber-300 py-1 pl-3 text-sm whitespace-pre-line">
                   {item.text}
@@ -141,7 +143,7 @@ function DayBlock({ trip, section, number, inStage }: { trip: TripDetail; sectio
                     <span className="w-24 shrink-0 text-sm font-semibold">{stayLabel(item, '')}</span>
                     <div className="min-w-0">
                       <p className="font-semibold">
-                        Zwischenstopp in der Unterkunft: {shownPlace({ ...item, place: item.place }, trip.reservations).name}
+                        {LODGING_STOP_LABEL}: {shownPlace(item, trip.reservations).name}
                       </p>
                       {item.notes && <p className="mt-0.5 text-sm whitespace-pre-line">{item.notes}</p>}
                     </div>

@@ -62,12 +62,21 @@ export const sectionLodgings = (reservations: Reservation[], section: Pick<Secti
 export const lodgingName = (lodging: Reservation & { place: PlaceSnapshot }) => lodging.title || lodging.place.name;
 
 /**
- * An item's place as the plan shows it: a stop at a lodging under the lodging's name (see lodgingName),
- * every other place, and a stop whose booking has lost its place, under its own.
+ * The lodging a stop is at (see Item.lodgingId), with its place; undefined for every other item, and
+ * where the trip's bookings are not at hand.
  */
-export function shownPlace(item: Pick<Item, 'lodgingId'> & { place: PlaceSnapshot }, reservations: Reservation[]): PlaceSnapshot {
+export function stopLodging(
+  item: Pick<Item, 'lodgingId'>,
+  reservations: Reservation[],
+): (Reservation & { place: PlaceSnapshot }) | undefined {
   const lodging = item.lodgingId === null ? undefined : reservations.find((r) => r.id === item.lodgingId);
-  return lodging && hasPlace(lodging) ? { ...item.place, name: lodgingName(lodging) } : item.place;
+  return lodging && hasPlace(lodging) ? lodging : undefined;
+}
+
+/** An item's place as the plan shows it: a stop at a lodging under the lodging's name (see lodgingName), every other under its own. */
+export function shownPlace(item: Pick<Item, 'lodgingId'> & { place: PlaceSnapshot }, reservations: Reservation[]): PlaceSnapshot {
+  const lodging = stopLodging(item, reservations);
+  return lodging ? { ...item.place, name: lodgingName(lodging) } : item.place;
 }
 
 /**
@@ -110,14 +119,14 @@ export interface DayLodgingLegs {
   end: LodgingLegEnds | null;
 }
 
-const placeStop = (item: Pick<Item, 'id'> & { place: PlaceSnapshot }): LegStop => ({
+const placeLegStop = (item: Pick<Item, 'id'> & { place: PlaceSnapshot }): LegStop => ({
   type: 'place',
   id: item.id,
   place: item.place,
   name: item.place.name,
 });
 
-const lodgingStop = (lodging: Reservation | null): LegStop | null =>
+const lodgingLegStop = (lodging: Reservation | null): LegStop | null =>
   lodging && hasPlace(lodging) ? { type: 'lodging', id: lodging.id, place: lodging.place, name: lodgingName(lodging) } : null;
 
 /**
@@ -127,8 +136,8 @@ const lodgingStop = (lodging: Reservation | null): LegStop | null =>
  * most the way from one lodging to the next, never back to the same one.
  */
 export function lodgingLegs(places: (Pick<Item, 'id'> & { place: PlaceSnapshot })[], lodgings: DayLodgings): DayLodgingLegs {
-  const start = lodgingStop(lodgings.start);
-  const end = lodgingStop(lodgings.end);
+  const start = lodgingLegStop(lodgings.start);
+  const end = lodgingLegStop(lodgings.end);
   const first = places[0];
   const last = places[places.length - 1];
   if (!first || !last) {
@@ -136,8 +145,8 @@ export function lodgingLegs(places: (Pick<Item, 'id'> & { place: PlaceSnapshot }
     return { start: null, end: moving ? { from: start, to: end } : null };
   }
   return {
-    start: start && !isSameSpot(start.place, first.place) ? { from: start, to: placeStop(first) } : null,
-    end: end && !isSameSpot(last.place, end.place) ? { from: placeStop(last), to: end } : null,
+    start: start && !isSameSpot(start.place, first.place) ? { from: start, to: placeLegStop(first) } : null,
+    end: end && !isSameSpot(last.place, end.place) ? { from: placeLegStop(last), to: end } : null,
   };
 }
 
@@ -227,10 +236,13 @@ export function optimizeDayWithStops(
     run = [];
   };
   places.forEach((place, index) => {
-    if (!place.stop) return void run.push(index);
-    flush(place, false);
-    order.push(index);
-    start = place;
+    if (place.stop) {
+      flush(place, false);
+      order.push(index);
+      start = place;
+    } else {
+      run.push(index);
+    }
   });
   flush(lodgings.end, true);
   return order;

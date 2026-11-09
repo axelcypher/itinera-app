@@ -19,6 +19,7 @@ import {
   effectiveLegMode,
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
+  hasPlace,
   isLodgingStop,
   isStation,
   shownPlace,
@@ -423,7 +424,7 @@ export function SectionBlock({
                   <Fragment key={item.id}>
                     <SortableItem id={item.id} disabled={foldedStage !== undefined}>
                       {(handle) =>
-                        item.place && isLodgingStop(item) ? (
+                        hasPlace(item) && isLodgingStop(item) ? (
                           <LodgingStopCard
                             trip={trip}
                             item={item}
@@ -450,11 +451,11 @@ export function SectionBlock({
                         )
                       }
                     </SortableItem>
-                    {segment && item.place && next?.place && (
+                    {segment && hasPlace(item) && next && hasPlace(next) && (
                       <TravelLeg
                         segment={segment}
-                        from={shownPlace({ ...item, place: item.place }, trip.reservations)}
-                        to={shownPlace({ ...next, place: next.place }, trip.reservations)}
+                        from={shownPlace(item, trip.reservations)}
+                        to={shownPlace(next, trip.reservations)}
                         dayMode={section.travelMode}
                         legMode={legMode}
                         legMinutes={effectiveLegMinutes(item, next.id, legMode ?? section.travelMode)}

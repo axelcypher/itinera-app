@@ -6,7 +6,7 @@ import {
   type PresentedTrip,
   type Section,
 } from '@itinera/shared';
-import { dayIndex, sectionColor } from '../../lib/sections';
+import { dayIndex, placeNumbers, sectionColor } from '../../lib/sections';
 
 /** A place of the trip as the presentation shows it: an overview page, then its own photos. */
 export interface Station extends PhotoTarget {
@@ -54,12 +54,11 @@ export function buildPresentation(trip: PresentedTrip, { withoutPhotos }: { with
     const photos = photosByItem.get(target.item.id) ?? [];
     if (target.section.type === 'day') {
       if (!target.section.date || (!withoutPhotos && photos.length === 0)) continue;
-      const places = target.section.items.filter((i) => i.place);
       byDay.get(target.section.id)!.push({
         ...target,
         day: target.section,
         color: sectionColor(trip, target.section),
-        number: places.indexOf(target.item) + 1,
+        number: placeNumbers(target.section).get(target.item.id) ?? null,
         photos,
       });
     } else if (photos.length > 0) {

@@ -110,7 +110,7 @@ export class TripExtrasStore {
       // Booked somewhere else (not the same hotel looked up again): the way there is another one.
       const moved = before?.place && values.place !== undefined && !(values.place && isSameSpot(before.place, values.place));
       if (moved) this.forgetLodgingLegs(tripId, id);
-      this.moveLodgingStops(tripId, reservation, !!moved);
+      this.syncLodgingStops(tripId, reservation, !!moved);
       return reservation;
     })();
   }
@@ -121,7 +121,7 @@ export class TripExtrasStore {
    * legs, see forgetLodgingLegs). A booking that is no lodging with a place any more lets them go: they
    * stay as the places they were.
    */
-  private moveLodgingStops(tripId: string, reservation: Reservation, moved: boolean): void {
+  private syncLodgingStops(tripId: string, reservation: Reservation, moved: boolean): void {
     if (reservation.type !== 'lodging' || !reservation.place) {
       this.db.prepare('UPDATE items SET lodging_id = NULL WHERE trip_id = ? AND lodging_id = ?').run(tripId, reservation.id);
       return;

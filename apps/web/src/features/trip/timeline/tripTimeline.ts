@@ -1,5 +1,6 @@
 import {
   countsAsPlace,
+  hasPlace,
   isLodgingStop,
   shownPlace,
   type Item,
@@ -73,8 +74,8 @@ export function tripTimelineDay(
         route: leg.segment,
         lodging: leg.label,
       });
-    } else if (row.item.place) {
-      const item = { ...row.item, place: row.item.place };
+    } else if (hasPlace(row.item)) {
+      const item = row.item;
       const place = shownPlace(item, trip.reservations);
       entries.push(
         isLodgingStop(item)
@@ -85,8 +86,8 @@ export function tripTimelineDay(
       if (countsAsPlace(item)) places++;
       const segment = legs.byItem.get(item.id);
       const next = segment && byId.get(segment.toItemId);
-      if (segment && next?.place) {
-        const to = shownPlace({ ...next, place: next.place }, trip.reservations);
+      if (segment && next && hasPlace(next)) {
+        const to = shownPlace(next, trip.reservations);
         entries.push({ kind: 'leg', key: `leg-${item.id}`, from: place, to, route: segment, lodging: null });
       }
     }

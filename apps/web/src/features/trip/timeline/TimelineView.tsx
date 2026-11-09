@@ -7,6 +7,7 @@ import {
   isRestaurant,
   isTransit,
   stayEnd,
+  stopLodging,
   type DayWeather,
   type Reservation,
   type SectionRoute,
@@ -20,6 +21,7 @@ import { dayIndex, isDay, sectionColor, stageSummary, type Day } from '../../../
 import type { DayReservation } from '../dayReservations';
 import { inScope, mapScope } from '../mapScope';
 import { LineBadge } from '../LineBadge';
+import { LODGING_STOP_LABEL } from '../lodgingStops';
 import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge, StopMarker } from '../placeKinds';
 import { RESERVATION_INFO } from '../reservationTypes';
 import { RestaurantBadge } from '../restaurants';
@@ -283,7 +285,7 @@ function StopRow({
   onOpen: (r: Reservation) => void;
 }) {
   const { item, place } = entry;
-  const lodging = trip.reservations.find((r) => r.id === item.lodgingId);
+  const lodging = stopLodging(item, trip.reservations);
   const end = stayEnd(item);
   return (
     <Row time={item.startTime} marker={<StopMarker color={color} />}>
@@ -295,7 +297,7 @@ function StopRow({
       >
         <span className="block break-words font-semibold leading-snug">{place.name}</span>
         <span className="text-xs text-ink-muted">
-          Zwischenstopp in der Unterkunft
+          {LODGING_STOP_LABEL}
           {end && ` · ${item.startTime ? 'bis' : 'endet'} ${end}`}
         </span>
       </button>

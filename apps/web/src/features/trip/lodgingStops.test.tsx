@@ -8,6 +8,7 @@ import { ToastProvider } from '../../components/ui/Toast';
 import { keys } from '../../lib/queries';
 import { TripPage } from '../../pages/TripPage';
 import { item, place, reservation, section, trip as makeTrip } from '../../test/fixtures';
+import { dayLegs } from './dayLegs';
 import { filterDays } from './filter/placeFilters';
 import { tripTimelineDay } from './timeline/tripTimeline';
 
@@ -103,7 +104,7 @@ describe('stops at the lodging in the plan', () => {
       ),
     );
     const [, init] = fetchMock.mock.calls.find(([url]) => /\/items$/.test(url))!;
-    expect(bodyOf(init)).toEqual({ type: 'lodging', reservationId: 'hotel' } satisfies CreateItemInput);
+    expect(bodyOf(init)).toEqual({ type: 'lodgingStop', reservationId: 'hotel' } satisfies CreateItemInput);
   });
 
   it('asks which lodging on a day of moving on', async () => {
@@ -123,7 +124,7 @@ describe('stops at the lodging in the plan', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Hotel Porto' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => /\/items$/.test(url))).toBe(true));
     const [, init] = fetchMock.mock.calls.find(([url]) => /\/items$/.test(url))!;
-    expect(bodyOf(init)).toEqual({ type: 'lodging', reservationId: 'porto' });
+    expect(bodyOf(init)).toEqual({ type: 'lodgingStop', reservationId: 'porto' });
   });
 
   it('adds a stop right after a place from its menu, in one change', async () => {
@@ -137,7 +138,7 @@ describe('stops at the lodging in the plan', () => {
     );
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Optionen für Castelo de São Jorge' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Danach Halt in der Unterkunft' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Danach Zwischenstopp in der Unterkunft' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.endsWith('/items/order'))).toBe(true));
     const [, init] = fetchMock.mock.calls.find(([url]) => url.endsWith('/items/order'))!;
     expect(bodyOf(init)).toEqual({
@@ -191,6 +192,24 @@ describe('stops at the lodging elsewhere', () => {
       'place:Alfama',
     ]);
     expect(timeline.places).toBe(2);
+  });
+
+  it('go by the lodging’s name on the way from the lodging of the night before', () => {
+    // Moving on: luggage first to the new hotel in Porto, then the castle.
+    const trip = buildTrip(false);
+    const porto = reservation({
+      ...hotel,
+      id: 'porto',
+      title: 'Hotel Porto',
+      startAt: '2026-05-01T17:00',
+      endAt: '2026-05-04T10:00',
+    });
+    porto.place = place('Porto Grande', 41.15, -8.61);
+    trip.reservations = [{ ...hotel, endAt: '2026-05-01T11:00' }, porto];
+    const day = trip.sections[0]!;
+    const stop = item(day.id, { place: porto.place, lodgingId: 'porto' });
+    const legs = dayLegs(trip, day, [stop, ...day.items], undefined);
+    expect([legs.start?.ends.from.name, legs.start?.ends.to.name]).toEqual(['Hotel Baixa', 'Hotel Porto']);
   });
 
   it('are left out of the filter view, which numbers the places as the plan does', () => {

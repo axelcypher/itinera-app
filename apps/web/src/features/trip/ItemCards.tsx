@@ -17,7 +17,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import clsx from 'clsx';
-import type { Item, Reservation, TripDetail } from '@itinera/shared';
+import type { Item, PlaceSnapshot, Reservation, TripDetail } from '@itinera/shared';
 import {
   firstLine,
   fitsSection,
@@ -27,6 +27,7 @@ import {
   ownShare,
   shownPlace,
   stayEnd,
+  stopLodging,
   stayLabel,
 } from '@itinera/shared';
 import { Button, IconButton } from '../../components/ui/Button';
@@ -42,7 +43,7 @@ import { useSavedPlaceActions, useSavedPlaces } from '../saved/savedPlaces';
 import { MyRating } from './MyRating';
 import { GoogleRating } from './GoogleDetails';
 import { GooglePhotoViewer, PhotoButton } from './GooglePhotos';
-import { stopAfterMenu } from './lodgingStops';
+import { LODGING_STOP_LABEL, stopAfterMenu } from './lodgingStops';
 import { PlacePhotoStrip } from './PlacePhotos';
 import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge, placeKindMenu, StopMarker } from './placeKinds';
 import { FoodRatingMatrix, RateFoodOffer, RestaurantBadge, restaurantMenuItem } from './restaurants';
@@ -91,6 +92,28 @@ function removeItem(actions: TripActions, item: Item, label: string) {
   void actions.deleteItem(item.id, label);
   refocus();
 }
+
+/** A place's menu entry that takes it off the map, or puts it back. */
+const mapMenuItem = (item: Item, actions: TripActions): MenuItem =>
+  item.hiddenOnMap
+    ? {
+        label: 'Auf der Karte zeigen',
+        icon: <MapPin className="h-4 w-4" />,
+        onSelect: () => void actions.updateItem(item.id, { hiddenOnMap: false }),
+      }
+    : {
+        label: 'Auf der Karte ausblenden',
+        icon: <MapPinOff className="h-4 w-4" />,
+        onSelect: () => void actions.updateItem(item.id, { hiddenOnMap: true }),
+      };
+
+/** A place's menu entry that removes it (it can be brought back from the toast). */
+const removeMenuItem = (actions: TripActions, item: Item, label: string): MenuItem => ({
+  label: 'Entfernen',
+  icon: <Trash2 className="h-4 w-4" />,
+  danger: true,
+  onSelect: () => removeItem(actions, item, label),
+});
 
 /** Ring around a card whose marker is hovered on the map. Its own component, so hovering re-renders only it. */
 function MapHoverRing({ itemId }: { itemId: string }) {
@@ -276,17 +299,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
     ...(transit ? [] : [restaurantMenuItem(item.restaurant, setRestaurant)]),
     'divider',
     ...bookmark,
-    item.hiddenOnMap
-      ? {
-          label: 'Auf der Karte zeigen',
-          icon: <MapPin className="h-4 w-4" />,
-          onSelect: () => void actions.updateItem(item.id, { hiddenOnMap: false }),
-        }
-      : {
-          label: 'Auf der Karte ausblenden',
-          icon: <MapPinOff className="h-4 w-4" />,
-          onSelect: () => void actions.updateItem(item.id, { hiddenOnMap: true }),
-        },
+    mapMenuItem(item, actions),
     ...(onAddExpense
       ? [{ label: 'Ausgabe hinzufügen', icon: <Wallet className="h-4 w-4" />, onSelect: () => onAddExpense(item) }]
       : []),
@@ -314,12 +327,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
     ...stopAfterMenu(trip, item, actions),
     ...moveItems(trip, item, actions),
     'divider',
-    {
-      label: 'Entfernen',
-      icon: <Trash2 className="h-4 w-4" />,
-      danger: true,
-      onSelect: () => removeItem(actions, item, place.name),
-    },
+    removeMenuItem(actions, item, place.name),
   ];
 
   return (
@@ -460,32 +468,20 @@ export function LodgingStopCard({
   handle,
   color,
   onOpenReservation,
-}: Omit<CardProps, 'number' | 'date' | 'onAddExpense'> & { onOpenReservation: (reservation: Reservation) => void }) {
-  const place = shownPlace({ ...item, place: item.place! }, trip.reservations);
-  const lodging = trip.reservations.find((r) => r.id === item.lodgingId);
+}: Omit<CardProps, 'item' | 'number' | 'date' | 'onAddExpense'> & {
+  item: Item & { place: PlaceSnapshot };
+  onOpenReservation: (reservation: Reservation) => void;
+}) {
+  const place = shownPlace(item, trip.reservations);
+  const lodging = stopLodging(item, trip.reservations);
   const openLodging = lodging && (() => onOpenReservation(lodging));
   const menu: (MenuItem | 'divider')[] = [
     ...(openLodging ? [{ label: 'Unterkunft öffnen', icon: <BedDouble className="h-4 w-4" />, onSelect: openLodging }] : []),
-    item.hiddenOnMap
-      ? {
-          label: 'Auf der Karte zeigen',
-          icon: <MapPin className="h-4 w-4" />,
-          onSelect: () => void actions.updateItem(item.id, { hiddenOnMap: false }),
-        }
-      : {
-          label: 'Auf der Karte ausblenden',
-          icon: <MapPinOff className="h-4 w-4" />,
-          onSelect: () => void actions.updateItem(item.id, { hiddenOnMap: true }),
-        },
+    mapMenuItem(item, actions),
     'divider',
     ...moveItems(trip, item, actions),
     'divider',
-    {
-      label: 'Entfernen',
-      icon: <Trash2 className="h-4 w-4" />,
-      danger: true,
-      onSelect: () => removeItem(actions, item, place.name),
-    },
+    removeMenuItem(actions, item, place.name),
   ];
   return (
     <div id={anchorId('item', item.id)} className="group/card flex gap-3">
@@ -497,7 +493,7 @@ export function LodgingStopCard({
           <button onClick={openLodging} disabled={!openLodging} className="block max-w-full text-left" title="Unterkunft öffnen">
             <h4 className="break-words font-semibold leading-snug">{place.name}</h4>
             <span className="text-xs text-ink-muted">
-              Zwischenstopp in der Unterkunft
+              {LODGING_STOP_LABEL}
               {item.hiddenOnMap && ' · nicht auf der Karte'}
             </span>
           </button>

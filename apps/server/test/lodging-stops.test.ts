@@ -6,6 +6,7 @@ import type {
   SectionRoute,
   ShareLinkResult,
   TripDetail,
+  TripActivity,
   TripMutationResult,
   TripSummary,
   VisitedPlaces,
@@ -34,7 +35,7 @@ describe('stops at a lodging', () => {
       ).json() as TripMutationResult
     ).id!;
   const addStop = (body: object = {}, sectionId = day().id) =>
-    client.post(`/api/trips/${trip.id}/sections/${sectionId}/items`, { type: 'lodging', reservationId: hotel, ...body });
+    client.post(`/api/trips/${trip.id}/sections/${sectionId}/items`, { type: 'lodgingStop', reservationId: hotel, ...body });
   const stopId = async (body: object = {}) => {
     const response = await addStop(body);
     expect(response.statusCode, response.body).toBe(201);
@@ -102,7 +103,7 @@ describe('stops at a lodging', () => {
     expect(noPlace.json().message).toBe('Die Unterkunft hat keinen Ort');
     const other = await client.createTrip();
     const elsewhere = await client.post(`/api/trips/${other.id}/sections/${day(DAY, other).id}/items`, {
-      type: 'lodging',
+      type: 'lodgingStop',
       reservationId: hotel,
     });
     expect(elsewhere.statusCode).toBe(404);
@@ -175,6 +176,50 @@ describe('stops at a lodging', () => {
     const second = await stopId();
     expect((await client.delete(`/api/trips/${trip.id}/reservations/${hotel}`)).statusCode).toBe(200);
     expect(await itemOf(second)).toMatchObject({ lodgingId: null, place: before });
+  });
+
+  it('lets a stop go as the place it was when its booking is no lodging any more, or its day is dropped', async () => {
+    const stop = await stopId();
+    await client.patch(`/api/trips/${trip.id}/reservations/${hotel}`, { type: 'other' });
+    expect(await itemOf(stop)).toMatchObject({ lodgingId: null });
+
+    hotel = await addLodging({ placeId: 'mock_hotel_baixa', startAt: '2026-05-01T15:00', endAt: '2026-05-03T11:00' });
+    const dropped = await stopId();
+    const castle = await addPlace('mock_castelo', '2026-05-01');
+    // Down to 1 May: the items of the days dropped go to the first list, the stop on 2 May with them.
+    const response = await client.patch(`/api/trips/${trip.id}`, { startDate: '2026-05-01', endDate: '2026-05-01' });
+    expect(response.statusCode, response.body).toBe(200);
+    const shortened = response.json() as TripMutationResult;
+    const list = shortened.trip.sections.find((s) => s.type === 'list')!;
+    expect(list.items.find((i) => i.id === dropped)).toMatchObject({ lodgingId: null });
+    // The list keeps taking new orders.
+    const ids = list.items.map((i) => i.id).reverse();
+    const reordered = await client.put(`/api/trips/${trip.id}/items/order`, { sections: [{ sectionId: list.id, itemIds: ids }] });
+    expect(reordered.statusCode, reordered.body).toBe(200);
+    expect(items(shortened.trip, '2026-05-01').map((i) => i.id)).toEqual([castle]);
+  });
+
+  it('leaves a stay at the hotel to the lodging, though a stop there has its Google id', async () => {
+    const stop = await stopId();
+    const visit = {
+      date: DAY,
+      name: 'Hotel',
+      lat: 38.7105,
+      lng: -9.1376,
+      placeId: 'mock_hotel_baixa',
+      startAt: `${DAY}T14:00`,
+      endAt: `${DAY}T16:00`,
+    };
+    const imported = await client.post(`/api/trips/${trip.id}/imports`, {
+      source: 'timeline',
+      days: [],
+      tracks: [],
+      visits: [visit],
+    });
+    expect(imported.statusCode, imported.body).toBe(200);
+    const activity = (await client.get(`/api/trips/${trip.id}/activity`)).json() as TripActivity;
+    expect(activity.visits.map((v) => [v.itemId, v.atLodging])).toEqual([[null, true]]);
+    expect(activity.visits[0]!.itemId).not.toBe(stop);
   });
 
   it('keeps a stop where it is when the day is optimized', async () => {

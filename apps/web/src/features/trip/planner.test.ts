@@ -7,21 +7,30 @@ import { legsByItem } from './travel';
 
 describe('drag logic', () => {
   const containers = { list: ['a', 'b'], day: ['c', 'd'], check: ['t'] };
+  const place = { type: 'place' as const, lodgingId: null };
 
   it('inserts at the hovered item when crossing into another section', () => {
-    const next = moveAcross(containers, { activeId: 'a', overId: 'd', itemType: 'place', targetType: 'day' });
+    const next = moveAcross(containers, { activeId: 'a', overId: 'd', item: place, targetType: 'day' });
     expect(next).toEqual({ list: ['b'], day: ['c', 'a', 'd'], check: ['t'] });
   });
 
   it('appends when hovering a section, or puts it first when above the first item', () => {
-    const base = { activeId: 'a', itemType: 'place' as const, targetType: 'day' as const };
+    const base = { activeId: 'a', item: place, targetType: 'day' as const };
     expect(moveAcross(containers, { ...base, overId: sectionDropId('day') }).day).toEqual(['c', 'd', 'a']);
     expect(moveAcross(containers, { ...base, overId: sectionDropId('day'), aboveFirstItem: true }).day).toEqual(['a', 'c', 'd']);
   });
 
   it('refuses drops the server would refuse and leaves the order untouched', () => {
-    expect(moveAcross(containers, { activeId: 'a', overId: 't', itemType: 'place', targetType: 'checklist' })).toBe(containers);
-    expect(moveAcross(containers, { activeId: 't', overId: 'c', itemType: 'todo', targetType: 'day' })).toBe(containers);
+    expect(moveAcross(containers, { activeId: 'a', overId: 't', item: place, targetType: 'checklist' })).toBe(containers);
+    const todo = { type: 'todo' as const, lodgingId: null };
+    expect(moveAcross(containers, { activeId: 't', overId: 'c', item: todo, targetType: 'day' })).toBe(containers);
+    // A stop at the lodging goes from day to day, never into a list.
+    const stop = { type: 'place' as const, lodgingId: 'hotel' };
+    expect(moveAcross(containers, { activeId: 'c', overId: 'a', item: stop, targetType: 'list' })).toBe(containers);
+    expect(
+      moveAcross({ ...containers, day2: [] }, { activeId: 'c', overId: sectionDropId('day2'), item: stop, targetType: 'day' })
+        .day2,
+    ).toEqual(['c']);
   });
 
   it('reorders within a section, including to the top via its header', () => {

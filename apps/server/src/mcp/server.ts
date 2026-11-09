@@ -11,6 +11,8 @@ import {
   effectiveLodgingLegMode,
   costSplitSchema,
   EXPENSE_CATEGORIES,
+  fitsSection,
+  hasPlace,
   haversineMeters,
   isoDateSchema,
   isTransit,
@@ -22,7 +24,7 @@ import {
   starsSchema,
   RECOMMENDATION_CATEGORIES,
   RESERVATION_TYPES,
-  fitsSection,
+  shownPlace,
   timeOfDaySchema,
   TRAVEL_MODES,
   updateSectionSchema,
@@ -581,7 +583,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
     },
     async (args) => {
       const created = await mutate('POST', `${tripPath(args.tripId)}/sections/${enc(args.sectionId)}/items`, {
-        type: 'lodging',
+        type: 'lodgingStop',
         reservationId: args.reservationId,
         notes: args.notes,
         startTime: args.startTime,
@@ -751,7 +753,8 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       const trip = await getTrip(args.tripId);
       const section = findSection(trip, args.sectionId);
       const route = await api<SectionRoute>('GET', `${tripPath(trip.id)}/sections/${section.id}/route`);
-      const names = new Map(section.items.map((i) => [i.id, i.place?.name ?? '']));
+      // A stop at the lodging under the lodging's name, as the plan shows it.
+      const names = new Map(section.items.filter(hasPlace).map((i) => [i.id, shownPlace(i, trip.reservations).name]));
       const lodgingNames = new Map(trip.reservations.map((r) => [r.id, lodgingRef(r).name]));
       const stop = (ref: LegStopRef) =>
         ref.type === 'lodging'

@@ -24,9 +24,10 @@ function build() {
   const day1 = section({ type: 'day', date: '2026-05-01' });
   const castelo = item(day1.id, { place: place('Castelo'), startTime: '09:00' });
   const note = item(day1.id, { type: 'note', place: null, text: 'Mittag' });
+  const siesta = item(day1.id, { place: place('Hotel'), lodgingId: 'hotel', startTime: '12:00' });
   const alfama = item(day1.id, { place: place('Alfama'), startTime: '14:00' });
   const empty = item(day1.id, { place: place('Ohne Fotos') });
-  day1.items = [castelo, note, alfama, empty];
+  day1.items = [castelo, note, siesta, alfama, empty];
   const trip = makeTrip({
     startDate: '2026-05-01',
     endDate: '2026-05-02',
@@ -49,7 +50,7 @@ describe('buildPresentation', () => {
     const { trip } = build();
     const { stations, slides } = buildPresentation(trip, { withoutPhotos: false });
     expect(stations.map((s) => s.item.place.name)).toEqual(['Castelo', 'Café', 'Alfama', 'Pena', 'Später']);
-    // Day places keep their map number (the note does not count), list places have none.
+    // Day places keep their map number (the note and the stop at the hotel do not count), list places have none.
     expect(stations.map((s) => s.number)).toEqual([1, null, 2, 1, null]);
     expect(slides.map((s) => s.kind)).toEqual([
       'title',
