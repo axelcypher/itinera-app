@@ -6,8 +6,8 @@ import type { TripSummary } from '@itinera/shared';
 import { CoverCredit, CoverImage } from '../../components/ui/CoverImage';
 import { coverUrl } from '../../lib/api';
 import { formatDateRange, formatDateShort } from '../../lib/format';
-import { DOT, snake, type SnakePoint } from './snake';
-import { timelineStops, todayIndex, tripDistance, type FoldSide, type TimelineStop, type TripWhen } from './stops';
+import { DOT, gapWeight, snake, STOP_WIDTH, type SnakePoint } from './snake';
+import { gapDays, timelineStops, todayIndex, tripDistance, type FoldSide, type TimelineStop, type TripWhen } from './stops';
 
 /** Until the page is measured (and in tests, which lay out nothing): about a laptop's width. */
 const FALLBACK_WIDTH = 960;
@@ -32,7 +32,7 @@ function useWidth() {
 /**
  * The start page's timeline ("Zeitleiste") of all trips, not to be mixed up with the timeline of one trip
  * ("Zeitstrahl", features/trip/timeline): the trips in the order of time on a line that winds across the
- * page, with a marker on today. The way behind is grey, the way ahead in the brand's colour; older and
+ * page, as far apart as the time between them (within bounds), with a marker on today. The way behind is grey, the way ahead in the brand's colour; older and
  * later trips wait behind a fold at either end.
  */
 export function HomeTimeline({ trips, today }: { trips: TripSummary[]; today: string }) {
@@ -40,7 +40,7 @@ export function HomeTimeline({ trips, today }: { trips: TripSummary[]; today: st
   const stops = timelineStops(trips, today, open);
   const now = todayIndex(stops);
   const [ref, width] = useWidth();
-  const layout = snake(stops.length, width);
+  const layout = snake(gapDays(stops).map(gapWeight), width);
   const toggle = (side: FoldSide) => setOpen((current) => ({ ...current, [side]: !current[side] }));
 
   return (
@@ -52,7 +52,7 @@ export function HomeTimeline({ trips, today }: { trips: TripSummary[]; today: st
       </svg>
       <ol aria-label="Zeitleiste deiner Reisen">
         {stops.map((stop, i) => (
-          <StopFrame key={stop.key} point={layout.points[i]!} slot={layout.slot}>
+          <StopFrame key={stop.key} point={layout.points[i]!}>
             <StopContent stop={stop} marked={i === now} today={today} onToggle={toggle} />
           </StopFrame>
         ))}
@@ -83,12 +83,12 @@ function StopContent({
   }
 }
 
-/** A stop's place on the line: its dot centred on the line, the words under it, as wide as its share of the row. */
-function StopFrame({ point, slot, children }: { point: SnakePoint; slot: number; children: ReactNode }) {
+/** A stop's place on the line: its dot centred on the line, the words under it. */
+function StopFrame({ point, children }: { point: SnakePoint; children: ReactNode }) {
   return (
     <li
       className="absolute flex flex-col items-center px-1.5 text-center"
-      style={{ left: point.x - slot / 2, top: point.y - DOT / 2, width: slot }}
+      style={{ left: point.x - STOP_WIDTH / 2, top: point.y - DOT / 2, width: STOP_WIDTH }}
     >
       {children}
     </li>

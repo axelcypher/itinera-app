@@ -1,16 +1,32 @@
-// The geometry of the start page's timeline: stops at equal distances on a line that winds across the
-// page like a snake, left to right, a U-turn down at the edge, right to left, and so on.
+// The geometry of the start page's timeline: stops on a line that winds across the page like a snake,
+// left to right, a U-turn down at the edge, right to left, and so on. The distance between two stops
+// follows the time between them, within bounds: never closer than a stop's words are wide, never more
+// than GAP_MAX apart.
 
 /** Room at each side for the U-turns. */
 export const TURN = 44;
-/** The narrowest a stop gets before the row takes one stop fewer. */
-export const SLOT_MIN = 176;
+/** How wide a stop's words are: the nearest two stops come. */
+export const STOP_WIDTH = 168;
+/** The farthest two stops lie apart (on a row wide enough), reached at YEAR_DAYS and beyond. */
+export const GAP_MAX = 420;
 /** From one row's line to the next one's. */
 export const ROW = 200;
 /** Room above the first row (for the "Heute" tag over a trip that is on). */
 export const TOP = 36;
 /** The height around each stop's dot; the line runs through its middle. */
 export const DOT = 64;
+
+const WEEK_DAYS = 7;
+const YEAR_DAYS = 365;
+
+/**
+ * How far apart two stops lie for the days between them, from 0 (as near as they come) to 1 (as far):
+ * on a log scale, so a week, a month and a quarter still look different while a year is the end of it.
+ */
+export function gapWeight(days: number): number {
+  if (days <= 0) return 0;
+  return Math.min(1, Math.log1p(days / WEEK_DAYS) / Math.log1p(YEAR_DAYS / WEEK_DAYS));
+}
 
 export interface SnakePoint {
   x: number;
@@ -19,9 +35,6 @@ export interface SnakePoint {
 }
 
 export interface Snake {
-  /** Stops per row and the width each takes. */
-  cols: number;
-  slot: number;
   height: number;
   points: SnakePoint[];
   /** The line from stop `from` to stop `to` (from ≤ to), as an SVG path. */
@@ -31,19 +44,35 @@ export interface Snake {
   tail: string;
 }
 
-export function snake(count: number, width: number): Snake {
-  const inner = Math.max(width - 2 * TURN, 120);
-  const cols = Math.max(1, Math.min(count, Math.floor(inner / SLOT_MIN)));
-  const slot = inner / cols;
-  const rows = Math.max(1, Math.ceil(count / cols));
-  const points = Array.from({ length: count }, (_, i): SnakePoint => {
-    const row = Math.floor(i / cols);
-    const col = i % cols;
+/**
+ * Lays out stops whose distances to the stop before are `weights` (see gapWeight; the first one's is not
+ * used). A stop that would run past the end of a row goes round the turn: the turn counts as the nearest
+ * distance, and whatever is left of its gap carries on along the next row.
+ */
+export function snake(weights: number[], width: number): Snake {
+  const inner = Math.max(width - 2 * TURN, STOP_WIDTH);
+  // Where a stop's middle may be in a row, measured along the row's direction from its start.
+  const run = inner - STOP_WIDTH;
+  const longest = Math.min(GAP_MAX, Math.max(STOP_WIDTH, run));
+  const gap = (weight: number) => STOP_WIDTH + (longest - STOP_WIDTH) * weight;
+
+  let row = 0;
+  let along = 0;
+  const points = weights.map((weight, i): SnakePoint => {
+    if (i > 0) {
+      const next = along + gap(weight);
+      if (next <= run) {
+        along = next;
+      } else {
+        row += 1;
+        along = Math.min(Math.max(next - run - STOP_WIDTH, 0), run);
+      }
+    }
     // Even rows run to the right, odd ones back to the left.
-    const x = TURN + slot * ((row % 2 === 0 ? col : cols - 1 - col) + 0.5);
+    const x = TURN + STOP_WIDTH / 2 + (row % 2 === 0 ? along : run - along);
     return { x, y: TOP + row * ROW + DOT / 2, row };
   });
-  const edge = (row: number) => (row % 2 === 0 ? TURN + inner : TURN);
+  const edge = (r: number) => (r % 2 === 0 ? TURN + inner : TURN);
 
   const path = (from: number, to: number) => {
     const start = points[from];
@@ -65,11 +94,9 @@ export function snake(count: number, width: number): Snake {
   };
 
   const first = points[0];
-  const last = points[count - 1];
+  const last = points.at(-1);
   return {
-    cols,
-    slot,
-    height: TOP + rows * ROW,
+    height: TOP + (row + 1) * ROW,
     points,
     path,
     lead: first ? `M ${TURN / 2} ${first.y} L ${first.x} ${first.y}` : '',

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TripSummary } from '@itinera/shared';
 import { trip as makeTrip } from '../../test/fixtures';
-import { relativeDay, timelineStops, todayIndex, tripDistance, type TimelineStop } from './stops';
+import { gapDays, relativeDay, timelineStops, todayIndex, tripDistance, type TimelineStop } from './stops';
 
 const TODAY = '2026-11-09';
 const summary = (title: string, startDate: string, endDate: string): TripSummary => ({
@@ -77,6 +77,19 @@ describe('timeline stops', () => {
       'Berlin',
       'heute',
     ]);
+  });
+});
+
+describe('gap days', () => {
+  it('counts from the end of one stop to the start of the next, today included, and nothing at a fold', () => {
+    const stops = timelineStops(trips, TODAY, { past: false, coming: false });
+    // fold, Berlin (to 3 Sep.), today (9 Nov.), Wien (from 20 Nov.), Rom (1–4 Dec.), Norwegen (from 10 June), fold
+    expect(gapDays(stops)).toEqual([0, 0, 67, 11, 9, 188, 0]);
+  });
+
+  it('counts no days between trips that overlap', () => {
+    const both = [summary('Paris', '2026-11-07', '2026-11-12'), summary('Lyon', '2026-11-08', '2026-11-10')];
+    expect(gapDays(timelineStops(both, TODAY, { past: false, coming: false }))).toEqual([0, 0]);
   });
 });
 

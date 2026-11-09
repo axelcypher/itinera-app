@@ -61,6 +61,31 @@ export function timelineStops(trips: TripSummary[], today: string, open: Record<
 export const todayIndex = (stops: TimelineStop[]): number =>
   stops.findIndex((stop) => stop.kind === 'today' || (stop.kind === 'trip' && stop.when === 'current'));
 
+/** Where a stop begins and ends in time; a fold stands for no time at all. */
+function span(stop: TimelineStop): { start: string; end: string } | null {
+  switch (stop.kind) {
+    case 'trip':
+      return { start: stop.trip.startDate, end: stop.trip.endDate };
+    case 'today':
+      return { start: stop.date, end: stop.date };
+    case 'fold':
+      return null;
+  }
+}
+
+/**
+ * The days between each stop and the one before it (0 for the first): from the end of one trip to the
+ * start of the next, to today and from today; none where they overlap, or next to a fold.
+ */
+export function gapDays(stops: TimelineStop[]): number[] {
+  return stops.map((stop, i) => {
+    const before = i > 0 ? span(stops[i - 1]!) : null;
+    const after = span(stop);
+    if (!before || !after) return 0;
+    return Math.max(0, tripLength(before.end, after.start) - 1);
+  });
+}
+
 /** "heute", "morgen", "in 23 Tagen", "vor 3 Monaten": from today to a date. */
 export function relativeDay(date: string, today: string): string {
   const days = tripLength(today, date) - 1;
