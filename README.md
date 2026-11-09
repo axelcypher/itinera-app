@@ -24,6 +24,7 @@ Tage per Drag & Drop planen, Fahrzeiten und Routen auf der Karte sehen, Reservie
 | **Merkliste** | Orte unabhängig von einer Reise sammeln (Suche, Notizen, nach Land gruppiert, filterbar); jede Reise zeigt die gemerkten Orte im Umkreis von 50 km und übernimmt sie samt Notiz in Liste oder Tag; Ortskarten setzen ihren Ort per Menü auf die Merkliste |
 | **KI-Assistent (MCP)** | Claude Code (oder ein anderer MCP-Client) liest und bearbeitet die Reisen über `/mcp`: Orte suchen und einplanen, Tage umsortieren und optimieren, Fahrzeiten, Merkliste, Reservierungen und Ausgaben – mit persönlichen Zugriffstokens, jederzeit widerrufbar |
 | **Budget** | Budget und Währung, Ausgaben nach Kategorie, Reservierungskosten fließen automatisch ein |
+| **Statistik** | Die Reise in Zahlen (linke Leiste bzw. Knopf oben): Ausgaben, Unterwegs, Tageswerte, Orte & Zeit, Erlebnisse – jede Kategorie unter ihrer Überschrift zuklappbar (merkt sich der Browser für alle Reisen); Import von Samsung Health, Google Fit und Google-Maps-Zeitachse |
 | **Datumsänderung** | Überlappende Zeiträume behalten jeden Plan auf seinem Datum (vorne/hinten kürzen oder verlängern); ein komplett verschobener Zeitraum nimmt den Plan mit. Einträge wegfallender Tage landen in der ersten Liste; eine Etappe, deren erster Tag wegfällt, beginnt am nächsten verbliebenen ihrer Tage (ohne verbliebene Tage entfällt sie) |
 
 ## Aufbau

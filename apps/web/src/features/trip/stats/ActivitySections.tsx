@@ -36,7 +36,7 @@ import {
   type DayRhythm,
   type Movement,
 } from './insights';
-import { Bar, BarRow, Block, ROW_GRID, Tile } from './parts';
+import { Bar, BarRow, Block, ROW_GRID, StatsSection, Tile } from './parts';
 
 const count = (n: number) => n.toLocaleString('de-DE');
 
@@ -65,17 +65,6 @@ export const KIND_LABEL: Record<MoveKind, string> = {
   transit: 'ÖPNV',
   other: 'Sonstiges',
 };
-
-function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
-  return (
-    <section aria-labelledby={id} className="mt-12">
-      <h3 id={id} className="text-xl font-extrabold">
-        {title}
-      </h3>
-      {children}
-    </section>
-  );
-}
 
 // -------------------------------------------------------------- movement
 
@@ -219,7 +208,7 @@ export function MovementSection({
   const groupMax = Math.max(0, ...movement.totals.map((t) => t.meters));
 
   return (
-    <Section id="stats-movement" title="Unterwegs">
+    <StatsSection id="stats-movement" title="Unterwegs">
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Tile
           label="Zurückgelegt"
@@ -329,7 +318,7 @@ export function MovementSection({
           })}
         </ul>
       </Block>
-    </Section>
+    </StatsSection>
   );
 }
 
@@ -376,7 +365,7 @@ export function DaySection({
   const editedDay = editing ? trip.sections.find((s) => s.id === editing) : undefined;
 
   return (
-    <Section id="stats-days" title="Tageswerte">
+    <StatsSection id="stats-days" title="Tageswerte">
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Tile
           label="Schritte"
@@ -481,7 +470,7 @@ export function DaySection({
           onClose={() => setEditing(null)}
         />
       )}
-    </Section>
+    </StatsSection>
   );
 }
 
@@ -492,7 +481,7 @@ export function PlacesSection({ trip, activity }: { trip: TripDetail; activity: 
   const timeMax = Math.max(0, ...places.timeByActivity.map((t) => t.minutes));
   const foodMax = Math.max(0, ...places.cuisines.map((c) => c.count));
   return (
-    <Section id="stats-places" title="Orte & Zeit">
+    <StatsSection id="stats-places" title="Orte & Zeit">
       <div className="mt-4 grid grid-cols-2 gap-3">
         <Tile
           label={places.visitedSource === 'recorded' ? 'Besuchte Orte' : 'Besuchte Orte (Plan)'}
@@ -543,7 +532,7 @@ export function PlacesSection({ trip, activity }: { trip: TripDetail; activity: 
           </ul>
         </Block>
       )}
-    </Section>
+    </StatsSection>
   );
 }
 
@@ -566,7 +555,7 @@ function Stars({ value }: { value: number }) {
 export function ExperienceSection({ trip }: { trip: TripDetail }) {
   const experiences = useMemo(() => tripExperiences(trip), [trip]);
   return (
-    <Section id="stats-experiences" title="Erlebnisse">
+    <StatsSection id="stats-experiences" title="Erlebnisse">
       {experiences.rated === 0 ? (
         <p className="mt-4 rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-ink-muted">
           Noch nichts bewertet. Orte vergangener Tage bekommen im Plan Sterne (1–5); hier steht dann, was sich gelohnt hat.
@@ -605,6 +594,6 @@ export function ExperienceSection({ trip }: { trip: TripDetail }) {
           </Block>
         </>
       )}
-    </Section>
+    </StatsSection>
   );
 }

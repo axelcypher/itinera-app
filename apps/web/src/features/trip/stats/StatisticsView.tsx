@@ -9,7 +9,7 @@ import type { TripActions } from '../useTripActions';
 import { useTripActivity } from '../../../lib/queries';
 import { DaySection, ExperienceSection, MovementSection, PlacesSection, useMovement } from './ActivitySections';
 import { ImportDialog } from './ImportDialog';
-import { Block, BarRow, ROW_GRID, Tile } from './parts';
+import { Block, BarRow, ROW_GRID, StatsSection, Tile } from './parts';
 import { tripSpending } from './spending';
 
 /** Places listed before "Alle anzeigen". */
@@ -37,10 +37,7 @@ export function SpendingSection({ trip }: { trip: TripDetail }) {
     .join(' und ');
 
   return (
-    <section aria-labelledby="stats-spending" className="mt-6">
-      <h3 id="stats-spending" className="text-xl font-extrabold">
-        Ausgaben
-      </h3>
+    <StatsSection id="stats-spending" title="Ausgaben">
       {spending.lineCount === 0 ? (
         <p className="mt-4 rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-ink-muted">
           Noch keine Ausgaben. Sobald Ausgaben oder Kosten von Reservierungen eingetragen sind, stehen sie hier nach Tag,
@@ -128,7 +125,7 @@ export function SpendingSection({ trip }: { trip: TripDetail }) {
               <p className="text-sm text-ink-muted">Noch keine Ausgabe mit Ort.</p>
             ) : (
               <>
-                <ul id="stats-places">
+                <ul id="stats-spending-places">
                   {places.map((p) => (
                     <BarRow
                       key={p.key}
@@ -144,7 +141,7 @@ export function SpendingSection({ trip }: { trip: TripDetail }) {
                   <button
                     onClick={() => setAllPlaces((v) => !v)}
                     aria-expanded={allPlaces}
-                    aria-controls="stats-places"
+                    aria-controls="stats-spending-places"
                     className="mt-2 text-sm font-semibold text-brand-700 hover:underline"
                   >
                     {allPlaces ? 'Weniger anzeigen' : `Alle ${spending.byPlace.length} Orte anzeigen`}
@@ -155,7 +152,7 @@ export function SpendingSection({ trip }: { trip: TripDetail }) {
           </Block>
         </>
       )}
-    </section>
+    </StatsSection>
   );
 }
 
@@ -175,11 +172,13 @@ export function StatisticsView({ trip, actions }: { trip: TripDetail; actions: T
           <Upload className="h-4 w-4" aria-hidden /> Daten importieren
         </Button>
       </div>
-      <SpendingSection trip={trip} />
-      <MovementSection trip={trip} activity={activity} movement={movement} actions={actions} />
-      <DaySection trip={trip} activity={activity} movement={movement} actions={actions} />
-      <PlacesSection trip={trip} activity={activity} />
-      <ExperienceSection trip={trip} />
+      <div>
+        <SpendingSection trip={trip} />
+        <MovementSection trip={trip} activity={activity} movement={movement} actions={actions} />
+        <DaySection trip={trip} activity={activity} movement={movement} actions={actions} />
+        <PlacesSection trip={trip} activity={activity} />
+        <ExperienceSection trip={trip} />
+      </div>
       {importing && <ImportDialog trip={trip} activity={activity} actions={actions} onClose={() => setImporting(false)} />}
     </div>
   );
