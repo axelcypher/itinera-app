@@ -61,6 +61,25 @@ export const sectionLodgings = (reservations: Reservation[], section: Pick<Secti
 /** A lodging's name as the plan shows it: its title, else its place's name. */
 export const lodgingName = (lodging: Reservation & { place: PlaceSnapshot }) => lodging.title || lodging.place.name;
 
+/**
+ * An item's place as the plan shows it: a stop at a lodging under the lodging's name (see lodgingName),
+ * every other place, and a stop whose booking has lost its place, under its own.
+ */
+export function shownPlace(item: Pick<Item, 'lodgingId'> & { place: PlaceSnapshot }, reservations: Reservation[]): PlaceSnapshot {
+  const lodging = item.lodgingId === null ? undefined : reservations.find((r) => r.id === item.lodgingId);
+  return lodging && hasPlace(lodging) ? { ...item.place, name: lodgingName(lodging) } : item.place;
+}
+
+/**
+ * The lodgings a day can stop at between its places: the one it starts at and the one it ends at, each
+ * once and only with a place (a day of moving on has both: luggage left at the old one, an early
+ * check-in at the new).
+ */
+export function stopLodgings({ start, end }: DayLodgings): (Reservation & { place: PlaceSnapshot })[] {
+  const withPlace = [start, end].filter((lodging) => lodging !== null).filter(hasPlace);
+  return withPlace.filter((lodging, index) => withPlace.findIndex((other) => other.id === lodging.id) === index);
+}
+
 /** Closer than this, two places are one spot: the hotel added as a place, or its entrance. */
 export const SAME_SPOT_METERS = 50;
 
@@ -180,4 +199,39 @@ export function optimizeDayOrder(
   return optimizeOrder(points, { fixStart: fixStart || !!start, fixEnd: fixEnd || !!end })
     .filter((index) => index >= offset && index < offset + places.length)
     .map((index) => index - offset);
+}
+
+/**
+ * Like optimizeDayOrder, for a day whose places include stops at the lodging (`stop`): those stay
+ * where they are, as the times between them were planned so. The places between two stops, or between
+ * a stop and an end of the day, are ordered on their own, the stop beside them as their fixed end;
+ * `fixStart` and `fixEnd` apply to the day's first and last run.
+ */
+export function optimizeDayWithStops(
+  places: (LatLng & { stop: boolean })[],
+  lodgings: { start: LatLng | null; end: LatLng | null },
+  options: OptimizeOptions = {},
+): number[] {
+  const order: number[] = [];
+  let run: number[] = [];
+  let start = lodgings.start;
+  const flush = (end: LatLng | null, last: boolean) => {
+    if (run.length === 0) return;
+    const first = order.length === 0;
+    const sorted = optimizeDayOrder(
+      run.map((index) => places[index]!),
+      { start, end },
+      { fixStart: first ? options.fixStart : false, fixEnd: last ? options.fixEnd : false },
+    );
+    order.push(...sorted.map((index) => run[index]!));
+    run = [];
+  };
+  places.forEach((place, index) => {
+    if (!place.stop) return void run.push(index);
+    flush(place, false);
+    order.push(index);
+    start = place;
+  });
+  flush(lodgings.end, true);
+  return order;
 }

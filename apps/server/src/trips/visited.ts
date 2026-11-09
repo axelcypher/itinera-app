@@ -21,7 +21,8 @@ const KIND_ORDER: Record<VisitedPlaceKind, number> = { visit: 0, place: 1, lodgi
  * Google Maps Timeline recorded. A planned place counts once its day is over in the trip's time zone
  * (UTC for a trip without one), as the contract with the website has it ("vergangener Tage"); lodgings
  * and recorded stays count by their date alone. Transit stations (only passed through or changed at)
- * are no places visited; highlights say so. No names and no ids: only where and when.
+ * are no places visited, nor are stops at a lodging (the lodging counts itself); highlights say so. No
+ * names and no ids: only where and when.
  */
 export function visitedPlaces(db: Db, userId: string, since: string, until: string): VisitedPlace[] {
   const rows = db
@@ -32,7 +33,8 @@ export function visitedPlaces(db: Db, userId: string, since: string, until: stri
        JOIN sections s ON s.id = i.section_id
        JOIN trips t ON t.id = i.trip_id
        WHERE t.owner_id = @userId AND s.type = 'day' AND i.type = 'place' AND i.deleted_at IS NULL
-         AND i.place_kind != 'transit' AND i.place_json IS NOT NULL AND s.date BETWEEN @since AND @until
+         AND i.place_kind != 'transit' AND i.lodging_id IS NULL AND i.place_json IS NOT NULL
+         AND s.date BETWEEN @since AND @until
        UNION ALL
        SELECT substr(r.start_at, 1, 10), json_extract(r.place_json, '$.lat'), json_extract(r.place_json, '$.lng'),
               'lodging', 0, NULL

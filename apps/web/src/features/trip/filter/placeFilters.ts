@@ -1,4 +1,4 @@
-import { hasPlace, isRestaurant, type Item, type PlaceSnapshot, type TripDetail } from '@itinera/shared';
+import { isRestaurant, isStation, type Item, type PlaceSnapshot, type TripDetail } from '@itinera/shared';
 import { isDay, placeNumbers, type Day } from '../../../lib/sections';
 
 /**
@@ -41,12 +41,12 @@ export interface FilteredDay {
   places: FilteredPlace[];
 }
 
-/** The days of the trip with the places that pass the filters, numbered as in the plan. */
+/** The days of the trip with the stations that pass the filters, numbered as in the plan. */
 export function filterDays(trip: TripDetail, filters: ReadonlySet<PlaceFilter>): FilteredDay[] {
   return trip.sections.filter(isDay).map((day) => {
     const numbers = placeNumbers(day);
     const places = day.items
-      .filter(hasPlace)
+      .filter(isStation)
       .filter((item) => passesFilters(item, filters))
       .map((item) => ({ item, place: item.place, number: numbers.get(item.id)! }));
     return { day, places };

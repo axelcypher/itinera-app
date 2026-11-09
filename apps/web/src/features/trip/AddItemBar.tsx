@@ -4,9 +4,10 @@ import type { Section, TripDetail } from '@itinera/shared';
 import { PlaceSearch } from '../../components/PlaceSearch';
 import { Button, IconButton } from '../../components/ui/Button';
 import { sectionLabel } from '../../lib/sections';
+import { AddStopButton } from './lodgingStops';
 import type { TripActions } from './useTripActions';
 
-/** The input row under a section: search a place, or write a note / a checklist entry. */
+/** The input row under a section: search a place, write a note / a checklist entry, or stop at the day's lodging. */
 export function AddItemBar({ trip, section, actions }: { trip: TripDetail; section: Section; actions: TripActions }) {
   const [noteOpen, setNoteOpen] = useState(false);
   const [text, setText] = useState('');
@@ -94,6 +95,7 @@ export function AddItemBar({ trip, section, actions }: { trip: TripDetail; secti
               setBusy(false);
             }}
           />
+          <AddStopButton trip={trip} section={section} actions={actions} />
           <IconButton label="Notiz hinzufügen" onClick={() => setNoteOpen(true)} className="h-10 w-10 bg-gray-50">
             <StickyNote className="h-4 w-4" />
           </IconButton>

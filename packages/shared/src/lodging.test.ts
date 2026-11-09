@@ -8,6 +8,9 @@ import {
   lodgingLegs,
   NO_LODGING_LEG_CHOICE,
   optimizeDayOrder,
+  optimizeDayWithStops,
+  shownPlace,
+  stopLodgings,
 } from './lodging';
 import { optimizeOrder } from './geo';
 import { lodgingLegPatchSchema, optimizeSectionSchema, routeQuerySchema, updateSectionSchema } from './schemas';
@@ -283,5 +286,45 @@ describe('optimizeDayOrder', () => {
     expect(optimizeDayOrder(evening, { start: at(0), end: at(6) })).toEqual([0, 2, 1]);
     expect(optimizeDayOrder(evening, { start: at(0), end: at(6) }, { fixEnd: true })).toEqual([0, 1, 2]);
     expect(optimizeSectionSchema.parse({})).toEqual({ fixEnd: false });
+  });
+});
+
+describe('stops at a lodging', () => {
+  const at = (lng: number, stop = false) => ({ lat: 0, lng: lng / 100, stop });
+
+  it('keeps the stops where they are and orders the places between them on their own', () => {
+    // From the hotel (0) through the morning to the new hotel (4), then on through the afternoon to the evening's (10).
+    const places = [at(3), at(1), at(2), at(4, true), at(9), at(7), at(8)];
+    expect(optimizeDayWithStops(places, { start: at(0), end: at(10) })).toEqual([1, 2, 0, 3, 5, 6, 4]);
+    // Without stops it is the same as optimizeDayOrder.
+    const plain = [at(3), at(1), at(2)];
+    expect(optimizeDayWithStops(plain, { start: at(0), end: null })).toEqual(
+      optimizeDayOrder(plain, { start: at(0), end: null }),
+    );
+  });
+
+  it('starts the places after a stop from it, also on a day that begins there', () => {
+    expect(optimizeDayWithStops([at(0, true), at(2), at(1)], { start: null, end: null })).toEqual([0, 2, 1]);
+    // fixEnd pins the day's last place, not the last one before a stop.
+    expect(optimizeDayWithStops([at(1), at(4, true), at(9), at(6)], { start: at(0), end: at(10) }, { fixEnd: true })).toEqual([
+      0, 1, 2, 3,
+    ]);
+  });
+
+  it('offers the lodgings a day starts and ends at, once each and only with a place', () => {
+    const tokyo = lodging('tokyo', '2026-04-01T15:00', '2026-04-04T10:00');
+    const kyoto = lodging('kyoto', '2026-04-04T15:00', '2026-04-07T10:00');
+    const reservations = [tokyo, kyoto];
+    expect(stopLodgings(dayLodgings(reservations, '2026-04-02')).map((r) => r.id)).toEqual(['tokyo']);
+    expect(stopLodgings(dayLodgings(reservations, '2026-04-04')).map((r) => r.id)).toEqual(['tokyo', 'kyoto']);
+    expect(stopLodgings(dayLodgings([{ ...tokyo, place: null }, kyoto], '2026-04-04')).map((r) => r.id)).toEqual(['kyoto']);
+  });
+
+  it('shows a stop under its lodging’s name, and as its own place once the booking is gone', () => {
+    const hotel = lodging('r1', null, null, { title: 'Hotel Gracery' });
+    const stop = { lodgingId: 'r1', place: place('Gracery Shinjuku', 35, 139) };
+    expect(shownPlace(stop, [hotel]).name).toBe('Hotel Gracery');
+    expect(shownPlace(stop, []).name).toBe('Gracery Shinjuku');
+    expect(shownPlace({ ...stop, lodgingId: null }, [hotel]).name).toBe('Gracery Shinjuku');
   });
 });

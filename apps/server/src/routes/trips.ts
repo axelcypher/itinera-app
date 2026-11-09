@@ -9,10 +9,11 @@ import {
   effectiveLodgingLegMode,
   hasFoodRating,
   hasPlace,
+  isLodgingStop,
   isTransit,
   lodgingLegs,
   NO_DAY_LODGINGS,
-  optimizeDayOrder,
+  optimizeDayWithStops,
   optimizeSectionSchema,
   recommendationQuerySchema,
   reorderItemsSchema,
@@ -55,6 +56,7 @@ const ROUTE_CONCURRENCY = 4;
 const NO_STAY = 'Transit-Stationen haben keine Aufenthaltsdauer (nur eine Zeit)';
 const NO_TRANSIT_RESTAURANT = 'Transit-Stationen sind keine Restaurants';
 const NO_TRANSIT_RATING = 'Transit-Stationen werden nicht bewertet';
+const NO_STOP_MARKS = 'Ein Zwischenstopp in der Unterkunft hat keine Art, Bewertung oder Restaurant-Markierung';
 
 async function mapLimited<T, R>(values: T[], limit: number, fn: (value: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(values.length);
@@ -187,10 +189,11 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const section = requireSection(trip.id, idParam(request, 'sectionId'));
     const options = parse(optimizeSectionSchema, request.body ?? {});
     const places = section.items.filter(hasPlace);
-    // The day runs from the lodging of the night before to the one of the night after: fixed ends.
+    // The day runs from the lodging of the night before to the one of the night after: fixed ends, like
+    // the stops at a lodging between its places.
     const lodgings = lodgingsOf(trip.id, section);
-    const order = optimizeDayOrder(
-      places.map((i) => i.place),
+    const order = optimizeDayWithStops(
+      places.map((i) => ({ ...i.place, stop: isLodgingStop(i) })),
       { start: lodgings.start?.place ?? null, end: lodgings.end?.place ?? null },
       options,
     );
@@ -316,9 +319,25 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const trip = requireTrip(ctx, request);
     const section = requireSection(trip.id, idParam(request, 'sectionId'));
     const input = parse(createItemSchema, request.body);
-    if (!sectionAccepts(section.type, input.type)) throw badRequest('Dieser Eintrag passt nicht in diesen Abschnitt');
-    if (input.type === 'place' && input.startTime && input.endTime && input.endTime < input.startTime) {
+    if (input.type === 'lodging' ? section.type !== 'day' : !sectionAccepts(section.type, input.type)) {
+      throw badRequest('Dieser Eintrag passt nicht in diesen Abschnitt');
+    }
+    if (input.type !== 'note' && input.type !== 'todo' && input.startTime && input.endTime && input.endTime < input.startTime) {
       throw badRequest('Endzeit liegt vor der Startzeit');
+    }
+    if (input.type === 'lodging') {
+      const lodging = ctx.extras.findReservation(trip.id, input.reservationId);
+      if (lodging?.type !== 'lodging') throw notFound('Unterkunft');
+      if (!hasPlace(lodging)) throw badRequest('Die Unterkunft hat keinen Ort');
+      const stop = ctx.trips.createItem(trip.id, section.id, {
+        type: 'place',
+        notes: input.notes,
+        startTime: input.startTime,
+        endTime: input.endTime,
+        place: lodging.place,
+        lodgingId: lodging.id,
+      });
+      return reply.status(201).send(tripResult(ctx, trip.id, stop.id));
     }
     const transitPlace = input.type === 'place' && !!input.placeKind && isTransit(input.placeKind);
     if (transitPlace && input.endTime) throw badRequest(NO_STAY);
@@ -344,6 +363,9 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     if (!item) throw notFound('Eintrag');
     const patch = parse(updateItemSchema, request.body);
     if (patch.placeKind && !item.place) throw badRequest('Eine Art haben nur Orte');
+    if (isLodgingStop(item) && (patch.placeKind || patch.rating || patch.restaurant || hasFoodRating(patch.foodRating ?? {}))) {
+      throw badRequest(NO_STOP_MARKS);
+    }
     const transit = isTransit(patch.placeKind ?? item.placeKind);
     // Not even clearing it: the end a transit station kept is left alone until it is an ordinary place again.
     if (transit && patch.endTime !== undefined) throw badRequest(NO_STAY);

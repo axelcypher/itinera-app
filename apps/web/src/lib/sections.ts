@@ -1,4 +1,4 @@
-import { countsAsPlace, DAY_COLORS, dayColors, type Section, type TripDetail, type TripStage } from '@itinera/shared';
+import { countsAsPlace, DAY_COLORS, dayColors, isStation, type Section, type TripDetail, type TripStage } from '@itinera/shared';
 import { formatDayHeader, formatDayRange } from './format';
 
 // The days' colours come from the shared dayColors (own colour, stage scheme, palette).
@@ -54,11 +54,12 @@ export { isDay, type Day } from '@itinera/shared';
 
 /**
  * The numbers a day's places carry in the plan, on the map, in the timeline and the filter view: every
- * place counts in its order, whether it is hidden on the map, a transit station or filtered out.
+ * station counts in its order, whether it is hidden on the map, a transit station or filtered out (a
+ * stop at the lodging is none, see isStation).
  */
 export function placeNumbers(section: Pick<Section, 'items'>): Map<string, number> {
   const numbers = new Map<string, number>();
-  for (const item of section.items) if (item.place) numbers.set(item.id, numbers.size + 1);
+  for (const item of section.items) if (isStation(item)) numbers.set(item.id, numbers.size + 1);
   return numbers;
 }
 

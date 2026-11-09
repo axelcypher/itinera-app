@@ -5,6 +5,7 @@ import {
   RESERVATION_TYPE_LABELS,
   reservationDetailLines,
   reservationZones,
+  shownPlace,
   stayEnd,
   zonedToUtc,
   type Item,
@@ -152,7 +153,8 @@ function itemEvent(trip: TripDetail, date: string, item: Item, zone: string | nu
   let summary: string;
   let text: string;
   if (item.place) {
-    summary = item.place.name;
+    // A stop at the lodging under the lodging's name, as the plan shows it.
+    summary = shownPlace({ ...item, place: item.place }, trip.reservations).name;
     text = item.notes;
   } else {
     // A note's first line is its title; only what does not fit there goes into the description.

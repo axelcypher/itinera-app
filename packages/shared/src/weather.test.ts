@@ -36,6 +36,7 @@ const place = (name: string, lat: number, lng: number, overrides: Partial<Item> 
   rating: null,
   restaurant: false,
   foodRating: NO_FOOD_RATING,
+  lodgingId: null,
   createdAt: '',
   ...overrides,
 });

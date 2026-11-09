@@ -108,11 +108,41 @@ export class TripExtrasStore {
       // Deleted meanwhile (e.g. in another tab while this request waited for Google).
       if (changed === 0 || !reservation) throw new StoreError('not_found', 'Reservierung nicht gefunden');
       // Booked somewhere else (not the same hotel looked up again): the way there is another one.
-      if (before?.place && values.place !== undefined && !(values.place && isSameSpot(before.place, values.place))) {
-        this.forgetLodgingLegs(tripId, id);
-      }
+      const moved = before?.place && values.place !== undefined && !(values.place && isSameSpot(before.place, values.place));
+      if (moved) this.forgetLodgingLegs(tripId, id);
+      this.moveLodgingStops(tripId, reservation, !!moved);
       return reservation;
     })();
+  }
+
+  /**
+   * Keeps the stops at a lodging (see Item.lodgingId) in step with it: at its place, and when it moved
+   * elsewhere without the modes and travel times chosen for the legs to and from them (as for its own
+   * legs, see forgetLodgingLegs). A booking that is no lodging with a place any more lets them go: they
+   * stay as the places they were.
+   */
+  private moveLodgingStops(tripId: string, reservation: Reservation, moved: boolean): void {
+    if (reservation.type !== 'lodging' || !reservation.place) {
+      this.db.prepare('UPDATE items SET lodging_id = NULL WHERE trip_id = ? AND lodging_id = ?').run(tripId, reservation.id);
+      return;
+    }
+    this.db
+      .prepare('UPDATE items SET place_json = ? WHERE trip_id = ? AND lodging_id = ?')
+      .run(JSON.stringify(reservation.place), tripId, reservation.id);
+    if (!moved) return;
+    const stops = 'SELECT id FROM items WHERE trip_id = @tripId AND lodging_id = @id';
+    this.db
+      .prepare(
+        `UPDATE items SET leg_mode = NULL, leg_to = NULL
+         WHERE trip_id = @tripId AND (id IN (${stops}) OR leg_to IN (${stops}))`,
+      )
+      .run({ tripId, id: reservation.id });
+    this.db
+      .prepare(
+        `UPDATE items SET leg_minutes = NULL, leg_minutes_to = NULL, leg_minutes_mode = NULL
+         WHERE trip_id = @tripId AND (id IN (${stops}) OR leg_minutes_to IN (${stops}))`,
+      )
+      .run({ tripId, id: reservation.id });
   }
 
   /**

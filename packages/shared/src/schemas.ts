@@ -230,6 +230,14 @@ export const createItemSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('note'), text: z.string().trim().min(1).max(10_000) }),
   z.object({ type: z.literal('todo'), text: shortText(500).min(1) }),
+  // A stop at one of the trip's lodgings (its reservation), on a day: a place item whose place is the lodging's.
+  z.object({
+    type: z.literal('lodging'),
+    reservationId: idSchema,
+    notes: z.string().max(10_000).optional(),
+    startTime: timeOfDaySchema.optional(),
+    endTime: timeOfDaySchema.optional(),
+  }),
 ]);
 export type CreateItemInput = z.infer<typeof createItemSchema>;
 

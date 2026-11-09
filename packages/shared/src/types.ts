@@ -216,6 +216,13 @@ export interface Item {
   restaurant: boolean;
   /** The food by criterion. Kept, unseen, while the place is no restaurant (unmarked, or a transit station). */
   foodRating: FoodRating;
+  /**
+   * A stop at one of the trip's lodgings during a day (its reservation's id), e.g. a rest at the hotel
+   * between two places: its place is the lodging's, kept in step with it. Legs run through it like
+   * through any place, but it is no station of the day (see isStation). Null for every other item, and
+   * for a former stop whose booking was deleted (it stays as the place it was).
+   */
+  lodgingId: string | null;
   createdAt: string;
 }
 

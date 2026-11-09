@@ -5,9 +5,11 @@ import { Link, useParams } from 'react-router-dom';
 import {
   firstLine,
   isFlightEstimate,
+  isLodgingStop,
   isTransit,
   markedName,
   reservationDetailLines,
+  shownPlace,
   stageOfDay,
   stayLabel,
   tripStages,
@@ -127,6 +129,24 @@ function DayBlock({ trip, section, number, inStage }: { trip: TripDetail; sectio
               return (
                 <li key={item.id} className="print-avoid-break border-l-2 border-amber-300 py-1 pl-3 text-sm whitespace-pre-line">
                   {item.text}
+                </li>
+              );
+            }
+            if (isLodgingStop(item)) {
+              // No station: no number, one line under the lodging's name.
+              const to = leg && section.items.find((i) => i.id === leg.toItemId)?.place;
+              return (
+                <li key={item.id} className="print-avoid-break py-1">
+                  <div className="flex gap-3">
+                    <span className="w-24 shrink-0 text-sm font-semibold">{stayLabel(item, '')}</span>
+                    <div className="min-w-0">
+                      <p className="font-semibold">
+                        Zwischenstopp in der Unterkunft: {shownPlace({ ...item, place: item.place }, trip.reservations).name}
+                      </p>
+                      {item.notes && <p className="mt-0.5 text-sm whitespace-pre-line">{item.notes}</p>}
+                    </div>
+                  </div>
+                  {leg && to && <p className="mt-1 pl-[6.75rem] text-xs text-ink-muted">↓ {legLine(leg, item.place, to)}</p>}
                 </li>
               );
             }

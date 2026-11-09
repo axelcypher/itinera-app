@@ -123,6 +123,8 @@ export function compactItem(item: Item, nextPlaceId: string | null | undefined, 
     // The same for a travel time entered by hand: only while it fits the leg's next place and mode.
     legMinutes: item.place && nextPlaceId ? effectiveLegMinutes(item, nextPlaceId, legMode ?? sectionMode) : null,
     hiddenOnMap: item.hiddenOnMap,
+    // A stop at this lodging (its reservation id), not a station of its own (see add_lodging_stop).
+    stopAtLodging: item.lodgingId,
     placeKind: item.place && item.placeKind !== 'normal' ? item.placeKind : null,
     restaurant: isRestaurant(item),
     // Only the criteria rated, and only while it is a restaurant (otherwise they are kept, unseen).

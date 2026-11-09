@@ -513,4 +513,14 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    id: 25,
+    name: 'lodging stops',
+    sql: `
+      -- A place item that is a stop at one of the trip's lodgings during a day (a rest at the hotel): its
+      -- place follows the booking's. When the booking goes, the stop stays as the place it was.
+      ALTER TABLE items ADD COLUMN lodging_id TEXT REFERENCES reservations(id) ON DELETE SET NULL;
+      CREATE INDEX items_lodging ON items(lodging_id) WHERE lodging_id IS NOT NULL;
+    `,
+  },
 ];
