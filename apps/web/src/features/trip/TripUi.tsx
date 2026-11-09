@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import type { LatLng, MoveKind } from '@itinera/shared';
+import type { PlaceFilter } from './filter/placeFilters';
 
-/** What the left pane shows: the itinerary, its timeline, the budget or the statistics. */
-export type TripView = 'plan' | 'timeline' | 'budget' | 'stats';
+/** What the left pane shows: the itinerary, its timeline, the places by filter, the budget or the statistics. */
+export type TripView = 'plan' | 'timeline' | 'filter' | 'budget' | 'stats';
 
 interface TripUiState {
   view: TripView;
@@ -19,6 +20,9 @@ interface TripUiState {
   setDetailsFolded: (folded: boolean) => void;
   /** Selects a place and unfolds its details (its name clicked in the plan). */
   showDetails: (id: string) => void;
+  /** The kinds of places the filter view shows (and the map with it); empty shows all. */
+  placeFilters: ReadonlySet<PlaceFilter>;
+  setPlaceFilters: (filters: ReadonlySet<PlaceFilter>) => void;
   /** What the map shows: one day, one stage (its days), or (null) everything. */
   mapFilter: MapFilter | null;
   setMapFilter: (filter: MapFilter | null) => void;
@@ -80,6 +84,7 @@ export function TripUiProvider({ children }: { children: ReactNode }) {
   const [planBlock, setPlanBlock] = useState<PlanBlock>('overview');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [detailsFolded, setDetailsFolded] = useState(false);
+  const [placeFilters, setPlaceFilters] = useState<ReadonlySet<PlaceFilter>>(() => new Set());
   const [mapFilter, setMapFilter] = useState<MapFilter | null>(null);
   const [mobileMap, setMobileMap] = useState(false);
   const [drawing, setDrawingState] = useState<DrawTarget | null>(null);
@@ -164,6 +169,8 @@ export function TripUiProvider({ children }: { children: ReactNode }) {
       detailsFolded,
       setDetailsFolded,
       showDetails,
+      placeFilters,
+      setPlaceFilters,
       mapFilter,
       setMapFilter,
       mapSectionId,
@@ -185,6 +192,7 @@ export function TripUiProvider({ children }: { children: ReactNode }) {
       selectItem,
       detailsFolded,
       showDetails,
+      placeFilters,
       mapFilter,
       mapSectionId,
       setMapSectionId,

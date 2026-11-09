@@ -597,6 +597,45 @@ describe('TripMap', () => {
     expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
   });
 
+  it('shows only the places the filter view lets through, keeping their numbers, without the ways', async () => {
+    const trip = buildTrip();
+    const day = trip.sections[1]!;
+    const [castelo, alfama] = day.items;
+    day.items = [castelo!, { ...alfama!, restaurant: true }];
+    const segment = {
+      fromItemId: castelo!.id,
+      toItemId: alfama!.id,
+      mode: 'WALK',
+      durationSeconds: 300,
+      distanceMeters: 400,
+      polyline: '_p~iF~ps|U_ulLnnqC',
+      estimated: false,
+      fallbackMode: null,
+      manual: false,
+      track: null,
+      transit: null,
+      lineChoice: null,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ sectionId: day.id, mode: 'WALK', segments: [segment] })),
+    );
+    renderMap(trip);
+    await waitFor(() => expect(livePolylines.size).toBeGreaterThan(0));
+
+    // Chosen elsewhere, the filter counts only while its view is open.
+    act(() => ui.setPlaceFilters(new Set(['restaurant'])));
+    expect(screen.getByRole('button', { name: 'Marker Castelo' })).toBeInTheDocument();
+    act(() => ui.setView('filter'));
+    expect(screen.queryByRole('button', { name: 'Marker Castelo' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Marker Alfama' })).toHaveTextContent('2');
+    expect(livePolylines.size).toBe(0);
+
+    act(() => ui.setView('plan'));
+    expect(screen.getByRole('button', { name: 'Marker Castelo' })).toBeInTheDocument();
+    await waitFor(() => expect(livePolylines.size).toBeGreaterThan(0));
+  });
+
   it('puts a selected place in the middle of what its details leave of the map', () => {
     const trip = buildTrip();
     const [castelo, alfama] = trip.sections[1]!.items;

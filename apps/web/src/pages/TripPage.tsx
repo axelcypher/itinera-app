@@ -5,6 +5,7 @@ import {
   GitCommitVertical,
   Images,
   List,
+  ListFilter,
   Map as MapIcon,
   Presentation,
   Wallet,
@@ -22,6 +23,7 @@ import { isPastTrip } from '../lib/sections';
 import { BudgetView } from '../features/trip/BudgetView';
 import { StatisticsView } from '../features/trip/stats/StatisticsView';
 import { TimelineView } from '../features/trip/timeline/TimelineView';
+import { FilterView } from '../features/trip/filter/FilterView';
 import { PlacePanel } from '../features/trip/PlacePanel';
 import { ExpenseDialog } from '../features/trip/ExpenseDialog';
 import { ExploreSection } from '../features/trip/ExploreSection';
@@ -133,6 +135,7 @@ function TripLayout({ trip }: { trip: TripDetail }) {
         </div>
         <div className="flex items-center gap-2">
           <ViewToggle view="timeline" label="Zeitstrahl" icon={GitCommitVertical} />
+          <ViewToggle view="filter" label="Filter" icon={ListFilter} />
           <ViewToggle view="budget" label="Budget" icon={Wallet} />
           <ViewToggle view="stats" label="Statistik" icon={BarChart3} />
           {library && (
@@ -203,6 +206,8 @@ function TripLayout({ trip }: { trip: TripDetail }) {
             </>
           ) : ui.view === 'timeline' ? (
             <TimelineView trip={trip} onOpenReservation={openReservation} />
+          ) : ui.view === 'filter' ? (
+            <FilterView trip={trip} />
           ) : ui.view === 'stats' ? (
             <StatisticsView trip={trip} actions={actions} />
           ) : (

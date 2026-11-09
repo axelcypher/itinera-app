@@ -27,7 +27,7 @@ import { Dot, fallbackLabel, FLIGHT_ESTIMATE_LABEL, FLIGHT_ESTIMATE_TITLE, legSu
 import { useSetHoveredItem, useTripUi } from '../TripUi';
 import { tripTimelineDay, type TripTimelineEntry } from './tripTimeline';
 
-type Day = Section & { date: string };
+export type Day = Section & { date: string };
 type LegEntry = Extract<TripTimelineEntry, { kind: 'leg' }>;
 type PlaceEntry = Extract<TripTimelineEntry, { kind: 'place' }>;
 
@@ -50,6 +50,32 @@ function Row({ time, marker, children }: { time?: string | null; marker?: ReactN
  * line's own width. Change it with Row's columns.
  */
 const RAIL_LEFT = 'calc(2.75rem + 0.75rem + 0.875rem - 1px)';
+
+/** The day's line behind the markers of a list of Rows, in the day's colour. */
+export function DayRail({ color }: { color: string }) {
+  return (
+    <span
+      className="absolute bottom-3 top-3 w-0.5 rounded-full opacity-40"
+      style={{ backgroundColor: color, left: RAIL_LEFT }}
+      aria-hidden
+    />
+  );
+}
+
+/** A day's heading: its colour, number and date, and its subtitle under it. */
+export function DayTitle({ trip, day, id, as: Heading }: { trip: TripDetail; day: Day; id: string; as: 'h3' | 'h4' }) {
+  return (
+    <>
+      <Heading id={id} className="flex items-center gap-2 text-lg font-extrabold">
+        <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: sectionColor(trip, day) }} aria-hidden />
+        <span>
+          Tag {dayIndex(trip, day) + 1} · {formatDayHeader(day.date)}
+        </span>
+      </Heading>
+      {day.subtitle && <p className="mt-0.5 text-sm font-medium text-ink-muted">{day.subtitle}</p>}
+    </>
+  );
+}
 
 /** A small round marker on the day's line, framed in its colour, with an icon in it. */
 function IconMarker({ color, children }: { color: string; children: ReactNode }) {
@@ -136,10 +162,20 @@ function LegRow({ entry }: { entry: LegEntry }) {
 }
 
 /**
- * A place: a click shows it on the map (and keeps the timeline), a double click or the plan button
- * opens it in the itinerary.
+ * A place: a click shows it on the map (and keeps the timeline or the filter view), a double click or
+ * the plan button opens it in the itinerary.
  */
-function PlaceRow({ trip, dayId, entry, color }: { trip: TripDetail; dayId: string; entry: PlaceEntry; color: string }) {
+export function PlaceRow({
+  trip,
+  dayId,
+  entry,
+  color,
+}: {
+  trip: TripDetail;
+  dayId: string;
+  entry: Pick<PlaceEntry, 'item' | 'place' | 'number'>;
+  color: string;
+}) {
   const ui = useTripUi();
   const setHovered = useSetHoveredItem();
   const { item, place } = entry;
@@ -261,7 +297,6 @@ function DayTimeline({
   onOpenReservation: (r: Reservation) => void;
 }) {
   const ui = useTripUi();
-  const Heading = inStage ? 'h4' : 'h3';
   const color = sectionColor(trip, day);
   const number = dayIndex(trip, day) + 1;
   const { entries, places, travel } = tripTimelineDay(trip, day, route?.data);
@@ -277,13 +312,7 @@ function DayTimeline({
     <section aria-labelledby={headingId} className="border-b border-gray-100 py-5">
       <header className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <Heading id={headingId} className="flex items-center gap-2 text-lg font-extrabold">
-            <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />
-            <span>
-              Tag {number} · {formatDayHeader(day.date)}
-            </span>
-          </Heading>
-          {day.subtitle && <p className="mt-0.5 text-sm font-medium text-ink-muted">{day.subtitle}</p>}
+          <DayTitle trip={trip} day={day} id={headingId} as={inStage ? 'h4' : 'h3'} />
           {summary.length > 0 && <p className="mt-0.5 text-xs text-ink-muted">{summary.join(' · ')}</p>}
           {route?.isError && !route.data && (
             <p className="mt-0.5 text-xs text-ink-muted" role="status">
@@ -306,11 +335,7 @@ function DayTimeline({
         </p>
       ) : (
         <ol aria-label={`Ablauf Tag ${number}`} className="relative mt-3 space-y-1.5">
-          <span
-            className="absolute bottom-3 top-3 w-0.5 rounded-full opacity-40"
-            style={{ backgroundColor: color, left: RAIL_LEFT }}
-            aria-hidden
-          />
+          <DayRail color={color} />
           {entries.map((entry) =>
             entry.kind === 'place' ? (
               <PlaceRow key={entry.key} trip={trip} dayId={day.id} entry={entry} color={color} />

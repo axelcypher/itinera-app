@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BarChart3, CalendarRange, Flag, GitCommitVertical, LayoutList, Wallet } from 'lucide-react';
+import { BarChart3, CalendarRange, Flag, GitCommitVertical, LayoutList, ListFilter, Wallet } from 'lucide-react';
 import clsx from 'clsx';
 import { dayGroups, type TripDetail } from '@itinera/shared';
 import { formatDayShort } from '../../lib/format';
@@ -50,7 +50,7 @@ function NavLink({ children, onClick, color }: { children: ReactNode; onClick: (
 }
 
 /**
- * Wanderlog's left rail: overview anchors, the other views of the left pane (timeline, budget,
+ * Wanderlog's left rail: overview anchors, the other views of the left pane (timeline, filter, budget,
  * statistics), and last the itinerary with one entry per day (grouped under their stages), which grows
  * with the trip and would otherwise push the views out of sight.
  */
@@ -89,6 +89,12 @@ export function TripSidebar({ trip }: { trip: TripDetail }) {
         label="Zeitstrahl"
         active={ui.view === 'timeline'}
         onClick={() => ui.setView('timeline')}
+      />
+      <NavGroup
+        icon={<ListFilter className="h-4 w-4" />}
+        label="Filter"
+        active={ui.view === 'filter'}
+        onClick={() => ui.setView('filter')}
       />
       <NavGroup
         icon={<Wallet className="h-4 w-4" />}

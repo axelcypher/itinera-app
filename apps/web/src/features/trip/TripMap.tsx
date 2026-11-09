@@ -38,6 +38,7 @@ import { DayWayLines, DrawToolbar, LINE_STYLE, PathLine, type Emphasis } from '.
 import { focusDayOf, inScope, mapScope } from './mapScope';
 import { MONOCHROME_STYLE } from './mapStyles/monochrome';
 import { Marker } from './placeKinds';
+import { passesFilters, type PlaceFilter } from './filter/placeFilters';
 import { PANEL_WIDTH } from './PlacePanel';
 import { StatsPanel, TripHeatmap, useMapStats } from './stats/MapStats';
 import { fallbackLabel } from './travel';
@@ -69,6 +70,7 @@ interface TripMapProps {
 type MapMode = 'planner' | 'stats';
 // The maps' ids in the API provider: two maps live side by side, so each needs its own.
 const PLANNER_MAP = 'trip-planner';
+const NO_FILTERS: ReadonlySet<PlaceFilter> = new Set();
 /** The least of the map that has to stay beside the place's details for a selection to be centred there. */
 const BESIDE_PANEL = 240;
 const STATS_MAP = 'trip-stats';
@@ -462,6 +464,11 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   }, [shownMap, carried, mode]);
   const startCamera = carried?.camera ?? null;
 
+  // The filter view shows only the places of the chosen kinds; the map follows it, without the ways
+  // between them (they would run through places it leaves out).
+  const filters = ui.view === 'filter' ? ui.placeFilters : NO_FILTERS;
+  const filtering = filters.size > 0;
+
   const routes = useQueries({ queries: days.map((section) => routeQueryOptions(trip, section)) });
   const routeBySection = new Map<string, SectionRoute | undefined>();
   days.forEach((section, i) => routeBySection.set(section.id, routes[i]?.data));
@@ -475,7 +482,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
         if (!item.place) continue;
         // Counted all the same, so the markers keep the numbers the plan shows.
         const number = section.type === 'day' ? ++n : null;
-        if (item.hiddenOnMap) continue;
+        if (item.hiddenOnMap || !passesFilters(item, filters)) continue;
         result.push({
           itemId: item.id,
           sectionId: section.id,
@@ -487,7 +494,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
       }
     }
     return result;
-  }, [trip, scope]);
+  }, [trip, scope, filters]);
   const points = useMemo(() => places.map((p) => ({ lat: p.place.lat, lng: p.place.lng })), [places]);
   const [fitRequest, setFitRequest] = useState(0);
   // Hiding (or showing) a place is about what the map should cover: fit again when that is what
@@ -525,19 +532,20 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     [selectedLat, selectedLng],
   );
 
-  const { selectItem, mobileMap } = ui;
+  const { selectItem, mobileMap, view } = ui;
   const selectFromMap = useMemo(
     () => (itemId: string) => {
       setPoiPlaceId(null);
       // On a phone the map is a view of its own: show the card on the map instead of jumping to the list.
-      selectItem(itemId, { scroll: !mobileMap });
+      // The filter view lists the place itself, so it stays.
+      selectItem(itemId, { scroll: !mobileMap && view !== 'filter' });
     },
-    [selectItem, mobileMap],
+    [selectItem, mobileMap, view],
   );
 
   // While new legs load the previous ones are kept; draw only those that still connect neighbours
   // (or the day's first or last place with its lodging).
-  const legs = visibleDays.flatMap((section) => {
+  const legs = (filtering ? [] : visibleDays).flatMap((section) => {
     // A leg to or from a hidden place would draw the far-away stopover back onto the map.
     const items = section.items.filter((i) => i.place && !i.hiddenOnMap);
     const color = sectionColor(trip, section);
@@ -689,7 +697,9 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
           >
             {mode === 'planner' && fitBounds}
             {mode === 'planner' && <PanToSelected position={selectedPosition} panelOpen={!ui.detailsFolded} />}
-            {activity?.tracks && <DayWayLines tracks={activity.tracks} colorFor={dayColor} emphasisFor={dayEmphasis} />}
+            {activity?.tracks && !filtering && (
+              <DayWayLines tracks={activity.tracks} colorFor={dayColor} emphasisFor={dayEmphasis} />
+            )}
             {drawing && drawPath.length >= 2 && <PathLine path={drawPath} color="#f75940" />}
             {legs.map(({ key, segment, from, to, color, sectionId }) => (
               <Polyline
