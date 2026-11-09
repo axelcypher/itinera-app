@@ -4,9 +4,9 @@ import {
   countsAsPlace,
   cuisine,
   decodePolyline,
+  effectiveRating,
   FLIGHT_ESTIMATE_METERS,
   hasPlace,
-  isTransit,
   lineLength,
   MODE_KINDS,
   plannedHours,
@@ -441,34 +441,34 @@ export interface Experiences {
   best: { item: Item & { place: PlaceSnapshot }; rating: number }[];
 }
 
-/** How the places were, from the user's own stars (each place once, its best rating). */
+/**
+ * How the places were, from the user's own stars (each place once, its best rating). A restaurant
+ * without them counts its food's mean; a transit station is not rated (see effectiveRating).
+ */
 export function tripExperiences(trip: TripDetail): Experiences {
-  const byPlace = new Map<string, Item & { place: PlaceSnapshot }>();
+  const byPlace = new Map<string, Experiences['best'][number]>();
   for (const section of trip.sections) {
     for (const item of section.items.filter(hasPlace)) {
-      // A transit station's stars (kept from before it became one) are not shown, so not counted either.
-      if (item.rating === null || isTransit(item)) continue;
+      const rating = effectiveRating(item);
+      if (rating === null) continue;
       const key = placeKey(item.place, item.id);
       const known = byPlace.get(key);
-      if (!known || item.rating > known.rating!) byPlace.set(key, item);
+      if (!known || rating > known.rating) byPlace.set(key, { item, rating });
     }
   }
   const rated = [...byPlace.values()];
   const groups = new Map<ActivityGroup, number[]>();
-  for (const item of rated) {
+  for (const { item, rating } of rated) {
     const group = activityGroup(item.place.category);
-    groups.set(group, [...(groups.get(group) ?? []), item.rating!]);
+    groups.set(group, [...(groups.get(group) ?? []), rating]);
   }
   const mean = (values: number[]) => Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10;
   return {
     rated: rated.length,
-    average: rated.length ? mean(rated.map((i) => i.rating!)) : null,
+    average: rated.length ? mean(rated.map((r) => r.rating)) : null,
     byActivity: [...groups]
       .map(([group, ratings]) => ({ group, average: mean(ratings), count: ratings.length }))
       .sort((a, b) => b.average - a.average || b.count - a.count),
-    best: rated
-      .sort((a, b) => b.rating! - a.rating! || a.place.name.localeCompare(b.place.name, 'de'))
-      .slice(0, 5)
-      .map((item) => ({ item, rating: item.rating! })),
+    best: rated.sort((a, b) => b.rating - a.rating || a.item.place.name.localeCompare(b.item.place.name, 'de')).slice(0, 5),
   };
 }

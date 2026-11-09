@@ -341,6 +341,21 @@ describe('tripExperiences', () => {
     expect(experiences.best.map((b) => b.item.place.name)).toEqual(['Castelo', 'Museu', 'Ramen Ya']);
   });
 
+  it('counts a restaurant without own stars by its food, and never a transit station', () => {
+    const { trip } = buildTrip();
+    const [, day2] = trip.sections;
+    const [sushi, , doha] = day2!.items;
+    Object.assign(sushi!, { restaurant: true, foodRating: { taste: 5, service: 4, ambience: null, value: 5 } });
+    Object.assign(doha!, { placeKind: 'transit', rating: 5 });
+    const experiences = tripExperiences(trip);
+    expect(experiences).toMatchObject({ rated: 4, average: 4.3 });
+    expect(experiences.byActivity.find((a) => a.group === 'food')).toMatchObject({ average: 4, count: 2 });
+    expect(experiences.best.slice(0, 2).map((b) => [b.item.place.name, b.rating])).toEqual([
+      ['Castelo', 5],
+      ['Sushi Bar', 5],
+    ]);
+  });
+
   it('is empty without ratings', () => {
     expect(tripExperiences(makeTrip())).toMatchObject({ rated: 0, average: null, best: [] });
   });

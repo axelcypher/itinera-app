@@ -80,7 +80,13 @@ export function useTripActions(tripId: string) {
       updateItem: (itemId: string, patch: UpdateItemInput) => {
         optimistic((t) => ({
           ...t,
-          sections: t.sections.map((s) => ({ ...s, items: s.items.map((i) => (i.id === itemId ? { ...i, ...patch } : i)) })),
+          sections: t.sections.map((s) => ({
+            ...s,
+            // The food's criteria change one at a time: the others stay.
+            items: s.items.map((i) =>
+              i.id === itemId ? { ...i, ...patch, foodRating: { ...i.foodRating, ...patch.foodRating } } : i,
+            ),
+          })),
         }));
         return mutate(() => api.updateItem(tripId, itemId, patch));
       },
