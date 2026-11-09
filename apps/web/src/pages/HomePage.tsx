@@ -1,6 +1,8 @@
+import { useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, CalendarDays, MapPin, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { Bookmark, CalendarDays, LayoutGrid, MapPin, MoreHorizontal, Plus, Trash2, Waypoints } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import clsx from 'clsx';
 import type { TripSummary } from '@itinera/shared';
 import { FullPageSpinner } from '../components/FullPageSpinner';
 import { Logo } from '../components/Logo';
@@ -9,7 +11,9 @@ import { Button } from '../components/ui/Button';
 import { Menu } from '../components/ui/Menu';
 import { CoverCredit, CoverImage } from '../components/ui/CoverImage';
 import { useToast } from '../components/ui/Toast';
+import { HomeTimeline } from '../features/home/HomeTimeline';
 import { api, coverUrl, errorMessage } from '../lib/api';
+import { readSetting, writeSetting } from '../lib/browser';
 import { formatDateRange } from '../lib/format';
 import { keys } from '../lib/queries';
 import { today } from '../lib/sections';
@@ -59,8 +63,34 @@ function TripCard({ trip, onDelete }: { trip: TripSummary; onDelete: () => void 
   );
 }
 
+const VIEW_SETTING = 'itinera.home.view';
+type HomeView = 'timeline' | 'cards';
+
+/** One of the two ways to see the trips: pressed while it shows. */
+function ViewButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={clsx(
+        'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold',
+        active ? 'bg-ink text-white' : 'text-ink-muted hover:bg-gray-100 hover:text-ink',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 export function HomePage() {
   const trips = useQuery({ queryKey: keys.trips, queryFn: api.trips });
+  // The timeline unless the cards were chosen last time in this browser.
+  const [view, setView] = useState<HomeView>(() => (readSetting(VIEW_SETTING) === 'cards' ? 'cards' : 'timeline'));
+  const show = (next: HomeView) => {
+    writeSetting(VIEW_SETTING, next);
+    setView(next);
+  };
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -124,8 +154,27 @@ export function HomePage() {
           </div>
         ) : (
           <>
-            <TripGrid title="Anstehende Reisen" trips={upcoming} onDelete={remove} />
-            <TripGrid title="Vergangene Reisen" trips={past} onDelete={remove} />
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+              <h1 className="text-2xl font-extrabold">Meine Reisen</h1>
+              <div role="group" aria-label="Ansicht" className="inline-flex gap-1 rounded-full bg-white p-1 shadow-card">
+                <ViewButton active={view === 'timeline'} onClick={() => show('timeline')}>
+                  <Waypoints className="h-4 w-4" aria-hidden /> Zeitleiste
+                </ViewButton>
+                <ViewButton active={view === 'cards'} onClick={() => show('cards')}>
+                  <LayoutGrid className="h-4 w-4" aria-hidden /> Karten
+                </ViewButton>
+              </div>
+            </div>
+            {view === 'timeline' ? (
+              <section aria-label="Zeitleiste" className="rounded-2xl bg-white px-2 py-4 shadow-card sm:px-4">
+                <HomeTimeline trips={all} today={today()} />
+              </section>
+            ) : (
+              <>
+                <TripGrid title="Anstehende Reisen" trips={upcoming} onDelete={remove} />
+                <TripGrid title="Vergangene Reisen" trips={past} onDelete={remove} />
+              </>
+            )}
           </>
         )}
       </main>
