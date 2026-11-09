@@ -1,15 +1,39 @@
 import { useState } from 'react';
-import { ChevronDown, Clock, ExternalLink, Globe, Loader2, MapPin, Phone } from 'lucide-react';
+import { ChevronDown, Clock, ExternalLink, Globe, Loader2, MapPin, Phone, Star } from 'lucide-react';
 import type { PlaceSnapshot } from '@itinera/shared';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { errorMessage } from '../../lib/api';
-import { parseIsoDate } from '../../lib/format';
+import { formatCount, formatRating, parseIsoDate } from '../../lib/format';
 import { usePlaceDetails } from '../../lib/queries';
+import { PhotoCredit } from './GooglePhotos';
 
 const PRICE = ['kostenlos', '€', '€€', '€€€', '€€€€'];
 
-/** The Google details of a place, loaded when a card is expanded. `date` picks the weekday for opening hours. */
-export function PlaceDetailsPanel({ place, date }: { place: PlaceSnapshot; date: string | null }) {
+/** Google's stars for a place and how many rated it; nothing without a rating. */
+export function GoogleRating({ place }: { place: Pick<PlaceSnapshot, 'rating' | 'ratingCount'> }) {
+  if (place.rating === null) return null;
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden />
+      {formatRating(place.rating)}
+      {place.ratingCount !== null && <span className="text-ink-soft">({formatCount(place.ratingCount)})</span>}
+    </span>
+  );
+}
+
+/**
+ * The Google details of a place, loaded when its panel opens: summary, photos (a click shows one large),
+ * address, opening hours, website, phone and price. `date` picks the weekday for the opening hours.
+ */
+export function GoogleDetails({
+  place,
+  date,
+  onOpenPhoto,
+}: {
+  place: PlaceSnapshot;
+  date: string | null;
+  onOpenPhoto: (index: number) => void;
+}) {
   const details = usePlaceDetails(place.placeId, true);
   const [hoursOpen, setHoursOpen] = useState(false);
 
@@ -27,27 +51,29 @@ export function PlaceDetailsPanel({ place, date }: { place: PlaceSnapshot; date:
   const weekday = ((date ? parseIsoDate(date) : new Date()).getDay() + 6) % 7;
 
   return (
-    <div className="mt-3 space-y-3 border-t border-gray-200 pt-3 text-sm">
+    <div className="space-y-3 text-sm">
       {d.summary && <p className="text-ink">{d.summary}</p>}
       {d.photos.length > 1 && (
-        <div className="scrollbar-thin -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-          {d.photos.slice(0, 6).map((photo) => (
-            <figure key={photo.name} className="shrink-0">
-              <PlacePhoto photoName={photo.name} alt={d.name} width={320} className="h-24 w-32 rounded-lg" />
-              {photo.attributions[0] && (
-                <figcaption className="mt-0.5 max-w-32 truncate text-[10px] text-ink-soft">
-                  {photo.attributions[0].uri ? (
-                    <a href={photo.attributions[0].uri} target="_blank" rel="noreferrer noopener" className="hover:underline">
-                      {photo.attributions[0].name}
-                    </a>
-                  ) : (
-                    photo.attributions[0].name
-                  )}
-                </figcaption>
-              )}
-            </figure>
+        <ul aria-label={`Fotos von ${d.name}`} className="grid grid-cols-3 gap-2">
+          {d.photos.map((photo, index) => (
+            <li key={photo.name} className="min-w-0">
+              <button
+                type="button"
+                onClick={() => onOpenPhoto(index)}
+                aria-label={`Foto ${index + 1} von ${d.photos.length} vergrößern`}
+                className="block w-full overflow-hidden rounded-lg"
+              >
+                <PlacePhoto
+                  photoName={photo.name}
+                  alt=""
+                  width={320}
+                  className="aspect-[4/3] w-full transition-transform hover:scale-105"
+                />
+              </button>
+              <PhotoCredit photo={photo} className="mt-0.5 block truncate text-[10px] text-ink-soft" />
+            </li>
           ))}
-        </div>
+        </ul>
       )}
       <ul className="space-y-1.5 text-ink-muted">
         {d.address && (

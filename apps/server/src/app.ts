@@ -37,10 +37,13 @@ import { SavedPlacesStore } from './saved/store';
 import { placesRoutes } from './routes/places';
 import { tripRoutes } from './routes/trips';
 import { visitedPlacesRoutes } from './routes/visited';
+import { weatherRoutes } from './routes/weather';
 import { TripActivityStore } from './trips/activity-store';
 import { TripExtrasStore } from './trips/extras-store';
 import { TripStore } from './trips/store';
 import { UploadStorage } from './uploads/storage';
+import { MockWeather, OpenMeteoWeather, type WeatherProvider } from './weather/provider';
+import { WeatherService } from './weather/service';
 
 const HOUSEKEEPING_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -77,6 +80,8 @@ export interface BuildOptions {
   oidcFetch?: CustomFetch;
   /** Receives the log even in the test environment, which otherwise logs nothing (tests). */
   logStream?: { write: (line: string) => void };
+  /** Replaces the weather service of the configuration (tests); null for none. */
+  weather?: WeatherProvider | null;
 }
 
 export function createProvider(config: Config): PlacesProvider {
@@ -87,6 +92,17 @@ export function createProvider(config: Config): PlacesProvider {
       return new MockPlacesProvider();
     case 'disabled':
       return new DisabledPlacesProvider();
+  }
+}
+
+export function createWeatherProvider(config: Config): WeatherProvider | null {
+  switch (config.weatherProvider) {
+    case 'open-meteo':
+      return new OpenMeteoWeather();
+    case 'mock':
+      return new MockWeather();
+    case 'off':
+      return null;
   }
 }
 
@@ -142,12 +158,13 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
 
   const db = options.db ?? openDatabase(config.databasePath);
   migrate(db);
+  const trips = new TripStore(db);
   const ctx: AppContext = {
     config,
     db,
     auth: new AuthStore(db, config.sessionDays),
     tokens: new ApiTokenStore(db),
-    trips: new TripStore(db),
+    trips,
     extras: new TripExtrasStore(db),
     activity: new TripActivityStore(db),
     places: new PlacesService(db, options.provider ?? createProvider(config), config.placesLanguage, app.log),
@@ -155,6 +172,12 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     photos: options.photos ?? (config.photos ? new ImmichLibrary(config.photos.url, config.photos.apiKey) : null),
     uploads: new UploadStorage(config.uploadsDir),
     oidc: config.oidc ? new OidcClient(config.oidc, options.oidcFetch) : null,
+    weather: new WeatherService(
+      db,
+      trips,
+      options.weather === undefined ? createWeatherProvider(config) : options.weather,
+      app.log,
+    ),
   };
   const housekeeping = async () => {
     try {
@@ -165,6 +188,8 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     } catch (error) {
       app.log.error({ err: error }, 'housekeeping failed');
     }
+    // Not waited for: the weather service may be slow or away, and the start must not depend on it.
+    void ctx.weather.fillAll().catch((error: unknown) => app.log.error({ err: error }, 'weather housekeeping failed'));
   };
   await housekeeping();
   const housekeepingTimer = setInterval(() => void housekeeping(), HOUSEKEEPING_INTERVAL_MS);
@@ -301,6 +326,7 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     await photoRoutes(api, ctx);
     await coverRoutes(api, ctx);
     await statsRoutes(api, ctx);
+    await weatherRoutes(api, ctx);
     await shareRoutes(api, ctx);
     await savedPlacesRoutes(api, ctx);
     await visitedPlacesRoutes(api, ctx);

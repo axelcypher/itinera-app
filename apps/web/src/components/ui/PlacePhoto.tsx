@@ -7,6 +7,8 @@ interface PlacePhotoProps {
   photoName: string | null;
   alt: string;
   width?: number;
+  /** cover fills the element (a thumbnail); contain shows the whole photo (a viewer). */
+  fit?: 'cover' | 'contain';
   className?: string;
   /** Where the picture comes from; a public link has its own proxy. */
   url?: (photoName: string, width: number) => string;
@@ -24,7 +26,7 @@ export function PhotoFallback({ className }: { className?: string }) {
 }
 
 /** Google place photo through the server proxy (the API key never reaches the browser), with a calm fallback. */
-export function PlacePhoto({ photoName, alt, width = 400, className, url = photoUrl }: PlacePhotoProps) {
+export function PlacePhoto({ photoName, alt, width = 400, fit = 'cover', className, url = photoUrl }: PlacePhotoProps) {
   const [failed, setFailed] = useState(false);
   if (!photoName || failed) return <PhotoFallback className={className} />;
   return (
@@ -33,7 +35,8 @@ export function PlacePhoto({ photoName, alt, width = 400, className, url = photo
       alt={alt}
       loading="lazy"
       onError={() => setFailed(true)}
-      className={clsx('bg-gray-100 object-cover', className)}
+      // One fit class only: with both, the stylesheet's order decides.
+      className={clsx('bg-gray-100', fit === 'contain' ? 'object-contain' : 'object-cover', className)}
     />
   );
 }

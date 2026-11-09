@@ -7,6 +7,7 @@ import {
   type SectionRoute,
   type TripDetail,
 } from '@itinera/shared';
+import { placeNumbers } from '../../../lib/sections';
 import { dayLegs, stopPlace, timelineLegs } from '../dayLegs';
 import { dayReservations, dayTimeline, type DayReservation } from '../dayReservations';
 import { routeTotals } from '../travel';
@@ -52,7 +53,7 @@ export function tripTimelineDay(
   const rows = dayTimeline(items, dayReservations(trip, section.date), timelineLegs(legs));
   const byId = new Map(items.map((i) => [i.id, i]));
   const entries: TripTimelineEntry[] = [];
-  let number = 0;
+  const numbers = placeNumbers(section);
   let places = 0;
   for (const row of rows) {
     if (row.kind === 'reservation') {
@@ -70,7 +71,7 @@ export function tripTimelineDay(
       });
     } else if (row.item.place) {
       const { item } = row;
-      entries.push({ kind: 'place', key: item.id, item, place: item.place!, number: ++number });
+      entries.push({ kind: 'place', key: item.id, item, place: item.place!, number: numbers.get(item.id)! });
       // A station only passed through is no place of the day's tally.
       if (countsAsPlace(item)) places++;
       const segment = legs.byItem.get(item.id);

@@ -77,3 +77,10 @@ export function formatCount(count: number): string {
   if (count >= 1000) return `${(count / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} Tsd.`;
   return String(count);
 }
+
+/** "21°": a temperature in whole degrees Celsius. */
+export const formatTemp = (celsius: number) => `${Math.round(celsius)}°`;
+/** "6,5 mm": precipitation, to a tenth. */
+export const formatMm = (mm: number) => `${mm.toLocaleString('de-DE', { maximumFractionDigits: 1 })} mm`;
+/** "3,5 Std.": hours (of sunshine), to a tenth. */
+export const formatHours = (hours: number) => `${hours.toLocaleString('de-DE', { maximumFractionDigits: 1 })} Std.`;

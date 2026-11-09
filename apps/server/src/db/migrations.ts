@@ -489,4 +489,28 @@ export const migrations: Migration[] = [
       ALTER TABLE items ADD COLUMN food_value INTEGER CHECK (food_value BETWEEN 1 AND 5);
     `,
   },
+  {
+    id: 24,
+    name: 'day weather',
+    sql: `
+      -- The weather of a trip's past days, kept so it stays when the weather service does not: the daily
+      -- values at the day's spot (where it was spent), and whether they are final ('archive') or the
+      -- service's provisional ones for the last days ('forecast').
+      CREATE TABLE day_weather (
+        trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+        date TEXT NOT NULL,
+        lat REAL NOT NULL,
+        lng REAL NOT NULL,
+        code INTEGER NOT NULL,
+        temp_max REAL NOT NULL,
+        temp_min REAL NOT NULL,
+        precipitation REAL NOT NULL,
+        sunshine_hours REAL NOT NULL,
+        wind_max REAL NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('archive', 'forecast')),
+        fetched_at TEXT NOT NULL,
+        PRIMARY KEY (trip_id, date)
+      );
+    `,
+  },
 ];

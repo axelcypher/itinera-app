@@ -3,6 +3,9 @@ import path from 'node:path';
 import { z } from 'zod';
 import { PLACES_PROVIDERS, type PlacesProviderName } from '@itinera/shared';
 
+export const WEATHER_PROVIDERS = ['open-meteo', 'mock', 'off'] as const;
+export type WeatherProviderName = (typeof WEATHER_PROVIDERS)[number];
+
 const bool = z.enum(['true', 'false', '1', '0', 'yes', 'no']).transform((v) => v === 'true' || v === '1' || v === 'yes');
 
 /**
@@ -56,6 +59,12 @@ const envSchema = z.object({
   GOOGLE_MAPS_SHARE_SERVER_KEY: bool.optional(),
   GOOGLE_MAPS_MAP_ID: z.string().optional(),
   PLACES_PROVIDER: z.enum(PLACES_PROVIDERS).optional(),
+  /**
+   * Where the weather of past trip days comes from (it is kept in the database once fetched): Open-Meteo
+   * (no key), made-up values for working offline, or nothing. Default: mock with the offline places,
+   * nothing in tests, else Open-Meteo.
+   */
+  WEATHER_PROVIDER: z.enum(WEATHER_PROVIDERS).optional(),
   PLACES_LANGUAGE: z
     .string()
     .regex(/^[a-z]{2}(-[A-Z]{2})?$/)
@@ -140,6 +149,7 @@ export interface Config {
   uploadsDir: string;
   webDist: string | null;
   placesProvider: PlacesProviderName;
+  weatherProvider: WeatherProviderName;
   googleApiKey: string | null;
   googleBrowserKey: string | null;
   /** True when no separate browser key is set and the server key would go to the browser. */
@@ -236,6 +246,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     uploadsDir: path.join(dataDir, 'uploads'),
     webDist: e.WEB_DIST ? path.resolve(e.WEB_DIST) : null,
     placesProvider,
+    weatherProvider: e.WEATHER_PROVIDER ?? (e.NODE_ENV === 'test' ? 'off' : placesProvider === 'mock' ? 'mock' : 'open-meteo'),
     googleApiKey,
     googleBrowserKey: e.GOOGLE_MAPS_BROWSER_KEY ?? (shareServerKey ? googleApiKey : null),
     browserKeyIsServerKey: !e.GOOGLE_MAPS_BROWSER_KEY && shareServerKey && !!googleApiKey,

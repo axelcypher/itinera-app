@@ -32,12 +32,14 @@ import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { errorMessage } from '../../lib/api';
 import { formatRating } from '../../lib/format';
 import { routeQueryOptions, useConfig, usePlaceDetails, useTripActivity } from '../../lib/queries';
-import { dayIndex, placeIdsInTrip, sectionColor, sectionLabel, todayIn } from '../../lib/sections';
+import { dayIndex, placeIdsInTrip, placeNumbers, sectionColor, sectionLabel, todayIn } from '../../lib/sections';
 import { dayLegs } from './dayLegs';
+import { passesFilters, type PlaceFilter } from './filter/placeFilters';
 import { DayWayLines, DrawToolbar, LINE_STYLE, PathLine, type Emphasis } from './MapWays';
 import { focusDayOf, inScope, mapScope } from './mapScope';
 import { MONOCHROME_STYLE } from './mapStyles/monochrome';
 import { Marker } from './placeKinds';
+import { PANEL_WIDTH } from './PlacePanel';
 import { StatsPanel, TripHeatmap, useMapStats } from './stats/MapStats';
 import { fallbackLabel } from './travel';
 import { useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
@@ -69,6 +71,10 @@ type MapMode = 'planner' | 'stats';
 // The maps' ids in the API provider: two maps live side by side, so each needs its own.
 const PLANNER_MAP = 'trip-planner';
 const STATS_MAP = 'trip-stats';
+/** Outside the filter view the map shows every place. */
+const NO_FILTERS: ReadonlySet<PlaceFilter> = new Set();
+/** The least of the map that has to stay beside the place's details for a selection to be centred there. */
+const BESIDE_PANEL = 240;
 
 interface Camera {
   center: google.maps.LatLngLiteral;
@@ -232,15 +238,19 @@ function FitBounds({ points, fallback, fitKey, shown, state }: FitBoundsProps) {
  * Pans to a place selected in the plan. Only in the planner's map while it is shown; coming back from
  * the statistics is not a selection: the place selected then is not panned to, the carried view stays.
  */
-function PanToSelected({ position }: { position: LatLng | null }) {
+function PanToSelected({ position, panelOpen }: { position: LatLng | null; panelOpen: boolean }) {
   const map = useMap();
   const seen = useRef(position);
   useEffect(() => {
+    // Only a new selection moves the map: folding the details away or out again does not.
     // Before the map exists nothing counts as seen: a selection made while it loads is panned to once it is there.
     if (!map || position === seen.current) return;
     seen.current = position;
-    if (position) map.panTo(position);
-  }, [map, position]);
+    if (!position) return;
+    map.panTo(position);
+    // The details lie over the map's right side: the place goes to the middle of what stays in view.
+    if (panelOpen && map.getDiv().offsetWidth - PANEL_WIDTH >= BESIDE_PANEL) map.panBy(PANEL_WIDTH / 2, 0);
+  }, [map, position, panelOpen]);
   return null;
 }
 
@@ -455,6 +465,11 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   }, [shownMap, carried, mode]);
   const startCamera = carried?.camera ?? null;
 
+  // The filter view shows only the places of the chosen kinds; the map follows it, without the ways
+  // between them (they would run through places it leaves out).
+  const filters = ui.view === 'filter' ? ui.placeFilters : NO_FILTERS;
+  const filtering = filters.size > 0;
+
   const routes = useQueries({ queries: days.map((section) => routeQueryOptions(trip, section)) });
   const routeBySection = new Map<string, SectionRoute | undefined>();
   days.forEach((section, i) => routeBySection.set(section.id, routes[i]?.data));
@@ -463,12 +478,11 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     const result: MapPlace[] = [];
     for (const section of trip.sections) {
       if (!inScope(scope, section.id)) continue;
-      let n = 0;
+      // Hidden and filtered places count all the same, so the markers keep the numbers the plan shows.
+      const numbers = section.type === 'day' ? placeNumbers(section) : null;
       for (const item of section.items) {
-        if (!item.place) continue;
-        // Counted all the same, so the markers keep the numbers the plan shows.
-        const number = section.type === 'day' ? ++n : null;
-        if (item.hiddenOnMap) continue;
+        if (!item.place || item.hiddenOnMap || !passesFilters(item, filters)) continue;
+        const number = numbers?.get(item.id) ?? null;
         result.push({
           itemId: item.id,
           sectionId: section.id,
@@ -480,7 +494,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
       }
     }
     return result;
-  }, [trip, scope]);
+  }, [trip, scope, filters]);
   const points = useMemo(() => places.map((p) => ({ lat: p.place.lat, lng: p.place.lng })), [places]);
   const [fitRequest, setFitRequest] = useState(0);
   // Hiding (or showing) a place is about what the map should cover: fit again when that is what
@@ -518,19 +532,20 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
     [selectedLat, selectedLng],
   );
 
-  const { selectItem, mobileMap } = ui;
+  const { selectItem, mobileMap, view } = ui;
   const selectFromMap = useMemo(
     () => (itemId: string) => {
       setPoiPlaceId(null);
       // On a phone the map is a view of its own: show the card on the map instead of jumping to the list.
-      selectItem(itemId, { scroll: !mobileMap });
+      // The filter view lists the place itself, so it stays.
+      selectItem(itemId, { scroll: !mobileMap && view !== 'filter' });
     },
-    [selectItem, mobileMap],
+    [selectItem, mobileMap, view],
   );
 
   // While new legs load the previous ones are kept; draw only those that still connect neighbours
   // (or the day's first or last place with its lodging).
-  const legs = visibleDays.flatMap((section) => {
+  const legs = (filtering ? [] : visibleDays).flatMap((section) => {
     // A leg to or from a hidden place would draw the far-away stopover back onto the map.
     const items = section.items.filter((i) => i.place && !i.hiddenOnMap);
     const color = sectionColor(trip, section);
@@ -681,8 +696,10 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
             onClick={onMapClick}
           >
             {mode === 'planner' && fitBounds}
-            {mode === 'planner' && <PanToSelected position={selectedPosition} />}
-            {activity?.tracks && <DayWayLines tracks={activity.tracks} colorFor={dayColor} emphasisFor={dayEmphasis} />}
+            {mode === 'planner' && <PanToSelected position={selectedPosition} panelOpen={!ui.detailsFolded} />}
+            {activity?.tracks && !filtering && (
+              <DayWayLines tracks={activity.tracks} colorFor={dayColor} emphasisFor={dayEmphasis} />
+            )}
             {drawing && drawPath.length >= 2 && <PathLine path={drawPath} color="#f75940" />}
             {legs.map(({ key, segment, from, to, color, sectionId }) => (
               <Polyline
@@ -820,7 +837,9 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
       {statsShown || drawing ? null : poiPlaceId ? (
         <PoiCard key={poiPlaceId} trip={trip} actions={actions} placeId={poiPlaceId} onClose={() => setPoiPlaceId(null)} />
       ) : (
-        selected && (
+        // The unfolded details say all this already.
+        selected &&
+        ui.detailsFolded && (
           <MapPlaceCard place={selected.place} onClose={() => ui.selectItem(null)}>
             <button
               onClick={() => ui.selectItem(selected.itemId, { scroll: true })}

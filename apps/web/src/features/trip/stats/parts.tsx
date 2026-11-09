@@ -163,6 +163,13 @@ export function StatsSection({ id, title, children }: { id: string; title: strin
   );
 }
 
+/** What a category says while it has nothing to count yet, in a dashed box. */
+export function EmptyNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="mt-4 rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-ink-muted">{children}</p>
+  );
+}
+
 export function Block({ title, children, note }: { title: string; children: ReactNode; note?: string | null }) {
   return (
     <div className="mt-8">

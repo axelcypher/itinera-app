@@ -9,8 +9,9 @@ import type { TripActions } from '../useTripActions';
 import { useTripActivity } from '../../../lib/queries';
 import { DaySection, ExperienceSection, MovementSection, PlacesSection, useMovement } from './ActivitySections';
 import { ImportDialog } from './ImportDialog';
-import { Block, BarRow, ROW_GRID, StatsSection, Tile } from './parts';
+import { Block, BarRow, EmptyNote, ROW_GRID, StatsSection, Tile } from './parts';
 import { tripSpending } from './spending';
+import { WeatherSection } from './WeatherSection';
 
 /** Places listed before "Alle anzeigen". */
 const TOP_PLACES = 10;
@@ -39,10 +40,10 @@ export function SpendingSection({ trip }: { trip: TripDetail }) {
   return (
     <StatsSection id="stats-spending" title="Ausgaben">
       {spending.lineCount === 0 ? (
-        <p className="mt-4 rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-ink-muted">
+        <EmptyNote>
           Noch keine Ausgaben. Sobald Ausgaben oder Kosten von Reservierungen eingetragen sind, stehen sie hier nach Tag,
           Kategorie und Ort.
-        </p>
+        </EmptyNote>
       ) : (
         <>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -158,7 +159,7 @@ export function SpendingSection({ trip }: { trip: TripDetail }) {
 
 /**
  * The trip in numbers, one section per subject: spending, movement, the days' numbers, places and
- * time, and how it was. Imports (Samsung Health, Google Fit, Google Maps Timeline) start here.
+ * time, how it was, and the weather. Imports (Samsung Health, Google Fit, Google Maps Timeline) start here.
  */
 export function StatisticsView({ trip, actions }: { trip: TripDetail; actions: TripActions }) {
   const [importing, setImporting] = useState(false);
@@ -179,6 +180,7 @@ export function StatisticsView({ trip, actions }: { trip: TripDetail; actions: T
         <DaySection trip={trip} activity={activity} movement={movement} actions={actions} />
         <PlacesSection trip={trip} activity={activity} />
         <ExperienceSection trip={trip} />
+        <WeatherSection trip={trip} />
       </div>
       {importing && <ImportDialog trip={trip} activity={activity} actions={actions} onClose={() => setImporting(false)} />}
     </div>

@@ -10,6 +10,7 @@ import { item, place, section, trip as makeTrip } from '../../test/fixtures';
 import { DAY_COLORS } from '../../lib/sections';
 import { MONOCHROME_STYLE } from './mapStyles/monochrome';
 import { TripMap } from './TripMap';
+import { PANEL_WIDTH } from './PlacePanel';
 import { TripUiProvider, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
 
@@ -21,6 +22,7 @@ const newFakeMap = () => ({
   setCenter: vi.fn(),
   setZoom: vi.fn(),
   panTo: vi.fn(),
+  panBy: vi.fn(),
   getBounds: vi.fn((): { contains: (p: unknown) => boolean } | undefined => ({ contains: () => true })),
   getDiv: vi.fn(() => mapDiv),
   getCenter: vi.fn(() => ({ toJSON: () => ({ lat: 38.7, lng: -9.14 }) })),
@@ -331,6 +333,9 @@ describe('TripMap', () => {
     await userEvent.setup().click(screen.getByRole('button', { name: 'Marker Castelo' }));
     expect(ui.mobileMap).toBe(true);
     expect(ui.selectedItemId).toBe(trip.sections[1]!.items[0]!.id);
+    // The place's details come up over the map; folded away, the map's own card shows it.
+    expect(screen.queryByRole('button', { name: 'Im Plan zeigen' })).not.toBeInTheDocument();
+    act(() => ui.setDetailsFolded(true));
     expect(await screen.findByRole('button', { name: 'Im Plan zeigen' })).toBeInTheDocument();
   });
 
@@ -592,6 +597,61 @@ describe('TripMap', () => {
     expect(fakeMap.fitBounds).toHaveBeenCalledTimes(2);
   });
 
+  it('shows only the places the filter view lets through, keeping their numbers, without the ways', async () => {
+    const trip = buildTrip();
+    const day = trip.sections[1]!;
+    const [castelo, alfama] = day.items;
+    day.items = [castelo!, { ...alfama!, restaurant: true }];
+    const segment = {
+      fromItemId: castelo!.id,
+      toItemId: alfama!.id,
+      mode: 'WALK',
+      durationSeconds: 300,
+      distanceMeters: 400,
+      polyline: '_p~iF~ps|U_ulLnnqC',
+      estimated: false,
+      fallbackMode: null,
+      manual: false,
+      track: null,
+      transit: null,
+      lineChoice: null,
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ sectionId: day.id, mode: 'WALK', segments: [segment] })),
+    );
+    renderMap(trip);
+    await waitFor(() => expect(livePolylines.size).toBeGreaterThan(0));
+
+    // Chosen elsewhere, the filter counts only while its view is open.
+    act(() => ui.setPlaceFilters(new Set(['restaurant'])));
+    expect(screen.getByRole('button', { name: 'Marker Castelo' })).toBeInTheDocument();
+    act(() => ui.setView('filter'));
+    expect(screen.queryByRole('button', { name: 'Marker Castelo' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Marker Alfama' })).toHaveTextContent('2');
+    expect(livePolylines.size).toBe(0);
+
+    act(() => ui.setView('plan'));
+    expect(screen.getByRole('button', { name: 'Marker Castelo' })).toBeInTheDocument();
+    await waitFor(() => expect(livePolylines.size).toBeGreaterThan(0));
+  });
+
+  it('puts a selected place in the middle of what its details leave of the map', () => {
+    const trip = buildTrip();
+    const [castelo, alfama] = trip.sections[1]!.items;
+    renderMap(trip);
+    act(() => ui.selectItem(castelo!.id));
+    expect(fakeMap.panTo).toHaveBeenLastCalledWith({ lat: 38.71, lng: -9.13 });
+    expect(fakeMap.panBy).toHaveBeenLastCalledWith(PANEL_WIDTH / 2, 0);
+
+    // Folding the details away moves nothing; with them folded a place is simply centred.
+    fakeMap.panBy.mockClear();
+    act(() => ui.setDetailsFolded(true));
+    act(() => ui.selectItem(alfama!.id));
+    expect(fakeMap.panTo).toHaveBeenLastCalledWith({ lat: 38.712, lng: -9.13 });
+    expect(fakeMap.panBy).not.toHaveBeenCalled();
+  });
+
   describe('with the statistics page open', () => {
     /** Opens the statistics page in the left pane, or goes back to the plan, as the left rail does. */
     const toggleStats = () => act(() => ui.setView(ui.view === 'stats' ? 'plan' : 'stats'));
@@ -626,6 +686,7 @@ describe('TripMap', () => {
     it('shows only the heat, on a grey raster map of its own: no markers, lines, cards or Google places', async () => {
       renderMap(twoDays());
       const user = userEvent.setup();
+      act(() => ui.setDetailsFolded(true));
       await user.click(screen.getByRole('button', { name: 'Marker Castelo' }));
       expect(screen.getByRole('button', { name: 'Im Plan zeigen' })).toBeInTheDocument();
       await waitFor(() => expect(polylineMaps).toContain('trip-planner'));

@@ -20,6 +20,7 @@ import {
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
   TRAVEL_MODES,
+  type DayWeather,
   type Item,
   type Reservation,
   type Section,
@@ -44,6 +45,7 @@ import { dayMovement } from './stats/insights';
 import { routeTotals, TRAVEL_MODE_INFO, TravelLeg } from './travel';
 import { anchorId, FOLDED_STAGE_ATTRIBUTE, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
+import { DayWeatherChip } from './weather';
 
 interface SectionBlockProps {
   trip: TripDetail;
@@ -60,6 +62,8 @@ interface SectionBlockProps {
   inStage?: boolean;
   /** The id of the folded stage the day is hidden in. */
   foldedStage?: string;
+  /** A past day's weather, where kept. */
+  weather?: DayWeather;
 }
 
 /** `disabled`: in a folded stage, hidden: it can be neither picked up nor dropped onto. */
@@ -119,6 +123,7 @@ export function SectionBlock({
   onStartStage,
   inStage = false,
   foldedStage,
+  weather,
 }: SectionBlockProps) {
   const DayHeading = inStage ? 'h4' : 'h3';
   const ui = useTripUi();
@@ -227,10 +232,18 @@ export function SectionBlock({
         <div className="min-w-0 flex-1">
           {isDay ? (
             <>
-              <DayHeading className="flex items-center gap-2 text-xl font-extrabold">
-                <DayColorButton section={section} color={color} label={`Tag ${dayIndex(trip, section) + 1}`} actions={actions} />
-                {title}
-              </DayHeading>
+              <div className="flex flex-wrap items-center gap-x-3">
+                <DayHeading className="flex items-center gap-2 text-xl font-extrabold">
+                  <DayColorButton
+                    section={section}
+                    color={color}
+                    label={`Tag ${dayIndex(trip, section) + 1}`}
+                    actions={actions}
+                  />
+                  {title}
+                </DayHeading>
+                <DayWeatherChip weather={weather} />
+              </div>
               <InlineText
                 value={section.subtitle}
                 placeholder="Titel hinzufügen (z. B. Altstadt & Hafen)"

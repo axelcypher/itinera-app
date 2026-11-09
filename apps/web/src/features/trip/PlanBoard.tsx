@@ -28,6 +28,7 @@ import { StageHeader } from './StageHeader';
 import { anchorId, useTripUi } from './TripUi';
 import { useDragOrder } from './useDragOrder';
 import type { TripActions } from './useTripActions';
+import { useTripWeather } from './weather';
 
 interface PlanBoardProps {
   trip: TripDetail;
@@ -53,6 +54,7 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
   const { containers, activeId } = drag;
   const [creating, setCreating] = useState(false);
   const ui = useTripUi();
+  const weather = useTripWeather(trip);
   const [focusStage, setFocusStage] = useState<string | null>(null);
   const clearFocusStage = useCallback(() => setFocusStage(null), []);
 
@@ -135,6 +137,7 @@ export function PlanBoard({ trip, actions, onEditDates, onAddExpense, onOpenRese
         onStartStage={section.type === 'day' && section.stageTitle == null ? startStage : undefined}
         inStage={stage !== undefined}
         foldedStage={stage !== undefined && ui.collapsedStages.has(stage) ? stage : undefined}
+        weather={section.date ? weather.byDate.get(section.date) : undefined}
       />
     );
   };

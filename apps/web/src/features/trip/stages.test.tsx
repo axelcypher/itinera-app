@@ -98,8 +98,8 @@ describe('stages in the planner', () => {
     const views = within(nav)
       .getAllByRole('button')
       .map((b) => b.textContent)
-      .filter((name) => ['Übersicht', 'Zeitstrahl', 'Budget', 'Statistik', 'Reiseplan'].includes(name!));
-    expect(views).toEqual(['Übersicht', 'Zeitstrahl', 'Budget', 'Statistik', 'Reiseplan']);
+      .filter((name) => ['Übersicht', 'Zeitstrahl', 'Filter', 'Budget', 'Statistik', 'Reiseplan'].includes(name!));
+    expect(views).toEqual(['Übersicht', 'Zeitstrahl', 'Filter', 'Budget', 'Statistik', 'Reiseplan']);
     expect(within(nav).getAllByRole('button').at(-1)).toHaveTextContent('So. 3.5.');
   });
 

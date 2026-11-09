@@ -8,6 +8,7 @@ import {
   type PlaceKind,
   type PlaceSnapshot,
   type ReservationType,
+  type Section,
   type SectionType,
   type TravelMode,
 } from './types';
@@ -22,6 +23,10 @@ const ACCEPTS: Record<SectionType, readonly ItemType[]> = {
 export function sectionAccepts(sectionType: SectionType, itemType: ItemType): boolean {
   return ACCEPTS[sectionType].includes(itemType);
 }
+
+/** A day of a trip: a day section, which always has its date. */
+export type Day = Section & { date: string };
+export const isDay = (section: Section): section is Day => section.type === 'day' && !!section.date;
 
 /** Whether an item (or a reservation) has a place: a filter that keeps the type knowing it. */
 export const hasPlace = <T extends { place: PlaceSnapshot | null }>(value: T): value is T & { place: PlaceSnapshot } =>

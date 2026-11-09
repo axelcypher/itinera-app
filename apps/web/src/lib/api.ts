@@ -40,6 +40,7 @@ import type {
   TripMutationResult,
   TripStats,
   TripSummary,
+  TripWeather,
   UpdateExpenseInput,
   UpdateItemInput,
   UpdateReservationInput,
@@ -198,6 +199,7 @@ export const api = {
   recommendations: (id: string, category: RecommendationCategory) =>
     request<PlaceSnapshot[]>(`/trips/${id}/recommendations?${query({ category })}`),
   tripStats: (id: string) => request<TripStats>(`/trips/${id}/stats`),
+  tripWeather: (id: string) => request<TripWeather>(`/trips/${id}/weather`),
 
   createSection: (tripId: string, input: CreateSectionInput) =>
     request<TripMutationResult>(`/trips/${tripId}/sections`, { method: 'POST', body: input }),

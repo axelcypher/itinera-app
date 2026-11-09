@@ -5,6 +5,7 @@ import {
   GitCommitVertical,
   Images,
   List,
+  ListFilter,
   Map as MapIcon,
   Presentation,
   Wallet,
@@ -26,8 +27,10 @@ import { ExpenseDialog } from '../features/trip/ExpenseDialog';
 import { ExploreSection } from '../features/trip/ExploreSection';
 import { SavedPlacesSection } from '../features/saved/SavedPlacesSection';
 import { ExportMenu } from '../features/trip/ExportMenu';
+import { FilterView } from '../features/trip/filter/FilterView';
 import { NotesSection } from '../features/trip/NotesSection';
 import { PhotosDialog } from '../features/trip/PhotosDialog';
+import { PlacePanel } from '../features/trip/PlacePanel';
 import { PlanBoard } from '../features/trip/PlanBoard';
 import { ReservationDialog } from '../features/trip/ReservationDialog';
 import { ReservationsSection } from '../features/trip/ReservationsSection';
@@ -132,6 +135,7 @@ function TripLayout({ trip }: { trip: TripDetail }) {
         </div>
         <div className="flex items-center gap-2">
           <ViewToggle view="timeline" label="Zeitstrahl" icon={GitCommitVertical} />
+          <ViewToggle view="filter" label="Filter" icon={ListFilter} />
           <ViewToggle view="budget" label="Budget" icon={Wallet} />
           <ViewToggle view="stats" label="Statistik" icon={BarChart3} />
           {library && (
@@ -202,6 +206,8 @@ function TripLayout({ trip }: { trip: TripDetail }) {
             </>
           ) : ui.view === 'timeline' ? (
             <TimelineView trip={trip} onOpenReservation={openReservation} />
+          ) : ui.view === 'filter' ? (
+            <FilterView trip={trip} />
           ) : ui.view === 'stats' ? (
             <StatisticsView trip={trip} actions={actions} />
           ) : (
@@ -226,6 +232,7 @@ function TripLayout({ trip }: { trip: TripDetail }) {
         {ui.mobileMap ? 'Liste' : 'Karte'}
       </button>
 
+      <PlacePanel trip={trip} />
       {datesOpen && <DatesDialog trip={trip} actions={actions} open onClose={() => setDatesOpen(false)} />}
       {photosOpen && <PhotosDialog trip={trip} actions={actions} onClose={() => setPhotosOpen(false)} />}
       {reservationEdit && (
