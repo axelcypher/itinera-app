@@ -47,3 +47,38 @@ Ternärketten je Art.
 - Standards: `hasFoodRating` und `ratingFromFood` in `shared` und überall nutzen; `HomePage` über `tripWhen`; Stops mit
   `key` und einer Verzweigung je Art, Wörter der Falte als Tabelle; klarere Namen; Knopf nach `restaurants.tsx`; Transit-
   Bedingung einmal; `NO_FOOD_RATING` im Test; Kamera-Übernahme beim Zeichnen auf der Statistikseite testen.
+
+# Review - Startseiten-Zeitleiste, Leiste, Statistikmodus, Restaurants (feat/home-timeline-restaurants) - Runde 2
+
+Wertung: 8.9 / 10 - bestanden
+
+## Spec
+
+Modell: Opus 5.5 (high)
+Wertung: 9.3 / 10
+
+Alle Punkte aus Runde 1 sind behoben und durch Tests abgesichert: sichtbare Beschriftung „Ø … aus dem Essen“,
+vergangene Reisen nach ihrem Ende gefaltet, das „Heute“-Schild nur an der Reise bei `todayIndex`, die Matrix auch bei
+reiner Gesamtbewertung, das optimistische Zusammenführen der Kriterien. Server, MCP, Karte und Statistik nutzen dieselben
+Regeln aus `shared`.
+
+- Die bewusst behaltenen Punkte (`myRatingFromFood`, Überschrift „Meine Reisen“, `restaurant` im öffentlichen Link) sind
+  begründet.
+- Der Vorschlag „Essen bewerten“ erscheint wie vereinbart erst mit der Bewertungszeile, also ab dem Reisetag.
+
+## Standards
+
+Modell: Opus 5.5 (high)
+Wertung: 8.9 / 10
+
+Die Punkte aus Runde 1 mit Wirkung auf die Wartung sind erledigt: gemeinsame Regeln in `shared`, Stops mit `key` und
+einer Verzweigung je Art, `FOLD_WORDS`, `patchedItem` herausgezogen und getestet, `useMapStats` ohne durchgereichtes
+`open`. Übrig waren Kleinigkeiten ohne Risiko.
+
+- `compact.ts` prüfte bewertete Kriterien noch selbst; `on` in `HomePage` sagte wenig; `RateFoodOffer` mit zweigeteilter
+  Bedingung; dreistufiger Ternärausdruck in `MyRating`; ein Import außer der Reihe.
+
+## Weg zu 8.5 oder höher
+
+- Keine Punkte offen. Die Kleinigkeiten aus Standards sind danach nachgezogen (`hasFoodRating` in `compact.ts`,
+  `todayDate`, `RateFoodOffer` bekommt den Eintrag, Beschriftung mit `if`, Importreihenfolge).
