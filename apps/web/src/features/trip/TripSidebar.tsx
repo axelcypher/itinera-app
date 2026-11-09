@@ -50,8 +50,9 @@ function NavLink({ children, onClick, color }: { children: ReactNode; onClick: (
 }
 
 /**
- * Wanderlog's left rail: overview anchors, one entry per day (grouped under their stages), then the
- * other views of the left pane (timeline, budget, statistics).
+ * Wanderlog's left rail: overview anchors, the other views of the left pane (timeline, budget,
+ * statistics), and last the itinerary with one entry per day (grouped under their stages), which grows
+ * with the trip and would otherwise push the views out of sight.
  */
 export function TripSidebar({ trip }: { trip: TripDetail }) {
   const ui = useTripUi();
@@ -84,6 +85,24 @@ export function TripSidebar({ trip }: { trip: TripDetail }) {
         ))}
       </NavGroup>
       <NavGroup
+        icon={<GitCommitVertical className="h-4 w-4" />}
+        label="Zeitstrahl"
+        active={ui.view === 'timeline'}
+        onClick={() => ui.setView('timeline')}
+      />
+      <NavGroup
+        icon={<Wallet className="h-4 w-4" />}
+        label="Budget"
+        active={ui.view === 'budget'}
+        onClick={() => ui.setView('budget')}
+      />
+      <NavGroup
+        icon={<BarChart3 className="h-4 w-4" />}
+        label="Statistik"
+        active={ui.view === 'stats'}
+        onClick={() => ui.setView('stats')}
+      />
+      <NavGroup
         icon={<CalendarRange className="h-4 w-4" />}
         label="Reiseplan"
         active={ui.view === 'plan' && ui.planBlock === 'itinerary'}
@@ -111,24 +130,6 @@ export function TripSidebar({ trip }: { trip: TripDetail }) {
           );
         })}
       </NavGroup>
-      <NavGroup
-        icon={<GitCommitVertical className="h-4 w-4" />}
-        label="Zeitstrahl"
-        active={ui.view === 'timeline'}
-        onClick={() => ui.setView('timeline')}
-      />
-      <NavGroup
-        icon={<Wallet className="h-4 w-4" />}
-        label="Budget"
-        active={ui.view === 'budget'}
-        onClick={() => ui.setView('budget')}
-      />
-      <NavGroup
-        icon={<BarChart3 className="h-4 w-4" />}
-        label="Statistik"
-        active={ui.view === 'stats'}
-        onClick={() => ui.setView('stats')}
-      />
     </nav>
   );
 }

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   createShareSchema,
+  NO_FOOD_RATING,
   NO_LODGING_LEG_CHOICE,
   photoNameSchema,
   placeIdSchema,
@@ -49,7 +50,7 @@ export function toPublicTrip(trip: TripDetail, { notes, photos }: { notes: boole
     .map((section) => {
       const items = section.items
         .filter((item) => item.type === 'place' && item.place && (section.type === 'day' || withPhotos.has(item.id)))
-        .map((item) => ({ ...item, text: '', notes: notes ? item.notes : '', rating: null }));
+        .map((item) => ({ ...item, text: '', notes: notes ? item.notes : '', rating: null, foodRating: NO_FOOD_RATING }));
       // An emptied list stays, as its order decides the colours of the remaining lists, but without
       // its name: "Geschenkideen für Anna" is nothing the link shows.
       const blank = section.type === 'list' && items.length === 0;

@@ -1,21 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useMap } from '@vis.gl/react-google-maps';
-import { ChartColumn, Loader2 } from 'lucide-react';
-import clsx from 'clsx';
+import { Loader2 } from 'lucide-react';
 import { heatForDates, type TripDetail, type TripStage, type TripStats } from '@itinera/shared';
 import { api, errorMessage } from '../../../lib/api';
-import { readSetting, writeSetting } from '../../../lib/browser';
 import { keys, routeQueryOptions, useConfig } from '../../../lib/queries';
 import type { MapScope } from '../mapScope';
 import type { Heatmap, HeatPoint } from './deckHeatmap';
 import { heatCaption, statCards, tripHeat, type HeatSource, type StatCard } from './tripStats';
 
-const STATS_SETTING = 'itinera.map.stats';
-
 export interface MapStats {
-  open: boolean;
-  toggle: () => void;
   /** The heat to draw; null while the statistics are closed or the album's photos are still loading. */
   points: HeatPoint[] | null;
   source: HeatSource;
@@ -30,16 +24,12 @@ export interface MapStats {
 }
 
 /**
- * State of the map's statistics: open or not (remembered in this browser), the album's photo numbers
- * and the heat to draw for the map's filter (a day or a stage). Without located photos the heat comes from
- * the days' places, which the trip already has, so editing the plan never asks the server (or Immich) again.
+ * State of the map's statistics, which are open while the statistics page is (`open`): the album's photo
+ * numbers and the heat to draw for the map's filter (a day or a stage). Without located photos the heat
+ * comes from the days' places, which the trip already has, so editing the plan never asks the server (or
+ * Immich) again.
  */
-export function useMapStats(trip: TripDetail, scope: MapScope | null): MapStats {
-  const [open, setOpen] = useState(() => readSetting(STATS_SETTING) === '1');
-  const toggle = useCallback(() => {
-    writeSetting(STATS_SETTING, open ? '0' : '1');
-    setOpen(!open);
-  }, [open]);
+export function useMapStats(trip: TripDetail, scope: MapScope | null, open: boolean): MapStats {
   const [heatFailed, setHeatFailed] = useState(false);
   const onHeatStatus = useCallback((failed: boolean) => setHeatFailed(failed), []);
 
@@ -57,8 +47,6 @@ export function useMapStats(trip: TripDetail, scope: MapScope | null): MapStats 
   const points = useMemo(() => heatForDates(heat.cells, dates), [heat.cells, dates]);
   const loading = albumId !== null && stats.isPending;
   return {
-    open,
-    toggle,
     points: open && !loading ? points : null,
     source: heat.source,
     dayFiltered: scope?.kind === 'day',
@@ -67,24 +55,6 @@ export function useMapStats(trip: TripDetail, scope: MapScope | null): MapStats 
     heatFailed,
     onHeatStatus,
   };
-}
-
-export function StatsToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-pressed={open}
-      title={open ? 'Statistiken und Heatmap ausblenden' : 'Statistiken und Heatmap zeigen'}
-      className={clsx(
-        'flex h-10 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold shadow-card transition-colors',
-        open ? 'bg-ink text-white' : 'bg-white text-ink hover:bg-gray-50',
-      )}
-    >
-      <ChartColumn className="h-4 w-4" aria-hidden />
-      Statistiken
-    </button>
-  );
 }
 
 /**

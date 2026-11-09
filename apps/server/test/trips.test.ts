@@ -157,6 +157,57 @@ describe('trips', () => {
     expect((await patch(note.id, { placeKind: 'highlight' })).json().message).toBe('Eine Art haben nur Orte');
   });
 
+  it('marks a place as a restaurant and keeps its food stars by criterion', async () => {
+    const trip = await client.createTrip();
+    const day = days(trip)[0]!;
+    const item = (result: { trip: TripDetail }, id: string) =>
+      result.trip.sections.find((s) => s.id === day.id)!.items.find((i) => i.id === id)!;
+    const add = (body: object) =>
+      client.post(`/api/trips/${trip.id}/sections/${day.id}/items`, { type: 'place', placeId: 'mock_alfama', ...body });
+    const patch = (id: string, body: object) => client.patch(`/api/trips/${trip.id}/items/${id}`, body);
+
+    const plain = (await add({})).json() as TripMutationResult;
+    const id = plain.id!;
+    expect(item(plain, id)).toMatchObject({
+      restaurant: false,
+      foodRating: { taste: null, service: null, ambience: null, value: null },
+    });
+    const created = (await add({ restaurant: true, placeKind: 'highlight' })).json() as TripMutationResult;
+    expect(item(created, created.id!)).toMatchObject({ restaurant: true, placeKind: 'highlight' });
+    expect((await add({ restaurant: true, placeKind: 'transit' })).json().message).toBe(
+      'Transit-Stationen sind keine Restaurants',
+    );
+
+    // The food is rated only at a restaurant, one criterion at a time; the others stay.
+    expect((await patch(id, { foodRating: { taste: 5 } })).json().message).toBe(
+      'Das Essen lässt sich nur bei Restaurants bewerten',
+    );
+    await patch(id, { restaurant: true, foodRating: { taste: 5 } });
+    const rated = (await patch(id, { foodRating: { service: 3, value: 4 } })).json() as TripMutationResult;
+    expect(item(rated, id).foodRating).toEqual({ taste: 5, service: 3, ambience: null, value: 4 });
+    const cleared = (await patch(id, { foodRating: { service: null } })).json() as TripMutationResult;
+    expect(item(cleared, id).foodRating).toEqual({ taste: 5, service: null, ambience: null, value: 4 });
+    expect((await patch(id, { foodRating: { taste: 6 } })).statusCode).toBe(400);
+    expect((await patch(id, { foodRating: { smell: 3 } })).statusCode).toBe(400);
+
+    // Unmarked, the stars stay stored (unseen) and come back with the mark; clearing works meanwhile.
+    const unmarked = (await patch(id, { restaurant: false })).json() as TripMutationResult;
+    expect(item(unmarked, id)).toMatchObject({ restaurant: false, foodRating: { taste: 5, value: 4 } });
+    expect((await patch(id, { foodRating: { value: null } })).statusCode).toBe(200);
+    const again = (await patch(id, { restaurant: true })).json() as TripMutationResult;
+    expect(item(again, id)).toMatchObject({ restaurant: true, foodRating: { taste: 5, value: null } });
+
+    // A transit station is no restaurant and is not rated; mark and stars stay stored for the way back.
+    const transit = (await patch(id, { placeKind: 'transit' })).json() as TripMutationResult;
+    expect(item(transit, id)).toMatchObject({ placeKind: 'transit', restaurant: true, foodRating: { taste: 5 } });
+    expect((await patch(id, { foodRating: { taste: 4 } })).json().message).toBe('Transit-Stationen werden nicht bewertet');
+    await patch(id, { restaurant: false });
+    expect((await patch(id, { restaurant: true })).json().message).toBe('Transit-Stationen sind keine Restaurants');
+
+    const note = (await client.post(`/api/trips/${trip.id}/sections/${day.id}/items`, { type: 'note', text: 'Notiz' })).json();
+    expect((await patch(note.id, { restaurant: true })).json().message).toBe('Restaurants gibt es nur unter den Orten');
+  });
+
   it('keeps checklists for todos only', async () => {
     const trip = await client.createTrip();
     const created = (await client.post(`/api/trips/${trip.id}/sections`, { type: 'checklist', title: 'Packliste' })).json();

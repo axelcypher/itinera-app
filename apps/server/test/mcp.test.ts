@@ -212,6 +212,40 @@ describe('MCP endpoint', () => {
     expect((await call('update_item', { tripId: trip.id, itemId: tower.id, placeKind: 'wichtig' })).isError).toBe(true);
   });
 
+  it('marks restaurants and rates their food, the mean standing in for the own stars', async () => {
+    const { trip, day, tower } = await plannedTrip();
+    const added = await call('add_place', { tripId: trip.id, sectionId: day.id, placeId: 'mock_jeronimos', restaurant: true });
+    expect(added.data.item).toMatchObject({ restaurant: true });
+    expect(added.data.item.foodRating).toBeUndefined();
+
+    const refused = await call('update_item', { tripId: trip.id, itemId: tower.id, foodRating: { taste: 5 } });
+    expect(refused.content[0]!.text).toContain('Das Essen lässt sich nur bei Restaurants bewerten');
+    const rated = await call('update_item', {
+      tripId: trip.id,
+      itemId: tower.id,
+      restaurant: true,
+      foodRating: { taste: 5, service: 4, value: 4 },
+    });
+    expect(rated.data.item).toMatchObject({
+      restaurant: true,
+      foodRating: { taste: 5, service: 4, value: 4 },
+      myRating: 4,
+      myRatingFromFood: true,
+    });
+    expect(rated.data.item.foodRating.ambience).toBeUndefined();
+    // The own stars win, and are no longer from the food.
+    const own = await call('update_item', { tripId: trip.id, itemId: tower.id, myRating: 2 });
+    expect(own.data.item).toMatchObject({ myRating: 2 });
+    expect(own.data.item.myRatingFromFood).toBeUndefined();
+    // Unmarked, the food is neither shown nor counted.
+    await call('update_item', { tripId: trip.id, itemId: tower.id, myRating: null });
+    const unmarked = await call('update_item', { tripId: trip.id, itemId: tower.id, restaurant: false });
+    expect(unmarked.data.item.restaurant).toBeUndefined();
+    expect(unmarked.data.item.foodRating).toBeUndefined();
+    expect(unmarked.data.item.myRating).toBeUndefined();
+    expect((await call('update_item', { tripId: trip.id, itemId: tower.id, foodRating: { taste: 9 } })).isError).toBe(true);
+  });
+
   it('adds places, routes and optimizes a day', async () => {
     const { trip, day } = await plannedTrip();
     const added = await call('add_place', { tripId: trip.id, sectionId: day.id, placeId: 'mock_jeronimos', startTime: '15:00' });

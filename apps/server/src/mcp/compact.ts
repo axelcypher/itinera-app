@@ -4,13 +4,16 @@
 import {
   effectiveLegMinutes,
   effectiveLegMode,
+  effectiveRating,
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
+  hasFoodRating,
   hasPlace,
   haversineMeters,
-  isTransit,
+  isRestaurant,
   lodgingLegs,
   ownShare,
+  ratingFromFood,
   RESERVATION_EXPENSE_CATEGORIES,
   sectionLodgings,
   stayEnd,
@@ -121,8 +124,12 @@ export function compactItem(item: Item, nextPlaceId: string | null | undefined, 
     legMinutes: item.place && nextPlaceId ? effectiveLegMinutes(item, nextPlaceId, legMode ?? sectionMode) : null,
     hiddenOnMap: item.hiddenOnMap,
     placeKind: item.place && item.placeKind !== 'normal' ? item.placeKind : null,
-    // The user's own stars (the place's `rating` is Google's).
-    myRating: isTransit(item) ? null : item.rating,
+    restaurant: isRestaurant(item),
+    // Only the criteria rated, and only while it is a restaurant (otherwise they are kept, unseen).
+    foodRating: isRestaurant(item) && hasFoodRating(item.foodRating) ? prune(item.foodRating) : null,
+    // The user's own stars (the place's `rating` is Google's); a restaurant without them has its food's mean.
+    myRating: effectiveRating(item),
+    myRatingFromFood: ratingFromFood(item),
     photoCount: photoCount || null,
   });
 }

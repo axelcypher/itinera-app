@@ -16,8 +16,10 @@ import {
   isTransit,
   legMinutesSchema,
   localDateTimeSchema,
+  foodRatingPatchSchema,
   placeIdSchema,
   placeKindSchema,
+  starsSchema,
   RECOMMENDATION_CATEGORIES,
   RESERVATION_TYPES,
   sectionAccepts,
@@ -237,6 +239,9 @@ const travelMode = z.enum(TRAVEL_MODES);
 const placeKind = placeKindSchema.describe(
   'transit: a station only passed through or changed at (no stay, no rating, not counted as visited); normal; highlight: a special place',
 );
+const restaurant = z
+  .boolean()
+  .describe('Marks a place as a restaurant (any kind but transit), so its food can be rated by criterion (foodRating)');
 
 const costSplit = costSplitSchema
   .nullable()
@@ -339,7 +344,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'get_trip',
-    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), its stages (title, the day it starts at, first and last date, number of days), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating (Google’s), startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, placeKind (transit or highlight; left out: normal), myRating (the user’s own stars), photoCount), for days also the lodgings they start and end at (startLodging, endLodging; withoutPlace: no leg leads there) and the modes and times set for the legs there (startLegMode, startLegMinutes, endLegMode, endLegMinutes), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
+    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), its stages (title, the day it starts at, first and last date, number of days), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating (Google’s), startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, placeKind (transit or highlight; left out: normal), restaurant, foodRating (a restaurant’s stars for taste, service, ambience and value), myRating (the user’s own stars; myRatingFromFood: none given, so the rounded mean of the foodRating), photoCount), for days also the lodgings they start and end at (startLodging, endLodging; withoutPlace: no leg leads there) and the modes and times set for the legs there (startLegMode, startLegMinutes, endLegMode, endLegMinutes), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
     READ,
     { tripId },
     async (args) => compactTrip(await getTrip(args.tripId)),
@@ -531,7 +536,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'add_place',
-    'Adds a Google place to a list or day, optionally with times (endTime not before startTime), notes and its placeKind (transit: only passed through or changed at, without endTime; highlight: a special place). Returns the new item and the order of its section.',
+    'Adds a Google place to a list or day, optionally with times (endTime not before startTime), notes, its placeKind (transit: only passed through or changed at, without endTime; highlight: a special place) and whether it is a restaurant. Returns the new item and the order of its section.',
     { ...ADD, openWorldHint: true },
     {
       tripId,
@@ -541,6 +546,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       startTime: time.optional(),
       endTime: time.optional(),
       placeKind: placeKind.optional(),
+      restaurant: restaurant.optional(),
       position,
     },
     async (args) => {
@@ -552,6 +558,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         startTime: args.startTime,
         endTime: args.endTime,
         placeKind: args.placeKind,
+        restaurant: args.restaurant,
       });
       const trip = await placeAt(created.trip, findSection(created.trip, args.sectionId), created.id!, args.position);
       return itemView(trip, created.id!);
@@ -581,7 +588,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'update_item',
-    "Changes an item: its text (notes and todos), notes (places), times, checked (todos), legModeToNext (the travel mode from this place to the next place of its section; null: the section's mode), legMinutes (the real travel time of that leg), hiddenOnMap (keeps a far-away place off the map), placeKind (places: transit, normal or highlight), myRating (the user's own 1–5 stars after the visit), or moves it to another section and/or position. Only the given fields change.",
+    "Changes an item: its text (notes and todos), notes (places), times, checked (todos), legModeToNext (the travel mode from this place to the next place of its section; null: the section's mode), legMinutes (the real travel time of that leg), hiddenOnMap (keeps a far-away place off the map), placeKind (places: transit, normal or highlight), restaurant, foodRating (a restaurant's food by criterion), myRating (the user's own 1–5 stars after the visit), or moves it to another section and/or position. Only the given fields change.",
     EDIT,
     {
       tripId,
@@ -600,11 +607,13 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
         ),
       hiddenOnMap: z.boolean().optional(),
       placeKind: placeKind.optional(),
-      myRating: z
-        .number()
-        .int()
-        .min(1)
-        .max(5)
+      restaurant: restaurant.optional(),
+      foodRating: foodRatingPatchSchema
+        .optional()
+        .describe(
+          "A restaurant's food after the visit, 1–5 stars per criterion (taste, service, ambience, value); only the criteria given change, null removes one. Without myRating, their rounded mean is the place's rating",
+        ),
+      myRating: starsSchema
         .nullable()
         .optional()
         .describe("The user's own rating of a place after the visit, 1–5 stars; null removes it"),

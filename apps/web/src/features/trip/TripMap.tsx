@@ -38,7 +38,7 @@ import { DayWayLines, DrawToolbar, LINE_STYLE, PathLine, type Emphasis } from '.
 import { focusDayOf, inScope, mapScope } from './mapScope';
 import { MONOCHROME_STYLE } from './mapStyles/monochrome';
 import { Marker } from './placeKinds';
-import { StatsPanel, StatsToggle, TripHeatmap, useMapStats } from './stats/MapStats';
+import { StatsPanel, TripHeatmap, useMapStats } from './stats/MapStats';
 import { fallbackLabel } from './travel';
 import { useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
@@ -415,15 +415,16 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   const [poiPlaceId, setPoiPlaceId] = useState<string | null>(null);
   const days = trip.sections.filter((s) => s.type === 'day');
   const scope = useMemo(() => mapScope(trip, ui.mapFilter), [trip, ui.mapFilter]);
-  const stats = useMapStats(trip, scope);
+  const statsOpen = ui.view === 'stats';
+  const stats = useMapStats(trip, scope, statsOpen);
   // Ways of days (imported, GPX, drawn): with the activity, loaded once and kept.
   const activity = useTripActivity(trip.id).data;
 
   // The statistics get a map of their own: a raster map in greys (JSON styles do not apply to the
-  // planner's vector map, whose look comes from the map ID's cloud style). Each map is created the
-  // first time it is shown and then kept, hidden, so switching reloads neither map nor heat overlay.
-  // Drawing happens on the planner map; the statistics stay switched on and come back afterwards.
-  const statsShown = stats.open && !ui.drawing;
+  // planner's vector map, whose look comes from the map ID's cloud style). It shows while the statistics
+  // page is open. Each map is created the first time it is shown and then kept, hidden, so switching
+  // reloads neither map nor heat overlay. Drawing happens on the planner map; the statistics come back afterwards.
+  const statsShown = statsOpen && !ui.drawing;
   const mode: MapMode = statsShown ? 'stats' : 'planner';
   const plannerMap = useMap(PLANNER_MAP);
   const statsMap = useMap(STATS_MAP);
@@ -434,20 +435,24 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
   // The view of the map switched away from: the map shown next takes it over, so nothing jumps. A map
   // made for the switch starts there (its default camera); one that exists already is moved there.
   const [carried, setCarried] = useState<{ to: MapMode; camera: Camera; move: boolean } | null>(null);
+  const [shownMode, setShownMode] = useState(mode);
+  if (shownMode !== mode) {
+    // Adjusting state while rendering, as React recommends for "previous value" comparisons: the
+    // statistics page opened or closed (or drawing began or ended), so the other map takes over the view.
+    setShownMode(mode);
+    const from = shownMode === 'stats' ? statsMap : plannerMap;
+    const center = from?.getCenter();
+    const zoom = from?.getZoom();
+    const existing = mode === 'stats' ? statsMap : plannerMap;
+    setCarried(
+      center && zoom !== undefined ? { to: mode, camera: { center: center.toJSON(), zoom }, move: existing !== null } : null,
+    );
+    // A Google place's card belongs to the planner map (the statistics map shows no places).
+    if (mode === 'stats') setPoiPlaceId(null);
+  }
   useEffect(() => {
     if (shownMap && carried?.move && carried.to === mode) shownMap.moveCamera(carried.camera);
   }, [shownMap, carried, mode]);
-  const toggleStats = () => {
-    const to: MapMode = mode === 'stats' ? 'planner' : 'stats';
-    const from = mode === 'stats' ? statsMap : plannerMap;
-    const existing = to === 'stats' ? statsMap : plannerMap;
-    const center = from?.getCenter();
-    const zoom = from?.getZoom();
-    setCarried(center && zoom !== undefined ? { to, camera: { center: center.toJSON(), zoom }, move: existing !== null } : null);
-    // A Google place's card belongs to the planner map (the statistics map shows no places).
-    if (to === 'stats') setPoiPlaceId(null);
-    stats.toggle();
-  };
   const startCamera = carried?.camera ?? null;
 
   const routes = useQueries({ queries: days.map((section) => routeQueryOptions(trip, section)) });
@@ -734,22 +739,21 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
         )}
       </MapLayer>
 
-      {/* Below the day chips, clear of the place card, the phone's list/map toggle and Google's logo.
-          The toggle is the rightmost, so it stays under the pointer when the other button goes. */}
-      <div className={clsx('absolute right-3 z-10 flex gap-2', days.length > 0 ? 'top-14' : 'top-3')}>
-        {!statsShown && !drawing && places.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setFitRequest((n) => n + 1)}
-            aria-label="Ansicht anpassen"
-            title="Karte auf alle gezeigten Orte anpassen"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-ink shadow-card hover:bg-gray-50"
-          >
-            <Scan className="h-5 w-5" aria-hidden />
-          </button>
-        )}
-        {!drawing && <StatsToggle open={stats.open} onToggle={toggleStats} />}
-      </div>
+      {/* Below the day chips, clear of the place card, the phone's list/map toggle and Google's logo. */}
+      {!statsShown && !drawing && places.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setFitRequest((n) => n + 1)}
+          aria-label="Ansicht anpassen"
+          title="Karte auf alle gezeigten Orte anpassen"
+          className={clsx(
+            'absolute right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white text-ink shadow-card hover:bg-gray-50',
+            days.length > 0 ? 'top-14' : 'top-3',
+          )}
+        >
+          <Scan className="h-5 w-5" aria-hidden />
+        </button>
+      )}
       {!statsShown && (standIn || estimated || onNetwork) && (
         <ul
           aria-label="Linien auf der Karte"

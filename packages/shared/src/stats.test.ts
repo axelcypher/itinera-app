@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NO_LODGING_LEG_CHOICE } from './lodging';
 import { heatCells, heatForDates, photoHeat, photoStats, placeHeat, plannedHours } from './stats';
-import type { Item, PhotoAsset, Section } from './types';
+import { NO_FOOD_RATING, type Item, type PhotoAsset, type Section } from './types';
 
 const photo = (id: string, takenAt: string | null, lat: number | null, lng: number | null): PhotoAsset => ({
   id,
@@ -41,6 +41,8 @@ const place = (lat: number, lng: number, overrides: Partial<Item> = {}): Item =>
   hiddenOnMap: false,
   placeKind: 'normal',
   rating: null,
+  restaurant: false,
+  foodRating: NO_FOOD_RATING,
   createdAt: '',
   ...overrides,
 });

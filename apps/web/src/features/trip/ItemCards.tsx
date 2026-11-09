@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import type { Item, TripDetail } from '@itinera/shared';
-import { firstLine, isTransit, ownShare, sectionAccepts, stayEnd, stayLabel } from '@itinera/shared';
+import { firstLine, hasFoodRating, isRestaurant, isTransit, ownShare, sectionAccepts, stayEnd, stayLabel } from '@itinera/shared';
 import { Button, IconButton } from '../../components/ui/Button';
 import { InlineText } from '../../components/ui/InlineText';
 import { Menu, type MenuItem } from '../../components/ui/Menu';
@@ -34,6 +34,7 @@ import { MyRating } from './MyRating';
 import { PlaceDetailsPanel } from './PlaceDetailsPanel';
 import { PlacePhotoStrip } from './PlacePhotos';
 import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge, placeKindMenu } from './placeKinds';
+import { FoodRatingMatrix, RateFoodOffer, RestaurantBadge, restaurantMenuItem } from './restaurants';
 import { anchorId, useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
 
@@ -250,8 +251,17 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
   const transit = isTransit(kind);
   // A transit station steps back: its notes, own photos and details wait until the card is opened.
   const folded = transit && !expanded;
+  const restaurant = isRestaurant(item);
+  const foodRated = restaurant && hasFoodRating(item.foodRating);
+  // Stars once the day has come (or when rated already): before, there is nothing to rate. A transit
+  // station is only passed through: nothing to rate there.
+  const dayReached = date != null && date <= todayIn(trip.timeZone);
+  const showRating = !transit && (dayReached || item.rating !== null || foodRated);
+  const setRestaurant = (value: boolean) => void actions.updateItem(item.id, { restaurant: value });
   const menu: (MenuItem | 'divider')[] = [
     ...placeKindMenu(kind, (placeKind) => void actions.updateItem(item.id, { placeKind })),
+    // A transit station is no restaurant (a mark it had stays stored, unseen).
+    ...(transit ? [] : [restaurantMenuItem(item.restaurant, setRestaurant)]),
     'divider',
     ...bookmark,
     item.hiddenOnMap
@@ -336,6 +346,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                 </h4>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
                   <PlaceKindBadge kind={kind} />
+                  {restaurant && <RestaurantBadge />}
                   {item.hiddenOnMap && (
                     <span className="inline-flex items-center gap-0.5 font-semibold" title="Auf der Karte ausgeblendet">
                       <MapPinOff className="h-3 w-3" aria-hidden /> nicht auf der Karte
@@ -392,13 +403,21 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                 {firstLine(item.notes)}
               </p>
             )}
-            {/* Stars once the day has come (or when rated already): before, there is nothing to rate. A
-                transit station is only passed through: nothing to rate there. */}
-            {!transit && (item.rating !== null || (date != null && date <= todayIn(trip.timeZone))) && (
-              <MyRating
-                value={item.rating}
+            {showRating && (
+              <div className="flex flex-wrap items-center gap-x-3">
+                <MyRating
+                  item={item}
+                  placeName={place.name}
+                  onChange={(stars) => void actions.updateItem(item.id, { rating: stars })}
+                />
+                <RateFoodOffer item={item} onAccept={() => setRestaurant(true)} />
+              </div>
+            )}
+            {restaurant && showRating && (
+              <FoodRatingMatrix
+                rating={item.foodRating}
                 placeName={place.name}
-                onChange={(rating) => void actions.updateItem(item.id, { rating })}
+                onChange={(foodRating) => void actions.updateItem(item.id, { foodRating })}
               />
             )}
             {library && !folded && (

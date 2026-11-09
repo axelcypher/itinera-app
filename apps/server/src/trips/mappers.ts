@@ -100,6 +100,11 @@ export interface ItemRow {
   hidden_on_map: number;
   place_kind: PlaceKind;
   rating: number | null;
+  restaurant: number;
+  food_taste: number | null;
+  food_service: number | null;
+  food_ambience: number | null;
+  food_value: number | null;
   created_at: string;
 }
 
@@ -210,6 +215,8 @@ export const toItem = (row: ItemRow): Item => ({
   hiddenOnMap: row.hidden_on_map === 1,
   placeKind: row.place_kind,
   rating: row.rating,
+  restaurant: row.restaurant === 1,
+  foodRating: { taste: row.food_taste, service: row.food_service, ambience: row.food_ambience, value: row.food_value },
   createdAt: row.created_at,
 });
 

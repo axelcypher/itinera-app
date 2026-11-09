@@ -67,12 +67,12 @@ afterEach(() => vi.unstubAllGlobals());
 describe('MyRating', () => {
   it('sets stars and clears them by choosing the same value again', async () => {
     const onChange = vi.fn();
-    const { rerender } = render(<MyRating value={null} placeName="Castelo" onChange={onChange} />);
+    const { rerender } = render(<MyRating item={item('day', { rating: null })} placeName="Castelo" onChange={onChange} />);
     const user = userEvent.setup();
     const group = screen.getByRole('radiogroup', { name: 'Deine Bewertung für Castelo' });
     await user.click(within(group).getByRole('radio', { name: '4 Sterne' }));
     expect(onChange).toHaveBeenLastCalledWith(4);
-    rerender(<MyRating value={4} placeName="Castelo" onChange={onChange} />);
+    rerender(<MyRating item={item('day', { rating: 4 })} placeName="Castelo" onChange={onChange} />);
     expect(within(group).getByRole('radio', { name: '4 Sterne' })).toHaveAttribute('aria-checked', 'true');
     await user.click(within(group).getByRole('radio', { name: '4 Sterne' }));
     expect(onChange).toHaveBeenLastCalledWith(null);

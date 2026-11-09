@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
@@ -10,7 +10,7 @@ import { keys } from '../../lib/queries';
 import { item, place, section, trip as makeTrip } from '../../test/fixtures';
 import { PlaceCard } from './ItemCards';
 import { TripUiProvider } from './TripUi';
-import type { TripActions } from './useTripActions';
+import { patchedItem, type TripActions } from './useTripActions';
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -46,7 +46,7 @@ function renderCard(
   function Harness() {
     const [current, setCurrent] = useState<Item>(start);
     updateItem.mockImplementation(async (_id: string, patch: UpdateItemInput) => {
-      setCurrent((i) => ({ ...i, ...patch }) as Item);
+      setCurrent((i) => patchedItem(i, patch));
       return { trip };
     });
     const actions = { updateItem } as unknown as TripActions;
@@ -115,6 +115,66 @@ describe('PlaceCard', () => {
     expect(screen.getByRole('textbox', { name: 'Notizen zu Shin-Osaka' })).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Fotos von Shin-Osaka' })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: /Deine Bewertung/ })).not.toBeInTheDocument();
+  });
+
+  it('marks a restaurant and rates its food by criterion, the mean standing in for the own stars', async () => {
+    const { start, trip } = dayWith({ place: place('Taberna') });
+    const { updateItem } = renderCard(start, trip, { date: '2026-01-01' });
+    const user = userEvent.setup();
+    expect(screen.queryByRole('group', { name: 'Essen in Taberna' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Optionen für Taberna' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Als Restaurant markieren' }));
+    expect(updateItem).toHaveBeenLastCalledWith(start.id, { restaurant: true });
+    expect(screen.getByText('Restaurant')).toBeInTheDocument();
+
+    const food = screen.getByRole('group', { name: 'Essen in Taberna' });
+    await user.click(
+      within(within(food).getByRole('radiogroup', { name: 'Geschmack in Taberna' })).getByRole('radio', { name: '5 Sterne' }),
+    );
+    expect(updateItem).toHaveBeenLastCalledWith(start.id, { foodRating: { taste: 5 } });
+    await user.click(
+      within(within(food).getByRole('radiogroup', { name: 'Service in Taberna' })).getByRole('radio', { name: '2 Sterne' }),
+    );
+    expect(updateItem).toHaveBeenLastCalledWith(start.id, { foodRating: { service: 2 } });
+    // Without own stars the overall rating is the food's mean: shown, but not chosen.
+    const overall = screen.getByRole('radiogroup', { name: 'Deine Bewertung für Taberna, ohne sie Ø 3,5 aus dem Essen' });
+    expect(screen.getByText('Ø 3,5 aus dem Essen')).toBeInTheDocument();
+    expect(within(overall).queryByRole('radio', { checked: true })).not.toBeInTheDocument();
+    await user.click(within(overall).getByRole('radio', { name: '2 Sterne' }));
+    expect(updateItem).toHaveBeenLastCalledWith(start.id, { rating: 2 });
+    expect(screen.getByRole('radiogroup', { name: 'Deine Bewertung für Taberna' })).toBeInTheDocument();
+  });
+
+  it('offers to rate the food of a place Google calls a restaurant, once its day has come', async () => {
+    const { start, trip } = dayWith({ place: { ...place('Cervejaria Ramiro'), category: 'Meeresfrüchte-Restaurant' } });
+    const { updateItem } = renderCard(start, trip, { date: '2026-01-01' });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Essen bewerten' }));
+    expect(updateItem).toHaveBeenLastCalledWith(start.id, { restaurant: true });
+    expect(screen.getByRole('group', { name: 'Essen in Cervejaria Ramiro' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Essen bewerten' })).not.toBeInTheDocument();
+  });
+
+  it('shows the food matrix of a restaurant rated overall only, even before its day', () => {
+    const { start, trip } = dayWith({ place: place('Taberna'), restaurant: true, rating: 4 });
+    renderCard(start, trip, { date: '2026-05-01' });
+    expect(screen.getByRole('radiogroup', { name: 'Deine Bewertung für Taberna' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Essen in Taberna' })).toBeInTheDocument();
+  });
+
+  it('keeps a transit station no restaurant, its stored mark unseen', async () => {
+    const { start, trip } = dayWith({
+      place: { ...place('Rossio'), category: 'Bahnhofsrestaurant' },
+      placeKind: 'transit',
+      restaurant: true,
+      foodRating: { taste: 4, service: null, ambience: null, value: null },
+    });
+    renderCard(start, trip, { date: '2026-01-01' });
+    expect(screen.queryByText('Restaurant')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Essen in Rossio' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Essen bewerten' })).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Optionen für Rossio' }));
+    expect(screen.queryByRole('menuitem', { name: /Restaurant/ })).not.toBeInTheDocument();
   });
 
   it('gives a transit station one time, leaving the end it kept as an ordinary place alone', async () => {

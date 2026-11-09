@@ -294,13 +294,13 @@ describe('TimelineView', () => {
     expect(within(second).getByText('Fushimi Inari')).toBeInTheDocument();
   });
 
-  it('lets a transit station step back and a highlight stand out', () => {
+  it('lets a transit station step back and a highlight stand out, and names restaurants', () => {
     const { trip, tokyo, sensoji, asakusa } = buildTrip();
     tokyo.items = tokyo.items.map((i) =>
       i.id === sensoji.id
-        ? { ...i, placeKind: 'highlight' as const }
+        ? { ...i, placeKind: 'highlight' as const, restaurant: true }
         : i.id === asakusa.id
-          ? { ...i, placeKind: 'transit' as const, endTime: '13:30' }
+          ? { ...i, placeKind: 'transit' as const, endTime: '13:30', restaurant: true }
           : i,
     );
     renderView(trip, {});
@@ -308,6 +308,9 @@ describe('TimelineView', () => {
     const row = (name: string) => within(list).getByText(name).closest('[data-place-kind]')!;
     expect(row('Senso-ji')).toHaveAttribute('data-place-kind', 'highlight');
     expect(row('Senso-ji')).toHaveTextContent('Highlight');
+    // Marked as a restaurant too, whatever its kind; a transit station never is one.
+    expect(row('Senso-ji')).toHaveTextContent('Restaurant');
+    expect(row('Mittag Asakusa')).not.toHaveTextContent('Restaurant');
     expect(row('Mittag Asakusa')).toHaveAttribute('data-place-kind', 'transit');
     // Changing trains: no stay (the kept end stays out) and no category, a quiet line.
     expect(row('Mittag Asakusa')).toHaveTextContent('Umstieg');

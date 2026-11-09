@@ -296,7 +296,10 @@ describe('cover dialog', () => {
 });
 
 describe('cover in the planner header and on the trip cards', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+  });
 
   it.each([
     ['google', google(), `/api/places/photo?name=${encodeURIComponent(DESTINATION_PHOTO)}&w=1200`],
@@ -325,12 +328,13 @@ describe('cover in the planner header and on the trip cards', () => {
     expect(screen.queryByText('Foto:', { exact: false })).toBeNull();
   });
 
-  it('shows each kind of cover on the home page', async () => {
-    const trips: TripSummary[] = [
-      { ...buildTrip({ title: 'Mit Upload', cover: upload }), placeCount: 2 },
-      { ...buildTrip({ title: 'Mit Google', cover: google() }), placeCount: 2 },
-      { ...buildTrip({ title: 'Ohne Bild', cover: null }), placeCount: 0 },
-    ];
+  const homeTrips = (): TripSummary[] => [
+    { ...buildTrip({ title: 'Mit Upload', cover: upload }), placeCount: 2 },
+    { ...buildTrip({ title: 'Mit Google', cover: google() }), placeCount: 2 },
+    { ...buildTrip({ title: 'Ohne Bild', cover: null }), placeCount: 0 },
+  ];
+
+  function renderHome(trips: TripSummary[]) {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => (url === '/api/trips' ? json(trips) : json({ error: 'not_found', message: 'x' }, 404))),
@@ -345,12 +349,29 @@ describe('cover in the planner header and on the trip cards', () => {
         </ToastProvider>
       </QueryClientProvider>,
     );
+  }
+
+  it('shows each kind of cover on the home page', async () => {
+    const trips = homeTrips();
+    window.localStorage.setItem('itinera.home.view', 'cards');
+    renderHome(trips);
     await screen.findByText('Mit Upload');
     expect(coverImage(`/api/trips/${trips[0]!.id}/cover?v=v1`)!.style.objectPosition).toBe('50% 20%');
     expect(coverImage(`/api/places/photo?name=${encodeURIComponent(DESTINATION_PHOTO)}&w=800`)).not.toBeNull();
     expect(document.querySelectorAll('img[alt="Lissabon"]')).toHaveLength(2);
     // Only the Google cover names its author, and not inside the card's link.
     const credits = screen.getAllByText('Foto:', { exact: false });
+    expect(credits).toHaveLength(1);
+    expect(within(credits[0]!).getByRole('link', { name: 'Ana' }).closest('a[href^="/trips"]')).toBeNull();
+  });
+
+  it('shows the covers on the home page’s timeline too, the Google author outside the link', async () => {
+    const trips = homeTrips();
+    renderHome(trips);
+    const timeline = await screen.findByRole('list', { name: 'Zeitleiste deiner Reisen' });
+    expect(coverImage(`/api/trips/${trips[0]!.id}/cover?v=v1`)!.style.objectPosition).toBe('50% 20%');
+    expect(coverImage(`/api/places/photo?name=${encodeURIComponent(DESTINATION_PHOTO)}&w=200`)).not.toBeNull();
+    const credits = within(timeline).getAllByText('Foto:', { exact: false });
     expect(credits).toHaveLength(1);
     expect(within(credits[0]!).getByRole('link', { name: 'Ana' }).closest('a[href^="/trips"]')).toBeNull();
   });

@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import type { TripSummary } from '@itinera/shared';
+import { trip as makeTrip } from '../../test/fixtures';
+import { relativeDay, timelineStops, todayIndex, tripDistance, type TimelineStop } from './stops';
+
+const TODAY = '2026-11-09';
+const summary = (title: string, startDate: string, endDate: string): TripSummary => ({
+  ...makeTrip({ title, startDate, endDate }),
+  placeCount: 0,
+});
+const names = (stops: TimelineStop[]) =>
+  stops.map((s) =>
+    s.kind === 'trip' ? s.trip.title : s.kind === 'today' ? 'heute' : `${s.side} +${s.count}${s.open ? ' offen' : ''}`,
+  );
+
+const trips = [
+  summary('Japan', '2026-03-01', '2026-03-20'),
+  summary('Lissabon', '2025-05-01', '2025-05-05'),
+  summary('Rom', '2026-12-01', '2026-12-04'),
+  summary('Norwegen', '2027-06-10', '2027-06-24'),
+  summary('Wien', '2026-11-20', '2026-11-22'),
+  summary('Island', '2027-08-01', '2027-08-10'),
+  summary('Berlin', '2026-09-01', '2026-09-03'),
+];
+
+describe('timeline stops', () => {
+  it('shows the last past trip, today, and the next three; the rest waits behind a fold at each end', () => {
+    const stops = timelineStops(trips, TODAY, { past: false, coming: false });
+    expect(names(stops)).toEqual(['past +2', 'Berlin', 'heute', 'Wien', 'Rom', 'Norwegen', 'coming +1']);
+    expect(todayIndex(stops)).toBe(2);
+  });
+
+  it('unfolds each end by itself, keeping the fold to close it again', () => {
+    expect(names(timelineStops(trips, TODAY, { past: true, coming: false }))).toEqual([
+      'past +2 offen',
+      'Lissabon',
+      'Japan',
+      'Berlin',
+      'heute',
+      'Wien',
+      'Rom',
+      'Norwegen',
+      'coming +1',
+    ]);
+    expect(names(timelineStops(trips, TODAY, { past: false, coming: true })).slice(-3)).toEqual([
+      'Norwegen',
+      'Island',
+      'coming +1 offen',
+    ]);
+  });
+
+  it('puts today on a trip that is on right now, counting it to neither end', () => {
+    const stops = timelineStops([...trips, summary('Paris', '2026-11-07', '2026-11-12')], TODAY, { past: false, coming: false });
+    expect(names(stops)).toEqual(['past +2', 'Berlin', 'Paris', 'Wien', 'Rom', 'Norwegen', 'coming +1']);
+    expect(todayIndex(stops)).toBe(2);
+    expect(stops[2]).toMatchObject({ kind: 'trip', when: 'current' });
+  });
+
+  it('shows the past trip that ended last, even if another began after it', () => {
+    const nested = [summary('Weltreise', '2026-01-01', '2026-10-01'), summary('Abstecher Rom', '2026-03-01', '2026-03-05')];
+    expect(names(timelineStops(nested, TODAY, { past: false, coming: false }))).toEqual(['past +1', 'Weltreise', 'heute']);
+  });
+
+  it('puts the marker on the first of two trips on at once', () => {
+    const both = [summary('Paris', '2026-11-07', '2026-11-12'), summary('Lyon', '2026-11-08', '2026-11-10')];
+    const stops = timelineStops(both, TODAY, { past: false, coming: false });
+    expect(names(stops)).toEqual(['Paris', 'Lyon']);
+    expect(todayIndex(stops)).toBe(0);
+  });
+
+  it('needs no fold where nothing is hidden, and has today even without trips on either side', () => {
+    expect(names(timelineStops([summary('Wien', '2026-11-20', '2026-11-22')], TODAY, { past: false, coming: false }))).toEqual([
+      'heute',
+      'Wien',
+    ]);
+    expect(names(timelineStops([summary('Berlin', '2026-09-01', '2026-09-03')], TODAY, { past: false, coming: false }))).toEqual([
+      'Berlin',
+      'heute',
+    ]);
+  });
+});
+
+describe('distance from today', () => {
+  it('says when a trip starts, how long it is over, or which day it is on', () => {
+    expect(tripDistance(summary('Wien', '2026-11-20', '2026-11-22'), TODAY)).toBe('in 11 Tagen');
+    expect(tripDistance(summary('Berlin', '2026-09-01', '2026-09-03'), TODAY)).toBe('vor 2 Monaten');
+    expect(tripDistance(summary('Paris', '2026-11-07', '2026-11-12'), TODAY)).toBe('läuft · Tag 3 von 6');
+    expect(tripDistance(summary('Lissabon', '2025-05-01', '2025-05-05'), TODAY)).toBe('vor 1 Jahr');
+  });
+
+  it('names the days next to today', () => {
+    expect(relativeDay('2026-11-09', TODAY)).toBe('heute');
+    expect(relativeDay('2026-11-10', TODAY)).toBe('morgen');
+    expect(relativeDay('2026-11-08', TODAY)).toBe('gestern');
+    expect(relativeDay('2026-11-12', TODAY)).toBe('in 3 Tagen');
+  });
+});

@@ -7,6 +7,7 @@ import {
   RESERVATION_TYPES,
   RESERVATION_ZONE_KEYS,
   TRAVEL_MODES,
+  type FoodCriterion,
 } from './types';
 import { MAX_LEG_MINUTES } from './legs';
 import { MAX_STAGE_TITLE } from './stages';
@@ -198,6 +199,23 @@ export const placeKindSchema = z.enum(PLACE_KINDS, {
   message: 'Art der Station: transit, normal oder highlight',
 });
 
+/** The user's own stars: whole ones, MIN_RATING to MAX_RATING. */
+export const starsSchema = z.number().int().min(MIN_RATING).max(MAX_RATING);
+
+const criterionStars = starsSchema.nullable();
+
+/** Stars for some of a restaurant's criteria: only those given change, null clears one. */
+export const foodRatingPatchSchema = z
+  .object({
+    taste: criterionStars,
+    service: criterionStars,
+    ambience: criterionStars,
+    value: criterionStars,
+  } satisfies Record<FoodCriterion, z.ZodType>)
+  .partial()
+  .strict();
+export type FoodRatingPatch = z.infer<typeof foodRatingPatchSchema>;
+
 export const createItemSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('place'),
@@ -208,6 +226,7 @@ export const createItemSchema = z.discriminatedUnion('type', [
     startTime: timeOfDaySchema.optional(),
     endTime: timeOfDaySchema.optional(),
     placeKind: placeKindSchema.optional(),
+    restaurant: z.boolean().optional(),
   }),
   z.object({ type: z.literal('note'), text: z.string().trim().min(1).max(10_000) }),
   z.object({ type: z.literal('todo'), text: shortText(500).min(1) }),
@@ -234,7 +253,9 @@ export const updateItemSchema = z
     legMinutesMode: travelModeSchema,
     hiddenOnMap: z.boolean(),
     placeKind: placeKindSchema,
-    rating: z.number().int().min(MIN_RATING).max(MAX_RATING).nullable(),
+    rating: starsSchema.nullable(),
+    restaurant: z.boolean(),
+    foodRating: foodRatingPatchSchema,
   })
   .partial()
   .refine((v) => !v.legMode || !!v.legTo, { message: 'Zielort der Strecke fehlt', path: ['legTo'] })

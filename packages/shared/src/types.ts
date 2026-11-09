@@ -29,6 +29,26 @@ export const PLACE_KIND_LABELS: Record<PlaceKind, string> = {
   highlight: 'Highlight',
 };
 
+/**
+ * What a restaurant's food is rated by, each in whole stars (MIN_RATING–MAX_RATING). Their mean is
+ * the place's overall rating while the user gives none of their own (see effectiveRating).
+ */
+export const FOOD_CRITERIA = ['taste', 'service', 'ambience', 'value'] as const;
+export type FoodCriterion = (typeof FOOD_CRITERIA)[number];
+
+export const FOOD_CRITERION_LABELS: Record<FoodCriterion, string> = {
+  taste: 'Geschmack',
+  service: 'Service',
+  ambience: 'Ambiente',
+  value: 'Preis-Leistung',
+};
+
+/** A restaurant's stars by criterion; null: not rated. */
+export type FoodRating = Record<FoodCriterion, number | null>;
+
+/** No criterion rated: what every place starts with. */
+export const NO_FOOD_RATING: FoodRating = { taste: null, service: null, ambience: null, value: null };
+
 export const RESERVATION_TYPES = ['flight', 'lodging', 'rental_car', 'restaurant', 'transport', 'activity', 'other'] as const;
 export type ReservationType = (typeof RESERVATION_TYPES)[number];
 
@@ -190,8 +210,12 @@ export interface Item {
   hiddenOnMap: boolean;
   /** Places: how much it weighs in the plan, on the map and in the timeline (see PLACE_KINDS). */
   placeKind: PlaceKind;
-  /** How it was, in whole stars (1–5); null: not rated. */
+  /** How it was, in whole stars (1–5); null: not rated (a restaurant then counts its food, see effectiveRating). */
   rating: number | null;
+  /** Places: marked as a restaurant, whatever its kind; its food then gets stars of its own. */
+  restaurant: boolean;
+  /** The food by criterion. Kept, unseen, while the place is no restaurant (unmarked, or a transit station). */
+  foodRating: FoodRating;
   createdAt: string;
 }
 

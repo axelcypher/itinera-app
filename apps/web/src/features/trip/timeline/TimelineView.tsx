@@ -4,6 +4,7 @@ import { CalendarRange, Flag, Map as MapIcon, Plane } from 'lucide-react';
 import clsx from 'clsx';
 import {
   dayGroups,
+  isRestaurant,
   isTransit,
   stayEnd,
   type Reservation,
@@ -20,6 +21,7 @@ import { inScope, mapScope } from '../mapScope';
 import { LineBadge } from '../LineBadge';
 import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge } from '../placeKinds';
 import { RESERVATION_INFO } from '../reservationTypes';
+import { RestaurantBadge } from '../restaurants';
 import { rideTitle } from '../TransitRides';
 import { Dot, fallbackLabel, FLIGHT_ESTIMATE_LABEL, FLIGHT_ESTIMATE_TITLE, legSummary, TRAVEL_MODE_INFO } from '../travel';
 import { useSetHoveredItem, useTripUi } from '../TripUi';
@@ -157,6 +159,7 @@ function PlaceRow({ trip, dayId, entry, color }: { trip: TripDetail; dayId: stri
   // A transit station is one quiet line: no stay, so no end, and "Umstieg" instead of its category.
   const meta = [
     kind !== 'normal' && <PlaceKindBadge key="kind" kind={kind} />,
+    isRestaurant(item) && <RestaurantBadge key="restaurant" />,
     end && <span key="end">{item.startTime ? `bis ${end}` : `endet ${end}`}</span>,
     !transit && place.category && <span key="category">{place.category}</span>,
   ].filter(Boolean);

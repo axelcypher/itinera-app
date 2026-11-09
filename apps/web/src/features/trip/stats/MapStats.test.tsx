@@ -8,7 +8,7 @@ import { ToastProvider } from '../../../components/ui/Toast';
 import { keys } from '../../../lib/queries';
 import { item, place, section, trip as makeTrip } from '../../../test/fixtures';
 import { TripMap } from '../TripMap';
-import { TripUiProvider } from '../TripUi';
+import { TripUiProvider, useTripUi } from '../TripUi';
 import type { TripActions } from '../useTripActions';
 
 const fakeMap = {
@@ -81,6 +81,7 @@ function renderMap(trip: TripDetail) {
     <QueryClientProvider client={client}>
       <ToastProvider>
         <TripUiProvider>
+          <StatsPageSwitch />
           <TripMap trip={t} actions={{} as TripActions} onOpenReservation={vi.fn()} />
         </TripUiProvider>
       </ToastProvider>
@@ -90,7 +91,17 @@ function renderMap(trip: TripDetail) {
   return { ...view, rerender: (t: TripDetail) => view.rerender(tree(t)) };
 }
 
-const toggle = () => screen.getByRole('button', { name: 'Statistiken' });
+/** Stands in for the left rail: opens and closes the statistics page, which the map follows. */
+function StatsPageSwitch() {
+  const ui = useTripUi();
+  return (
+    <button aria-pressed={ui.view === 'stats'} onClick={() => ui.setView(ui.view === 'stats' ? 'plan' : 'stats')}>
+      Statistik-Seite
+    </button>
+  );
+}
+
+const statsPage = () => screen.getByRole('button', { name: 'Statistik-Seite' });
 const panel = () => screen.getByRole('region', { name: 'Statistiken' });
 
 describe('map statistics', () => {
@@ -122,18 +133,19 @@ describe('map statistics', () => {
     window.localStorage.clear();
   });
 
-  it('is collapsed at first: the map as it was, nothing loaded', () => {
+  it('stays away while the statistics page is closed: the planner map, no button of its own, nothing loaded', () => {
     renderMap(buildTrip());
-    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+    expect(statsPage()).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('button', { name: 'Statistiken' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Statistiken' })).not.toBeInTheDocument();
     expect(statsRequests()).toBe(0);
     expect(createHeatmap).not.toHaveBeenCalled();
   });
 
-  it('expands into cards and a photo heatmap, and remembers that in this browser', async () => {
+  it('shows cards and a photo heatmap while the statistics page is open', async () => {
     const user = userEvent.setup();
     const view = renderMap(buildTrip());
-    await user.click(toggle());
+    await user.click(statsPage());
 
     expect(await within(panel()).findByText('Heatmap aus 6 Fotos mit Standort')).toBeInTheDocument();
     expect(within(panel()).getByText('Fotos im Album').previousSibling).toHaveTextContent('1.234');
@@ -149,24 +161,22 @@ describe('map statistics', () => {
     // The heat never moves the map.
     expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1);
 
+    // Leaving the page takes the map back to planning.
+    await user.click(statsPage());
+    expect(screen.queryByRole('region', { name: 'Statistiken' })).not.toBeInTheDocument();
     view.unmount();
     expect(heatmap.destroy).toHaveBeenCalledTimes(1);
-    renderMap(buildTrip());
-    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
-    await user.click(toggle());
-    expect(screen.queryByRole('region', { name: 'Statistiken' })).not.toBeInTheDocument();
-    expect(window.localStorage.getItem('itinera.map.stats')).toBe('0');
   });
 
   it('keeps one overlay for the map: closing empties it, opening again reuses it', async () => {
     const user = userEvent.setup();
     const view = renderMap(buildTrip());
-    await user.click(toggle());
+    await user.click(statsPage());
     await waitFor(() => expect(heatmap.setPoints).toHaveBeenLastCalledWith(expect.arrayContaining([expect.anything()])));
 
-    await user.click(toggle());
+    await user.click(statsPage());
     expect(heatmap.setPoints).toHaveBeenLastCalledWith([]);
-    await user.click(toggle());
+    await user.click(statsPage());
     await waitFor(() => expect(heatmap.setPoints.mock.lastCall?.[0]).toHaveLength(2));
     expect(createHeatmap).toHaveBeenCalledTimes(1);
     expect(heatmap.destroy).not.toHaveBeenCalled();
@@ -177,7 +187,7 @@ describe('map statistics', () => {
   it('filters the heat and its caption to the day the map shows', async () => {
     const user = userEvent.setup();
     renderMap(buildTrip());
-    await user.click(toggle());
+    await user.click(statsPage());
     await waitFor(() => expect(heatmap.setPoints).toHaveBeenCalled());
     await user.click(screen.getByRole('button', { name: 'Tag 2' }));
     expect(heatmap.setPoints).toHaveBeenLastCalledWith([
@@ -228,7 +238,7 @@ describe('map statistics', () => {
       status: 200,
     };
     renderMap(trip);
-    await user.click(toggle());
+    await user.click(statsPage());
     await waitFor(() => expect(heatmap.setPoints).toHaveBeenCalled());
 
     await user.click(screen.getByRole('button', { name: 'Etappe Altstadt' }));
@@ -256,7 +266,7 @@ describe('map statistics', () => {
   it('without an album: heat from the days’ places, said so, no photo cards and no request', async () => {
     const user = userEvent.setup();
     const view = renderMap(buildTrip(null));
-    await user.click(toggle());
+    await user.click(statsPage());
     expect(within(panel()).getByText('Heatmap aus geplanten Orten')).toBeInTheDocument();
     expect(within(panel()).getByText('geplante Orte')).toBeInTheDocument();
     expect(within(panel()).queryByText('Fotos im Album')).not.toBeInTheDocument();
@@ -279,7 +289,7 @@ describe('map statistics', () => {
     stats = { body: { error: 'rate_limited', message: 'Zu viele Anfragen' }, status: 429 };
     const user = userEvent.setup();
     renderMap(buildTrip());
-    await user.click(toggle());
+    await user.click(statsPage());
     expect(await within(panel()).findByText('Heatmap aus geplanten Orten – Zu viele Anfragen')).toBeInTheDocument();
     expect(within(panel()).getByText('Reisetage')).toBeInTheDocument();
   });
@@ -290,14 +300,14 @@ describe('map statistics', () => {
     });
     const user = userEvent.setup();
     renderMap(buildTrip());
-    await user.click(toggle());
+    await user.click(statsPage());
     expect(await within(panel()).findByText(/Die Heatmap konnte nicht geladen werden/)).toBeInTheDocument();
     expect(within(panel()).getByRole('button', { name: 'Seite neu laden' })).toBeInTheDocument();
     // Only the caption: no toast on top of it.
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
 
-    await user.click(toggle());
-    await user.click(toggle());
+    await user.click(statsPage());
+    await user.click(statsPage());
     expect(await within(panel()).findByText('Heatmap aus 6 Fotos mit Standort')).toBeInTheDocument();
     expect(within(panel()).queryByRole('button', { name: 'Seite neu laden' })).not.toBeInTheDocument();
     expect(createHeatmap).toHaveBeenCalledTimes(2);

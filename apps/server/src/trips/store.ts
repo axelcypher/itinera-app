@@ -478,13 +478,14 @@ export class TripStore {
       startTime?: string;
       endTime?: string;
       placeKind?: PlaceKind;
+      restaurant?: boolean;
     },
   ): Item {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO items (id, trip_id, section_id, type, position, text, notes, place_json, start_time, end_time, place_kind, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, trip_id, section_id, type, position, text, notes, place_json, start_time, end_time, place_kind, restaurant, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -498,6 +499,7 @@ export class TripStore {
         input.startTime ?? null,
         input.endTime ?? null,
         input.placeKind ?? 'normal',
+        input.restaurant ? 1 : 0,
         now(),
       );
     return this.getItem(id);
@@ -546,6 +548,12 @@ export class TripStore {
       hidden_on_map: patch.hiddenOnMap === undefined ? undefined : patch.hiddenOnMap ? 1 : 0,
       place_kind: patch.placeKind,
       rating: patch.rating,
+      restaurant: patch.restaurant === undefined ? undefined : patch.restaurant ? 1 : 0,
+      // Only the criteria given change.
+      food_taste: patch.foodRating?.taste,
+      food_service: patch.foodRating?.service,
+      food_ambience: patch.foodRating?.ambience,
+      food_value: patch.foodRating?.value,
     });
     return this.getItem(itemId);
   }

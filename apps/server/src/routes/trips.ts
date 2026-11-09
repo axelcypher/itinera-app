@@ -7,6 +7,7 @@ import {
   effectiveLegMode,
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
+  hasFoodRating,
   hasPlace,
   isTransit,
   lodgingLegs,
@@ -52,6 +53,8 @@ const RECOMMENDATION_QUERIES: Record<RecommendationCategory, (place: string) => 
 
 const ROUTE_CONCURRENCY = 4;
 const NO_STAY = 'Transit-Stationen haben keine Aufenthaltsdauer (nur eine Zeit)';
+const NO_TRANSIT_RESTAURANT = 'Transit-Stationen sind keine Restaurants';
+const NO_TRANSIT_RATING = 'Transit-Stationen werden nicht bewertet';
 
 async function mapLimited<T, R>(values: T[], limit: number, fn: (value: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(values.length);
@@ -317,7 +320,9 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     if (input.type === 'place' && input.startTime && input.endTime && input.endTime < input.startTime) {
       throw badRequest('Endzeit liegt vor der Startzeit');
     }
-    if (input.type === 'place' && input.placeKind && isTransit(input.placeKind) && input.endTime) throw badRequest(NO_STAY);
+    const transitPlace = input.type === 'place' && !!input.placeKind && isTransit(input.placeKind);
+    if (transitPlace && input.endTime) throw badRequest(NO_STAY);
+    if (transitPlace && input.restaurant) throw badRequest(NO_TRANSIT_RESTAURANT);
     const item =
       input.type === 'place'
         ? ctx.trips.createItem(trip.id, section.id, {
@@ -326,6 +331,7 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
             startTime: input.startTime,
             endTime: input.endTime,
             placeKind: input.placeKind,
+            restaurant: input.restaurant,
             place: await ctx.places.requireSnapshot(input.placeId, input.sessionToken),
           })
         : ctx.trips.createItem(trip.id, section.id, { type: input.type, text: input.text });
@@ -341,7 +347,14 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const transit = isTransit(patch.placeKind ?? item.placeKind);
     // Not even clearing it: the end a transit station kept is left alone until it is an ordinary place again.
     if (transit && patch.endTime !== undefined) throw badRequest(NO_STAY);
-    if (transit && patch.rating) throw badRequest('Transit-Stationen werden nicht bewertet');
+    if (transit && patch.rating) throw badRequest(NO_TRANSIT_RATING);
+    // Food stars are given, not only cleared: clearing is allowed wherever stars are kept, unseen.
+    const foodRated = hasFoodRating(patch.foodRating ?? {});
+    if ((patch.restaurant || foodRated) && !item.place) throw badRequest('Restaurants gibt es nur unter den Orten');
+    if (transit && patch.restaurant) throw badRequest(NO_TRANSIT_RESTAURANT);
+    if (transit && foodRated) throw badRequest(NO_TRANSIT_RATING);
+    if (foodRated && !(patch.restaurant ?? item.restaurant))
+      throw badRequest('Das Essen lässt sich nur bei Restaurants bewerten');
     const start = patch.startTime === undefined ? item.startTime : patch.startTime;
     const end = patch.endTime === undefined ? item.endTime : patch.endTime;
     const reversed = !!(start && end && end < start);
