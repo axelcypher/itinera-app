@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, Eye, EyeOff, ImageOff, Trash2 } from 'lucide-react';
+import { ExternalLink, Eye, EyeOff, ImageOff, Trash2 } from 'lucide-react';
 import clsx from 'clsx';
 import type { ItemPhoto, TripDetail } from '@itinera/shared';
-import { Button, IconButton } from '../../components/ui/Button';
+import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { api, libraryPhotoUrl } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
+import { StepButtons, usePhotoSteps } from './photoSteps';
 import type { TripActions } from './useTripActions';
 
 /** Thumbnails shown on a card; the rest open in the viewer. */
@@ -67,21 +68,10 @@ function PhotoViewer({
   actions: TripActions;
   onClose: () => void;
 }) {
-  const [index, setIndex] = useState(start);
   const [busy, setBusy] = useState<'remove' | 'hide' | null>(null);
-  const current = photos[Math.min(index, photos.length - 1)];
   const count = photos.length;
-  const step = (by: number) => setIndex((i) => (i + by + count) % count);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || count < 2) return;
-      if (event.key === 'ArrowLeft') step(-1);
-      if (event.key === 'ArrowRight') step(1);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  });
+  const { index, step } = usePhotoSteps(count, start);
+  const current = photos[index];
 
   if (!current) return null;
   const position = photos.indexOf(current);
@@ -148,16 +138,7 @@ function PhotoViewer({
               <EyeOff className="h-3.5 w-3.5" aria-hidden /> Ausgeblendet
             </span>
           )}
-          {count > 1 && (
-            <>
-              <IconButton label="Vorheriges Foto" onClick={() => step(-1)} className="absolute left-2 bg-white/90 shadow-card">
-                <ChevronLeft className="h-5 w-5" />
-              </IconButton>
-              <IconButton label="Nächstes Foto" onClick={() => step(1)} className="absolute right-2 bg-white/90 shadow-card">
-                <ChevronRight className="h-5 w-5" />
-              </IconButton>
-            </>
-          )}
+          <StepButtons count={count} onStep={step} />
         </div>
         {/* Live: toggling announces the new state, which the button's new label alone would not. */}
         <figcaption className="text-center text-sm text-ink-muted" aria-live="polite">

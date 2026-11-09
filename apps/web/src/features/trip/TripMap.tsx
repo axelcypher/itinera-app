@@ -38,6 +38,7 @@ import { DayWayLines, DrawToolbar, LINE_STYLE, PathLine, type Emphasis } from '.
 import { focusDayOf, inScope, mapScope } from './mapScope';
 import { MONOCHROME_STYLE } from './mapStyles/monochrome';
 import { Marker } from './placeKinds';
+import { PANEL_WIDTH } from './PlacePanel';
 import { StatsPanel, TripHeatmap, useMapStats } from './stats/MapStats';
 import { fallbackLabel } from './travel';
 import { useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
@@ -68,6 +69,8 @@ interface TripMapProps {
 type MapMode = 'planner' | 'stats';
 // The maps' ids in the API provider: two maps live side by side, so each needs its own.
 const PLANNER_MAP = 'trip-planner';
+/** The least of the map that has to stay beside the place's details for a selection to be centred there. */
+const BESIDE_PANEL = 240;
 const STATS_MAP = 'trip-stats';
 
 interface Camera {
@@ -232,15 +235,19 @@ function FitBounds({ points, fallback, fitKey, shown, state }: FitBoundsProps) {
  * Pans to a place selected in the plan. Only in the planner's map while it is shown; coming back from
  * the statistics is not a selection: the place selected then is not panned to, the carried view stays.
  */
-function PanToSelected({ position }: { position: LatLng | null }) {
+function PanToSelected({ position, panelOpen }: { position: LatLng | null; panelOpen: boolean }) {
   const map = useMap();
   const seen = useRef(position);
   useEffect(() => {
+    // Only a new selection moves the map: folding the details away or out again does not.
     // Before the map exists nothing counts as seen: a selection made while it loads is panned to once it is there.
     if (!map || position === seen.current) return;
     seen.current = position;
-    if (position) map.panTo(position);
-  }, [map, position]);
+    if (!position) return;
+    map.panTo(position);
+    // The details lie over the map's right side: the place goes to the middle of what stays in view.
+    if (panelOpen && map.getDiv().offsetWidth - PANEL_WIDTH >= BESIDE_PANEL) map.panBy(PANEL_WIDTH / 2, 0);
+  }, [map, position, panelOpen]);
   return null;
 }
 
@@ -681,7 +688,7 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
             onClick={onMapClick}
           >
             {mode === 'planner' && fitBounds}
-            {mode === 'planner' && <PanToSelected position={selectedPosition} />}
+            {mode === 'planner' && <PanToSelected position={selectedPosition} panelOpen={!ui.detailsFolded} />}
             {activity?.tracks && <DayWayLines tracks={activity.tracks} colorFor={dayColor} emphasisFor={dayEmphasis} />}
             {drawing && drawPath.length >= 2 && <PathLine path={drawPath} color="#f75940" />}
             {legs.map(({ key, segment, from, to, color, sectionId }) => (
@@ -820,7 +827,9 @@ function TripMapCanvas({ trip, actions, onOpenReservation, mapId }: TripMapProps
       {statsShown || drawing ? null : poiPlaceId ? (
         <PoiCard key={poiPlaceId} trip={trip} actions={actions} placeId={poiPlaceId} onClose={() => setPoiPlaceId(null)} />
       ) : (
-        selected && (
+        // The unfolded details say all this already.
+        selected &&
+        ui.detailsFolded && (
           <MapPlaceCard place={selected.place} onClose={() => ui.selectItem(null)}>
             <button
               onClick={() => ui.selectItem(selected.itemId, { scroll: true })}

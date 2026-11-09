@@ -22,6 +22,7 @@ import { isPastTrip } from '../lib/sections';
 import { BudgetView } from '../features/trip/BudgetView';
 import { StatisticsView } from '../features/trip/stats/StatisticsView';
 import { TimelineView } from '../features/trip/timeline/TimelineView';
+import { PlacePanel } from '../features/trip/PlacePanel';
 import { ExpenseDialog } from '../features/trip/ExpenseDialog';
 import { ExploreSection } from '../features/trip/ExploreSection';
 import { SavedPlacesSection } from '../features/saved/SavedPlacesSection';
@@ -226,6 +227,7 @@ function TripLayout({ trip }: { trip: TripDetail }) {
         {ui.mobileMap ? 'Liste' : 'Karte'}
       </button>
 
+      <PlacePanel trip={trip} />
       {datesOpen && <DatesDialog trip={trip} actions={actions} open onClose={() => setDatesOpen(false)} />}
       {photosOpen && <PhotosDialog trip={trip} actions={actions} onClose={() => setPhotosOpen(false)} />}
       {reservationEdit && (

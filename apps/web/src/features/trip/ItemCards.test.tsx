@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
@@ -9,7 +9,7 @@ import { ToastProvider } from '../../components/ui/Toast';
 import { keys } from '../../lib/queries';
 import { item, place, section, trip as makeTrip } from '../../test/fixtures';
 import { PlaceCard } from './ItemCards';
-import { TripUiProvider } from './TripUi';
+import { TripUiProvider, useTripUi } from './TripUi';
 import { patchedItem, type TripActions } from './useTripActions';
 
 const json = (body: unknown) =>
@@ -22,6 +22,8 @@ function dayWith(overrides: Partial<Item>) {
   day.items = [start];
   return { start, trip: makeTrip({ sections: [day] }) };
 }
+
+let ui!: ReturnType<typeof useTripUi>;
 
 /** The card on its own; the stand-in for the trip actions updates the item at once, as they do (optimistically). */
 function renderCard(
@@ -44,6 +46,7 @@ function renderCard(
   });
   const updateItem = vi.fn();
   function Harness() {
+    ui = useTripUi();
     const [current, setCurrent] = useState<Item>(start);
     updateItem.mockImplementation(async (_id: string, patch: UpdateItemInput) => {
       setCurrent((i) => patchedItem(i, patch));
@@ -115,6 +118,23 @@ describe('PlaceCard', () => {
     expect(screen.getByRole('textbox', { name: 'Notizen zu Shin-Osaka' })).toBeInTheDocument();
     expect(screen.getByRole('list', { name: 'Fotos von Shin-Osaka' })).toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: /Deine Bewertung/ })).not.toBeInTheDocument();
+  });
+
+  it('opens its details with a click on the name, and shows its photo large', async () => {
+    const { start, trip } = dayWith({ place: { ...place('Castelo'), photoName: 'places/mock_castelo/photos/1' } });
+    renderCard(start, trip);
+    const user = userEvent.setup();
+    act(() => ui.setDetailsFolded(true));
+    await user.click(screen.getByTitle('Details zeigen'));
+    expect(ui.selectedItemId).toBe(start.id);
+    expect(ui.detailsFolded).toBe(false);
+    // No details unfold in the card any more: they are in the panel.
+    expect(screen.queryByText('Details werden geladen …')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Fotos von Castelo vergrößern' }));
+    expect(
+      within(screen.getByRole('dialog', { name: 'Castelo' })).getByRole('img', { name: 'Castelo, Foto 1 von 1' }),
+    ).toBeInTheDocument();
   });
 
   it('marks a restaurant and rates its food by criterion, the mean standing in for the own stars', async () => {

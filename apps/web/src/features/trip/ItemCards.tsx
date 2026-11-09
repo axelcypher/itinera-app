@@ -31,7 +31,7 @@ import { useConfig } from '../../lib/queries';
 import { sectionLabel, todayIn } from '../../lib/sections';
 import { useSavedPlaceActions, useSavedPlaces } from '../saved/savedPlaces';
 import { MyRating } from './MyRating';
-import { PlaceDetailsPanel } from './PlaceDetailsPanel';
+import { GooglePhotoViewer } from './GooglePhotos';
 import { PlacePhotoStrip } from './PlacePhotos';
 import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge, placeKindMenu } from './placeKinds';
 import { FoodRatingMatrix, RateFoodOffer, RestaurantBadge, restaurantMenuItem } from './restaurants';
@@ -212,6 +212,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
   const setHovered = useSetHoveredItem();
   const library = useConfig().data?.photos;
   const [expanded, setExpanded] = useState(false);
+  const [viewingPhotos, setViewingPhotos] = useState(false);
   const place = item.place!;
   const photos = library ? trip.photos.filter((p) => p.itemId === item.id) : [];
   const toast = useToast();
@@ -331,13 +332,15 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
         <div className="flex gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-start gap-2">
+              {/* Opens the place's details beside the plan; a transit station also unfolds what it keeps folded. */}
               <button
                 onClick={() => {
-                  setExpanded((v) => !v);
-                  ui.selectItem(item.id);
+                  if (transit) setExpanded((v) => !v);
+                  ui.showDetails(item.id);
                 }}
                 className="min-w-0 flex-1 text-left"
-                aria-expanded={expanded}
+                aria-expanded={transit ? expanded : undefined}
+                title="Details zeigen"
               >
                 {/* Two lines before it is cut: on a phone the time and the photo leave a name little room. */}
                 <h4 className={clsx('line-clamp-2 break-words leading-snug', PLACE_CARD[kind].title)}>
@@ -424,16 +427,21 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
               <PlacePhotoStrip trip={trip} photos={photos} placeName={place.name} webUrl={library.webUrl} actions={actions} />
             )}
           </div>
-          {!transit && (
-            <PlacePhoto
-              photoName={place.photoName}
-              alt={place.name}
-              width={200}
-              className="h-16 w-16 shrink-0 rounded-lg sm:h-20 sm:w-20"
-            />
-          )}
+          {!transit &&
+            (place.photoName ? (
+              <button
+                type="button"
+                onClick={() => setViewingPhotos(true)}
+                aria-label={`Fotos von ${place.name} vergrößern`}
+                className="shrink-0 self-start overflow-hidden rounded-lg"
+              >
+                <PlacePhoto photoName={place.photoName} alt="" width={200} className="h-16 w-16 sm:h-20 sm:w-20" />
+              </button>
+            ) : (
+              <PlacePhoto photoName={null} alt="" className="h-16 w-16 shrink-0 rounded-lg sm:h-20 sm:w-20" />
+            ))}
         </div>
-        {expanded && <PlaceDetailsPanel place={place} date={date ?? null} />}
+        {viewingPhotos && <GooglePhotoViewer place={place} onClose={() => setViewingPhotos(false)} />}
         <MapHoverRing itemId={item.id} />
       </div>
     </div>

@@ -16,6 +16,7 @@ const fakeMap = {
   setCenter: vi.fn(),
   setZoom: vi.fn(),
   panTo: vi.fn(),
+  panBy: vi.fn(),
   getBounds: vi.fn(() => ({ contains: () => true })),
   getDiv: vi.fn(() => ({ offsetWidth: 800, offsetHeight: 600 })),
   getCenter: vi.fn(() => ({ toJSON: () => ({ lat: 38.7, lng: -9.14 }) })),
