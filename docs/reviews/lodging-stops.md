@@ -47,3 +47,39 @@ dem bestehenden Vokabular.
 - Standards: Anlege-Route über `fitsSection`; Menü-Helfer für Karte und Entfernen; `shownPlace` ohne Spreads und ein
   geteiltes `stopLodging`; `type: 'lodgingStop'`, `first`, `syncLodgingStops`, ein Begriff „Zwischenstopp“ als
   Konstante; Doku angleichen; `TripMap` über `isStation`.
+
+# Review - Unterkunft als Zwischenstopp (feat/lodging-stops) - Runde 2
+
+Wertung: 9.0 / 10 - bestanden
+
+## Spec
+
+Modell: Opus 5.5 (high)
+Wertung: 9.0 / 10
+
+Alle fünf Befunde aus Runde 1 sind behoben und je mit einem Test abgesichert (verkürzte Reise, Drag-and-drop,
+Präsentation, Timeline-Import, Namen der Unterkunftsstrecken); der Typwechsel ist getestet. Dass die API jede Unterkunft
+der Reise annimmt, ist begründet (Buchungsdaten können sich verschieben). Neue Fehler keine.
+
+- MCP `get_trip` zeigte einen Stopp unter seinem Google-Namen, uneinheitlich zu `get_day_route`.
+- Zieht die Unterkunft um, blieben gemerkte Wahlen der Unterkunftsstrecken (`start_leg_*`/`end_leg_*`) mit einem Stopp
+  als Ende stehen (wirkungslos, aber nicht vergessen).
+- „Danach Zwischenstopp“ braucht zwei Requests; scheitert das Umsortieren, bleibt der Stopp am Tagesende (mit Toast).
+
+## Standards
+
+Modell: Opus 5.5 (high)
+Wertung: 9.0 / 10
+
+Alle Befunde aus Runde 1 sind behoben; die Regeln aus `shared` greifen jetzt auch in `moveAcross`, `slides.ts` und
+`activity.ts`. Übrig: Lesbarkeits-Kleinigkeiten.
+
+- `routes/trips.ts`: `created` für noch nicht Angelegtes, überflüssiger Typtest in der Endzeit-Prüfung.
+- `mapMenuItem` liest sich wie „mappe“; Argumentreihenfolge anders als bei `removeMenuItem`; ein Import unsortiert.
+- Fix-Commit bündelt Fehlerbehebung und Aufräumen.
+
+## Weg zu 8.5 oder höher
+
+- Keine Punkte offen. Danach nachgezogen: `toCreate` und kürzere Endzeit-Prüfung, `mapVisibilityMenuItem(actions,
+  item)`, Import sortiert (eigener `refactor`-Commit); MCP benennt Stopps über `shownPlace`, und ein Umzug der Unterkunft
+  vergisst auch die Wahlen der Unterkunftsstrecken mit einem Stopp als Ende (eigener `fix`-Commit, getestet).
