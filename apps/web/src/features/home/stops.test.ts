@@ -56,6 +56,18 @@ describe('timeline stops', () => {
     expect(stops[2]).toMatchObject({ kind: 'trip', when: 'current' });
   });
 
+  it('shows the past trip that ended last, even if another began after it', () => {
+    const nested = [summary('Weltreise', '2026-01-01', '2026-10-01'), summary('Abstecher Rom', '2026-03-01', '2026-03-05')];
+    expect(names(timelineStops(nested, TODAY, { past: false, coming: false }))).toEqual(['past +1', 'Weltreise', 'heute']);
+  });
+
+  it('puts the marker on the first of two trips on at once', () => {
+    const both = [summary('Paris', '2026-11-07', '2026-11-12'), summary('Lyon', '2026-11-08', '2026-11-10')];
+    const stops = timelineStops(both, TODAY, { past: false, coming: false });
+    expect(names(stops)).toEqual(['Paris', 'Lyon']);
+    expect(todayIndex(stops)).toBe(0);
+  });
+
   it('needs no fold where nothing is hidden, and has today even without trips on either side', () => {
     expect(names(timelineStops([summary('Wien', '2026-11-20', '2026-11-22')], TODAY, { past: false, coming: false }))).toEqual([
       'heute',

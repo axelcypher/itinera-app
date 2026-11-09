@@ -11,18 +11,25 @@ export const COMING_SHOWN = 3;
 export type TripWhen = 'past' | 'current' | 'coming';
 export type FoldSide = 'past' | 'coming';
 
-/** One stop on the start page's timeline, in the order of time. */
-export type TimelineStop =
+/** One stop on the start page's timeline, in the order of time; `key` tells it apart from the others. */
+export type TimelineStop = { key: string } & (
   | { kind: 'trip'; trip: TripSummary; when: TripWhen }
   /** Today, between the last trip and the next; there is none while a trip is on (that trip is today). */
   | { kind: 'today'; date: string }
   /** The trips folded away at one end (or, when `open`, the place to fold them again). */
-  | { kind: 'fold'; side: FoldSide; count: number; open: boolean };
+  | { kind: 'fold'; side: FoldSide; count: number; open: boolean }
+);
 
 export function tripWhen(trip: Pick<TripSummary, 'startDate' | 'endDate'>, today: string): TripWhen {
   if (trip.endDate < today) return 'past';
   return trip.startDate > today ? 'coming' : 'current';
 }
+
+/** The order of time: by start, then by end (then by title, so trips on the same dates keep their places). */
+const byStart = (a: TripSummary, b: TripSummary) =>
+  a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate) || a.title.localeCompare(b.title, 'de');
+/** Past trips by their end: the last one is the one over most recently, even if it began before another. */
+const byEnd = (a: TripSummary, b: TripSummary) => a.endDate.localeCompare(b.endDate) || byStart(a, b);
 
 /**
  * The stops of the timeline: the trips in the order of time with today among them. Of the past trips only
@@ -30,28 +37,23 @@ export function tripWhen(trip: Pick<TripSummary, 'startDate' | 'endDate'>, today
  * is `open`. Trips on right now always show.
  */
 export function timelineStops(trips: TripSummary[], today: string, open: Record<FoldSide, boolean>): TimelineStop[] {
-  const sorted = [...trips].sort(
-    (a, b) =>
-      a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate) || a.title.localeCompare(b.title, 'de'),
-  );
-  const of = (when: TripWhen) => sorted.filter((trip) => tripWhen(trip, today) === when);
-  const past = of('past');
-  const current = of('current');
-  const coming = of('coming');
-  const trip =
-    (when: TripWhen) =>
-    (t: TripSummary): TimelineStop => ({ kind: 'trip', trip: t, when });
+  const tripsThat = (when: TripWhen) => trips.filter((trip) => tripWhen(trip, today) === when);
+  const past = tripsThat('past').sort(byEnd);
+  const current = tripsThat('current').sort(byStart);
+  const coming = tripsThat('coming').sort(byStart);
+  const stopsOf = (shown: TripSummary[], when: TripWhen) =>
+    shown.map((trip): TimelineStop => ({ kind: 'trip', key: trip.id, trip, when }));
+  const fold = (side: FoldSide, count: number): TimelineStop[] =>
+    count > 0 ? [{ kind: 'fold', key: `fold-${side}`, side, count, open: open[side] }] : [];
 
-  const folded = (side: FoldSide, count: number): TimelineStop[] =>
-    count > 0 ? [{ kind: 'fold', side, count, open: open[side] }] : [];
   const pastHidden = Math.max(0, past.length - PAST_SHOWN);
   const comingHidden = Math.max(0, coming.length - COMING_SHOWN);
   return [
-    ...folded('past', pastHidden),
-    ...(open.past ? past : past.slice(pastHidden)).map(trip('past')),
-    ...(current.length > 0 ? current.map(trip('current')) : [{ kind: 'today', date: today } as const]),
-    ...(open.coming ? coming : coming.slice(0, COMING_SHOWN)).map(trip('coming')),
-    ...folded('coming', comingHidden),
+    ...fold('past', pastHidden),
+    ...stopsOf(open.past ? past : past.slice(pastHidden), 'past'),
+    ...(current.length > 0 ? stopsOf(current, 'current') : [{ kind: 'today', key: 'today', date: today } as const]),
+    ...stopsOf(open.coming ? coming : coming.slice(0, COMING_SHOWN), 'coming'),
+    ...fold('coming', comingHidden),
   ];
 }
 

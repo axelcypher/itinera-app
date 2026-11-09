@@ -86,6 +86,12 @@ describe('home page', () => {
     expect(paris).toHaveTextContent('läuft · Tag 3 von 6');
   });
 
+  it('marks only one of two trips on at once as today', () => {
+    renderHome([summary('Paris', '2026-04-13', '2026-04-18'), summary('Lyon', '2026-04-14', '2026-04-16')]);
+    expect(within(timeline()).getAllByText('Heute')).toHaveLength(1);
+    expect(within(timeline()).getByRole('link', { name: /^Lyon/ })).toHaveTextContent('läuft · Tag 2 von 3');
+  });
+
   it('switches to the cards and remembers that in this browser', async () => {
     const { unmount } = renderHome();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Karten' }));

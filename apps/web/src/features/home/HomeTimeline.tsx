@@ -30,9 +30,10 @@ function useWidth() {
 }
 
 /**
- * The start page's timeline: the trips in the order of time on a line that winds across the page, with
- * a marker on today. The way behind is grey, the way ahead in the brand's colour; older and later trips
- * wait behind a fold at either end.
+ * The start page's timeline ("Zeitleiste") of all trips, not to be mixed up with the timeline of one trip
+ * ("Zeitstrahl", features/trip/timeline): the trips in the order of time on a line that winds across the
+ * page, with a marker on today. The way behind is grey, the way ahead in the brand's colour; older and
+ * later trips wait behind a fold at either end.
  */
 export function HomeTimeline({ trips, today }: { trips: TripSummary[]; today: string }) {
   const [open, setOpen] = useState<Record<FoldSide, boolean>>({ past: false, coming: false });
@@ -51,14 +52,8 @@ export function HomeTimeline({ trips, today }: { trips: TripSummary[]; today: st
       </svg>
       <ol aria-label="Zeitleiste deiner Reisen">
         {stops.map((stop, i) => (
-          <StopFrame key={stopKey(stop)} point={layout.points[i]!} slot={layout.slot}>
-            {stop.kind === 'trip' ? (
-              <TripStop trip={stop.trip} when={stop.when} today={today} />
-            ) : stop.kind === 'today' ? (
-              <TodayStop date={stop.date} />
-            ) : (
-              <FoldStop side={stop.side} count={stop.count} open={stop.open} onToggle={() => toggle(stop.side)} />
-            )}
+          <StopFrame key={stop.key} point={layout.points[i]!} slot={layout.slot}>
+            <StopContent stop={stop} marked={i === now} today={today} onToggle={toggle} />
           </StopFrame>
         ))}
       </ol>
@@ -66,8 +61,27 @@ export function HomeTimeline({ trips, today }: { trips: TripSummary[]; today: st
   );
 }
 
-const stopKey = (stop: TimelineStop) =>
-  stop.kind === 'trip' ? stop.trip.id : stop.kind === 'today' ? 'today' : `fold-${stop.side}`;
+/** What a stop shows, by its kind; `marked`: today's marker sits on it (the first trip on right now). */
+function StopContent({
+  stop,
+  marked,
+  today,
+  onToggle,
+}: {
+  stop: TimelineStop;
+  marked: boolean;
+  today: string;
+  onToggle: (side: FoldSide) => void;
+}) {
+  switch (stop.kind) {
+    case 'trip':
+      return <TripStop trip={stop.trip} when={stop.when} marked={marked} today={today} />;
+    case 'today':
+      return <TodayStop date={stop.date} />;
+    case 'fold':
+      return <FoldStop side={stop.side} count={stop.count} open={stop.open} onToggle={() => onToggle(stop.side)} />;
+  }
+}
 
 /** A stop's place on the line: its dot centred on the line, the words under it, as wide as its share of the row. */
 function StopFrame({ point, slot, children }: { point: SnakePoint; slot: number; children: ReactNode }) {
@@ -92,7 +106,7 @@ const RING: Record<TripWhen, string> = {
   coming: 'border-white',
 };
 
-function TripStop({ trip, when, today }: { trip: TripSummary; when: TripWhen; today: string }) {
+function TripStop({ trip, when, marked, today }: { trip: TripSummary; when: TripWhen; marked: boolean; today: string }) {
   return (
     <>
       <Link
@@ -100,7 +114,7 @@ function TripStop({ trip, when, today }: { trip: TripSummary; when: TripWhen; to
         className="group flex flex-col items-center rounded-xl px-1 outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
       >
         <Dot>
-          {when === 'current' && (
+          {marked && (
             <span className="absolute -top-7 whitespace-nowrap rounded-full bg-brand-500 px-2 py-0.5 text-[11px] font-bold text-white shadow-card">
               Heute
             </span>
@@ -139,11 +153,14 @@ function TodayStop({ date }: { date: string }) {
   );
 }
 
+const FOLD_WORDS: Record<FoldSide, { hidden: string; fold: string }> = {
+  past: { hidden: 'frühere', fold: 'Frühere Reisen einklappen' },
+  coming: { hidden: 'weitere', fold: 'Spätere Reisen einklappen' },
+};
+
 function FoldStop({ side, count, open, onToggle }: { side: FoldSide; count: number; open: boolean; onToggle: () => void }) {
-  const trips = count === 1 ? 'Reise' : 'Reisen';
-  const label = open
-    ? `${side === 'past' ? 'Frühere' : 'Spätere'} Reisen einklappen`
-    : `${count} ${side === 'past' ? 'frühere' : 'weitere'} ${trips}`;
+  const words = FOLD_WORDS[side];
+  const label = open ? words.fold : `${count} ${words.hidden} ${count === 1 ? 'Reise' : 'Reisen'}`;
   return (
     <button
       type="button"
