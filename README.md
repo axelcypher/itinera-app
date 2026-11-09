@@ -26,6 +26,7 @@ Tage per Drag & Drop planen, Fahrzeiten und Routen auf der Karte sehen, Reservie
 | **KI-Assistent (MCP)** | Claude Code (oder ein anderer MCP-Client) liest und bearbeitet die Reisen über `/mcp`: Orte suchen und einplanen, Tage umsortieren und optimieren, Fahrzeiten, Merkliste, Reservierungen und Ausgaben – mit persönlichen Zugriffstokens, jederzeit widerrufbar |
 | **Budget** | Budget und Währung, Ausgaben nach Kategorie, Reservierungskosten fließen automatisch ein |
 | **Statistik** | Die Reise in Zahlen (linke Leiste bzw. Knopf oben): Ausgaben, Unterwegs, Tageswerte, Orte & Zeit, Erlebnisse – jede Kategorie unter ihrer Überschrift zuklappbar (merkt sich der Browser für alle Reisen); Import von Samsung Health, Google Fit und Google-Maps-Zeitachse |
+| **Wetter** | Für jeden vergangenen Reisetag holt der Server einmal das Tageswetter (Wetterlage, Höchst- und Tiefstwert, Niederschlag, Sonnenstunden, Wind) von [Open-Meteo](https://open-meteo.com) (ohne Schlüssel, CC BY 4.0) und speichert es in der eigenen Datenbank – damit auch in den täglichen Backups –, sodass es ohne den Dienst erhalten bleibt; stündlich im Housekeeping und beim Ansehen. Ort des Tages: wo die meisten seiner Orte liegen (ohne Transit-Stationen und ausgeblendete Orte), sonst die Unterkunft, sonst das Reiseziel; ändern sich die Orte eines Tages, wird er neu geholt. Die letzten Tage kommen vorläufig aus der Vorhersage und werden durch die Messwerte ersetzt, sobald das Archiv sie hat (nach etwa sechs Tagen). Angezeigt am Tageskopf in Reiseplan und Zeitstrahl und in der Statistik (`WEATHER_PROVIDER`) |
 | **Datumsänderung** | Überlappende Zeiträume behalten jeden Plan auf seinem Datum (vorne/hinten kürzen oder verlängern); ein komplett verschobener Zeitraum nimmt den Plan mit. Einträge wegfallender Tage landen in der ersten Liste; eine Etappe, deren erster Tag wegfällt, beginnt am nächsten verbliebenen ihrer Tage (ohne verbliebene Tage entfällt sie) |
 
 ## Aufbau
@@ -54,7 +55,7 @@ deploy/homelab  Vorlagen für gitops-homelab (Komodo-Stack, Compose mit Traefik,
   API-Routen, die dessen Werkzeuge aufrufen, dazu `GET /api/visited-places` (Liste `TOKEN_ROUTES`) – nicht Anmeldung,
   Tokens, Freigabelinks, Kalender-Abos, Exporte, Anhänge, Fotos, das Titelbild oder das Löschen von Reisen. Ein
   Nur-Lese-Token bekommt davon nur die `GET`-Routen und in `/mcp` nur die lesenden Werkzeuge.
-- **Betrieb**: Migrationen beim Start, stündliches Housekeeping (Sessions, Cache, gelöschte Einträge), täglicher
+- **Betrieb**: Migrationen beim Start, stündliches Housekeeping (Sessions, Cache, gelöschte Einträge, fehlendes Wetter vergangener Tage), täglicher
   konsistenter SQLite-Snapshot in `/data/backups`, Suchbegriffe und OIDC-Codes aus Query-Strings landen nicht im Log.
 
 ## Google Maps Platform einrichten

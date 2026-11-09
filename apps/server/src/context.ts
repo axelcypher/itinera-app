@@ -13,6 +13,7 @@ import type { TripActivityStore } from './trips/activity-store';
 import type { TripExtrasStore } from './trips/extras-store';
 import type { TripStore } from './trips/store';
 import type { UploadStorage } from './uploads/storage';
+import type { WeatherService } from './weather/service';
 
 export interface AppContext {
   config: Config;
@@ -29,6 +30,7 @@ export interface AppContext {
   uploads: UploadStorage;
   /** Null when no OpenID Connect provider is set up. */
   oidc: OidcClient | null;
+  weather: WeatherService;
 }
 
 declare module 'fastify' {

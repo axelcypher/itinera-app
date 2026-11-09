@@ -21,7 +21,7 @@ export async function createTestApp(
   env: Record<string, string> = {},
   provider?: PlacesProvider,
   photos?: PhotoLibrary,
-  options: Pick<BuildOptions, 'oidcFetch' | 'logStream'> = {},
+  options: Pick<BuildOptions, 'oidcFetch' | 'logStream' | 'weather'> = {},
 ): Promise<TestApp> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'itinera-test-'));
   const config = loadConfig({ NODE_ENV: 'test', DATA_DIR: dataDir, PLACES_PROVIDER: 'mock', ...env });

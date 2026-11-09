@@ -13,3 +13,4 @@ export * from './budget';
 export * from './activity';
 export * from './transit';
 export * from './colors';
+export * from './weather';
