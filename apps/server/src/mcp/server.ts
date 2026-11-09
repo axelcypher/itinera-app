@@ -220,7 +220,7 @@ function itemView(trip: TripDetail, itemId: string) {
   const places = section.items.filter((i) => i.place);
   const next = item.place ? (places[places.indexOf(item) + 1]?.id ?? null) : null;
   const photos = trip.photos.filter((p) => p.itemId === item.id).length;
-  return { item: compactItem(item, next, section.travelMode, photos), section: sectionOutline(section) };
+  return { item: compactItem(item, next, section.travelMode, photos, trip.reservations), section: sectionOutline(section) };
 }
 
 const json = (value: unknown): CallToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });

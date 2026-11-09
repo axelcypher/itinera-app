@@ -130,6 +130,10 @@ export class TripExtrasStore {
       .prepare('UPDATE items SET place_json = ? WHERE trip_id = ? AND lodging_id = ?')
       .run(JSON.stringify(reservation.place), tripId, reservation.id);
     if (!moved) return;
+    const stopIds = this.db.prepare('SELECT id FROM items WHERE trip_id = ? AND lodging_id = ?').all(tripId, reservation.id) as {
+      id: string;
+    }[];
+    for (const { id } of stopIds) this.forgetLodgingLegs(tripId, id);
     const stops = 'SELECT id FROM items WHERE trip_id = @tripId AND lodging_id = @id';
     this.db
       .prepare(
@@ -147,22 +151,23 @@ export class TripExtrasStore {
 
   /**
    * Clears the modes and travel times chosen for the legs to and from a lodging (sections' start_leg_*
-   * and end_leg_*, bound to the reservation as one of their ends): they were chosen for its old place.
+   * and end_leg_*) that have this end: the reservation, or a stop at it as a day's first or last place.
+   * They were chosen for its old place.
    */
-  private forgetLodgingLegs(tripId: string, reservationId: string): void {
+  private forgetLodgingLegs(tripId: string, end: string): void {
     for (const leg of ['start_leg', 'end_leg']) {
       this.db
         .prepare(
           `UPDATE sections SET ${leg}_mode = NULL, ${leg}_from = NULL, ${leg}_to = NULL
            WHERE trip_id = ? AND ? IN (${leg}_from, ${leg}_to)`,
         )
-        .run(tripId, reservationId);
+        .run(tripId, end);
       this.db
         .prepare(
           `UPDATE sections SET ${leg}_minutes = NULL, ${leg}_minutes_from = NULL, ${leg}_minutes_to = NULL, ${leg}_minutes_mode = NULL
            WHERE trip_id = ? AND ? IN (${leg}_minutes_from, ${leg}_minutes_to)`,
         )
-        .run(tripId, reservationId);
+        .run(tripId, end);
     }
   }
 

@@ -166,6 +166,19 @@ describe('stops at a lodging', () => {
     expect(items(moved).find((i) => i.id === stop)).toMatchObject({ legMode: null, legTo: null });
   });
 
+  it('forgets the leg chosen to the next lodging from a stop that ends a day of moving on, when its lodging moves', async () => {
+    // From 2 May the night is at the Time Out Market's flat: the day ends there, coming from the stop at the hotel.
+    const flat = await addLodging({ placeId: 'mock_time_out_market', startAt: '2026-05-02T18:00', endAt: '2026-05-03T11:00' });
+    await addPlace('mock_castelo');
+    const stop = await stopId();
+    const leg = { from: stop, to: flat, legMode: 'WALK' };
+    expect((await client.patch(`/api/trips/${trip.id}/sections/${day().id}`, { endLeg: leg })).statusCode).toBe(200);
+    expect(day(DAY, await fetchTrip()).endLeg).toMatchObject({ legMode: 'WALK', legFrom: stop, legTo: flat });
+
+    await client.patch(`/api/trips/${trip.id}/reservations/${hotel}`, { placeId: 'mock_lx_factory' });
+    expect(day(DAY, await fetchTrip()).endLeg).toMatchObject({ legMode: null, legFrom: null, legTo: null });
+  });
+
   it('stays as the place it was when its booking loses its place or goes', async () => {
     const stop = await stopId();
     const before = (await itemOf(stop))!.place;
@@ -282,8 +295,9 @@ describe('stops at a lodging', () => {
         position: 1,
       });
       expect(added.isError, added.text).toBe(false);
-      const { item } = JSON.parse(added.text) as { item: { id: string; stopAtLodging: string; startTime: string } };
-      expect(item).toMatchObject({ stopAtLodging: hotel, startTime: '14:00' });
+      const { item } = JSON.parse(added.text) as { item: { id: string; name: string; stopAtLodging: string; startTime: string } };
+      // Under the lodging's name, as the plan shows it.
+      expect(item).toMatchObject({ name: 'Hotel Baixa', stopAtLodging: hotel, startTime: '14:00' });
       expect(
         items(await fetchTrip())
           .map((i) => i.id)
