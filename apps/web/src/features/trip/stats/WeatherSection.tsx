@@ -81,21 +81,37 @@ export function WeatherSection({ trip }: { trip: TripDetail }) {
     .filter(Boolean)
     .join(' · ');
 
-  let content;
-  if (!weather.begun) content = <EmptyNote>Das Wetter jedes Reisetags wird gesichert, sobald er vorbei ist.</EmptyNote>;
-  else if (weather.isPending) {
-    content = (
+  return (
+    <StatsSection id="stats-weather" title="Wetter">
+      <WeatherBody trip={trip} begun={weather.begun} loading={weather.isPending} stats={stats} error={error} note={note} />
+    </StatsSection>
+  );
+}
+
+/** What the category holds: a word before the trip has begun or while loading, else the numbers. */
+function WeatherBody({
+  trip,
+  begun,
+  loading,
+  stats,
+  error,
+  note,
+}: {
+  trip: TripDetail;
+  begun: boolean;
+  loading: boolean;
+  stats: WeatherStats | null;
+  error: string | null;
+  note: string;
+}) {
+  if (!begun) return <EmptyNote>Das Wetter jedes Reisetags wird gesichert, sobald er vorbei ist.</EmptyNote>;
+  if (loading) {
+    return (
       <p className="mt-4 text-sm text-ink-muted" role="status">
         Wetter wird geladen …
       </p>
     );
-  } else if (!stats)
-    content = <EmptyNote>{error ? `Noch kein Wetter gesichert: ${error}` : 'Noch kein Wetter gesichert.'}</EmptyNote>;
-  else content = <WeatherNumbers trip={trip} stats={stats} past={pastDays(trip).length} note={note} />;
-
-  return (
-    <StatsSection id="stats-weather" title="Wetter">
-      {content}
-    </StatsSection>
-  );
+  }
+  if (!stats) return <EmptyNote>{error ? `Noch kein Wetter gesichert: ${error}` : 'Noch kein Wetter gesichert.'}</EmptyNote>;
+  return <WeatherNumbers trip={trip} stats={stats} past={pastDays(trip).length} note={note} />;
 }

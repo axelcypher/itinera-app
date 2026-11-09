@@ -112,6 +112,7 @@ export class WeatherService {
   async fillAll(now = new Date()): Promise<void> {
     this.prune();
     if (!this.provider) return;
+    // A rough choice (by UTC); which days are over decides pending, by each trip's time zone.
     const begun = this.db.prepare('SELECT id FROM trips WHERE start_date < ? ORDER BY start_date').all(zonedDate(now, 'UTC')) as {
       id: string;
     }[];

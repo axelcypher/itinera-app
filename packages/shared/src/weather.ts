@@ -1,6 +1,6 @@
 import { haversineMeters, type LatLng } from './geo';
 import { dayLodgings } from './lodging';
-import { countsAsPlace } from './rules';
+import { countsAsPlace, isDay, type Day } from './rules';
 import type { Reservation, Section, TripDetail } from './types';
 import { zonedDate } from './zones';
 
@@ -40,13 +40,17 @@ export interface TripWeather {
   error: string | null;
 }
 
-/** Today where the trip is (its time zone; UTC without one), the same for the server and the browser. */
+/**
+ * Today where the trip is (its time zone; UTC without one), the same for the server and the browser, so
+ * both count the same days as over. The planner's own `todayIn` falls back to the browser's zone instead,
+ * which is what someone planning at home expects; the weather has to agree with the server.
+ */
 export const tripToday = (trip: Pick<TripDetail, 'timeZone'>, now = new Date()): string => zonedDate(now, trip.timeZone ?? 'UTC');
 
 /** The trip's days that are over, whose weather is kept: those before today where the trip is. */
-export function pastDays(trip: Pick<TripDetail, 'sections' | 'timeZone'>, now = new Date()): (Section & { date: string })[] {
+export function pastDays(trip: Pick<TripDetail, 'sections' | 'timeZone'>, now = new Date()): Day[] {
   const today = tripToday(trip, now);
-  return trip.sections.filter((s): s is Section & { date: string } => s.type === 'day' && !!s.date && s.date < today);
+  return trip.sections.filter(isDay).filter((day) => day.date < today);
 }
 
 /** A spot counts as the same for a day's weather within this distance (the service's grid is coarser). */
