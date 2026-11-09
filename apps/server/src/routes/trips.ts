@@ -320,12 +320,12 @@ export async function tripRoutes(app: FastifyInstance, ctx: AppContext): Promise
     const section = requireSection(trip.id, idParam(request, 'sectionId'));
     const input = parse(createItemSchema, request.body);
     // A stop at the lodging becomes a place item that points at its booking.
-    const created =
+    const toCreate =
       input.type === 'lodgingStop'
         ? { type: 'place' as const, lodgingId: input.reservationId }
         : { type: input.type, lodgingId: null };
-    if (!fitsSection(section.type, created)) throw badRequest('Dieser Eintrag passt nicht in diesen Abschnitt');
-    if (created.type === 'place' && 'startTime' in input && input.startTime && input.endTime && input.endTime < input.startTime) {
+    if (!fitsSection(section.type, toCreate)) throw badRequest('Dieser Eintrag passt nicht in diesen Abschnitt');
+    if ('startTime' in input && input.startTime && input.endTime && input.endTime < input.startTime) {
       throw badRequest('Endzeit liegt vor der Startzeit');
     }
     if (input.type === 'lodgingStop') {

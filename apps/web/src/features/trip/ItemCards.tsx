@@ -27,8 +27,8 @@ import {
   ownShare,
   shownPlace,
   stayEnd,
-  stopLodging,
   stayLabel,
+  stopLodging,
 } from '@itinera/shared';
 import { Button, IconButton } from '../../components/ui/Button';
 import { InlineText } from '../../components/ui/InlineText';
@@ -94,7 +94,7 @@ function removeItem(actions: TripActions, item: Item, label: string) {
 }
 
 /** A place's menu entry that takes it off the map, or puts it back. */
-const mapMenuItem = (item: Item, actions: TripActions): MenuItem =>
+const mapVisibilityMenuItem = (actions: TripActions, item: Item): MenuItem =>
   item.hiddenOnMap
     ? {
         label: 'Auf der Karte zeigen',
@@ -299,7 +299,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
     ...(transit ? [] : [restaurantMenuItem(item.restaurant, setRestaurant)]),
     'divider',
     ...bookmark,
-    mapMenuItem(item, actions),
+    mapVisibilityMenuItem(actions, item),
     ...(onAddExpense
       ? [{ label: 'Ausgabe hinzufügen', icon: <Wallet className="h-4 w-4" />, onSelect: () => onAddExpense(item) }]
       : []),
@@ -477,7 +477,7 @@ export function LodgingStopCard({
   const openLodging = lodging && (() => onOpenReservation(lodging));
   const menu: (MenuItem | 'divider')[] = [
     ...(openLodging ? [{ label: 'Unterkunft öffnen', icon: <BedDouble className="h-4 w-4" />, onSelect: openLodging }] : []),
-    mapMenuItem(item, actions),
+    mapVisibilityMenuItem(actions, item),
     'divider',
     ...moveItems(trip, item, actions),
     'divider',
