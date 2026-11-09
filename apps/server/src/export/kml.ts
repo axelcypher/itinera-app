@@ -1,5 +1,6 @@
 import {
   dayColors,
+  isStation,
   markedName,
   PLACE_KIND_LABELS,
   PLACE_KINDS,
@@ -93,7 +94,8 @@ export function tripToKml(trip: TripDetail): string {
     const style = dayIndex >= 0 ? `day-${dayIndex}` : 'list';
     const places = section.items.filter((i) => i.place);
     if (places.length === 0) return '';
-    const marks = places.map((item, n) => {
+    // A stop at the lodging has the lodging's placemark; the day's path still runs through it.
+    const marks = places.filter(isStation).map((item, n) => {
       const kind = item.placeKind;
       const title = markedName(item.place!.name, kind);
       const name = dayIndex >= 0 ? `${n + 1}. ${title}` : title;

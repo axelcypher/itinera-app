@@ -3,9 +3,11 @@ import {
   countsAsPlace,
   effectiveRating,
   firstLine,
+  fitsSection,
   foodAverage,
   hasFoodRating,
   isRestaurant,
+  isStation,
   isTransit,
   markedName,
   ratingFromFood,
@@ -36,11 +38,23 @@ describe('place kinds', () => {
 
   it('counts only places that are no transit stations, and stars the highlights', () => {
     const place = { name: 'Kiyomizu-dera', lat: 0, lng: 0 } as never;
-    expect(countsAsPlace({ placeKind: 'normal', place })).toBe(true);
-    expect(countsAsPlace({ placeKind: 'transit', place })).toBe(false);
-    expect(countsAsPlace({ placeKind: 'normal', place: null })).toBe(false);
+    expect(countsAsPlace({ placeKind: 'normal', place, lodgingId: null })).toBe(true);
+    expect(countsAsPlace({ placeKind: 'transit', place, lodgingId: null })).toBe(false);
+    expect(countsAsPlace({ placeKind: 'normal', place: null, lodgingId: null })).toBe(false);
     expect(markedName('Kiyomizu-dera', 'highlight')).toBe('★ Kiyomizu-dera');
     expect(markedName('Shin-Osaka', 'transit')).toBe('Shin-Osaka');
+  });
+
+  it('makes a stop at the lodging no station, and keeps it to the days', () => {
+    const place = { name: 'Hotel Gracery', lat: 0, lng: 0 } as never;
+    const stop = { type: 'place' as const, placeKind: 'normal' as const, place, lodgingId: 'r1' };
+    expect(isStation(stop)).toBe(false);
+    expect(countsAsPlace(stop)).toBe(false);
+    expect(isStation({ ...stop, lodgingId: null })).toBe(true);
+    expect(fitsSection('day', stop)).toBe(true);
+    expect(fitsSection('list', stop)).toBe(false);
+    expect(fitsSection('list', { ...stop, lodgingId: null })).toBe(true);
+    expect(fitsSection('checklist', { type: 'todo', lodgingId: null })).toBe(true);
   });
 
   it('takes the first line of a note, whatever its line breaks', () => {

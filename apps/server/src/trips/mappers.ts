@@ -105,6 +105,7 @@ export interface ItemRow {
   food_service: number | null;
   food_ambience: number | null;
   food_value: number | null;
+  lodging_id: string | null;
   created_at: string;
 }
 
@@ -217,6 +218,7 @@ export const toItem = (row: ItemRow): Item => ({
   rating: row.rating,
   restaurant: row.restaurant === 1,
   foodRating: { taste: row.food_taste, service: row.food_service, ambience: row.food_ambience, value: row.food_value },
+  lodgingId: row.lodging_id,
   createdAt: row.created_at,
 });
 

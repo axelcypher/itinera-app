@@ -4,6 +4,7 @@ import {
   isSameSpot,
   lodgingLegs,
   sectionLodgings,
+  shownPlace,
   type DayLodgings,
   type Item,
   type LegRoute,
@@ -58,7 +59,9 @@ export function dayLegs(
   route: SectionRoute | undefined,
 ): DayLegs {
   const lodgings = sectionLodgings(trip.reservations, section);
-  const ends = lodgingLegs(items.filter(hasPlace), lodgings);
+  // A stop at the lodging as the day's first or last place goes by the lodging's name there too.
+  const places = items.filter(hasPlace).map((item) => ({ ...item, place: shownPlace(item, trip.reservations) }));
+  const ends = lodgingLegs(places, lodgings);
   const shown = (
     leg: LodgingLegEnds | null,
     segment: LodgingSegment | null | undefined,

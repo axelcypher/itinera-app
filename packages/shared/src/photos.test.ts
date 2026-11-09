@@ -35,6 +35,7 @@ const place = (id: string, lat: number, lng: number, times: Partial<Pick<Item, '
   rating: null,
   restaurant: false,
   foodRating: NO_FOOD_RATING,
+  lodgingId: null,
   createdAt: '',
 });
 

@@ -193,6 +193,19 @@ describe('TripMap', () => {
     expect(onOpenReservation).toHaveBeenCalledWith(trip.reservations[0]);
   });
 
+  it('draws no marker of its own for a stop at the lodging, whose marker is there already', () => {
+    const trip = buildTrip();
+    const day = trip.sections[1]!;
+    const [castle, alfama] = day.items;
+    day.items = [castle!, item(day.id, { place: trip.reservations[0]!.place, lodgingId: 'hotel' }), alfama!];
+    renderMap(trip);
+    expect(screen.getByRole('button', { name: 'Marker Castelo' })).toHaveTextContent('1');
+    expect(screen.getByRole('button', { name: 'Marker Alfama' })).toHaveTextContent('2');
+    expect(screen.getAllByRole('button', { name: /Hotel Baixa/ }).map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Marker Unterkunft: Hotel Baixa',
+    ]);
+  });
+
   it('weighs markers by place kind: a hollow transit ring, a highlight with a star on the marker and in its title', () => {
     const trip = buildTrip();
     const day = trip.sections[1]!;

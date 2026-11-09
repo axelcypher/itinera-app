@@ -138,9 +138,11 @@ function buildTrip() {
 const describeEntry = (entry: TripTimelineEntry) =>
   entry.kind === 'place'
     ? `${entry.number}:${entry.place.name}`
-    : entry.kind === 'leg'
-      ? `leg:${entry.from.name}>${entry.to.name}`
-      : `${entry.dayReservation.label}:${entry.dayReservation.reservation.id}`;
+    : entry.kind === 'stop'
+      ? `stop:${entry.place.name}`
+      : entry.kind === 'leg'
+        ? `leg:${entry.from.name}>${entry.to.name}`
+        : `${entry.dayReservation.label}:${entry.dayReservation.reservation.id}`;
 
 describe('tripTimelineDay', () => {
   it('lays the day out in the plan’s order: legs after their places, reservations by time, without notes', () => {

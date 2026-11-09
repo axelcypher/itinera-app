@@ -84,6 +84,23 @@ export function useTripActions(tripId: string) {
       },
       deleteSection: (sectionId: string) => mutate(() => api.deleteSection(tripId, sectionId)),
       addItem: (sectionId: string, input: CreateItemInput) => mutate(() => api.createItem(tripId, sectionId, input)),
+      /**
+       * Adds a stop at a lodging to a day: at its end, or right after a place. One change for the plan:
+       * the stop shows where it belongs once both requests are through, without a jump from the end.
+       */
+      addLodgingStop: (sectionId: string, reservationId: string, afterItemId?: string) =>
+        mutate(async () => {
+          const created = await api.createItem(tripId, sectionId, { type: 'lodgingStop', reservationId });
+          const stopId = created.id;
+          const order = (created.trip.sections.find((s) => s.id === sectionId)?.items ?? [])
+            .map((i) => i.id)
+            .filter((id) => id !== stopId);
+          const after = afterItemId ? order.indexOf(afterItemId) : -1;
+          // Added at the end, which is right after the day's last item already.
+          if (!stopId || after < 0 || after === order.length - 1) return created;
+          order.splice(after + 1, 0, stopId);
+          return { ...(await api.reorderItems(tripId, { sections: [{ sectionId, itemIds: order }] })), id: stopId };
+        }),
       updateItem: (itemId: string, patch: UpdateItemInput) => {
         optimistic((t) => ({
           ...t,

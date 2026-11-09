@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowLeftRight, MapPin, Star } from 'lucide-react';
+import { ArrowLeftRight, BedDouble, MapPin, Star } from 'lucide-react';
 import clsx from 'clsx';
 import { isTransit, PLACE_KIND_LABELS, type PlaceKind } from '@itinera/shared';
 import type { MenuItem } from '../../components/ui/Menu';
@@ -12,6 +12,25 @@ const SIZES: Record<'list' | 'map', Record<PlaceKind, string>> = {
   list: { transit: 'mx-1 h-5 w-5 text-[10px]', normal: 'h-7 w-7 text-xs', highlight: 'h-7 w-7 text-xs' },
   map: { transit: 'h-5 w-5 text-[10px]', normal: 'h-7 w-7 text-xs', highlight: 'h-9 w-9 text-sm' },
 };
+
+/**
+ * The marker of a stop at the lodging, in the plan and the timeline: a bed in the day's colour instead
+ * of a number (it is no station), square like the lodging's marker on the map.
+ */
+export function StopMarker({ color, className }: { color: string; className?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={clsx(
+        'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 border-white text-white shadow-card',
+        className,
+      )}
+      style={{ backgroundColor: color }}
+    >
+      <BedDouble className="h-3.5 w-3.5" />
+    </span>
+  );
+}
 
 /**
  * A place's numbered marker in the day's colour, weighted by its kind in the plan, the timeline, the

@@ -1,6 +1,7 @@
 import { useState, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import {
   ArrowRightLeft,
+  BedDouble,
   Bookmark,
   BookmarkCheck,
   Clock,
@@ -16,8 +17,19 @@ import {
   Wallet,
 } from 'lucide-react';
 import clsx from 'clsx';
-import type { Item, TripDetail } from '@itinera/shared';
-import { firstLine, hasFoodRating, isRestaurant, isTransit, ownShare, sectionAccepts, stayEnd, stayLabel } from '@itinera/shared';
+import type { Item, PlaceSnapshot, Reservation, TripDetail } from '@itinera/shared';
+import {
+  firstLine,
+  fitsSection,
+  hasFoodRating,
+  isRestaurant,
+  isTransit,
+  ownShare,
+  shownPlace,
+  stayEnd,
+  stayLabel,
+  stopLodging,
+} from '@itinera/shared';
 import { Button, IconButton } from '../../components/ui/Button';
 import { InlineText } from '../../components/ui/InlineText';
 import { Menu, type MenuItem } from '../../components/ui/Menu';
@@ -31,8 +43,9 @@ import { useSavedPlaceActions, useSavedPlaces } from '../saved/savedPlaces';
 import { MyRating } from './MyRating';
 import { GoogleRating } from './GoogleDetails';
 import { GooglePhotoViewer, PhotoButton } from './GooglePhotos';
+import { LODGING_STOP_LABEL, stopAfterMenu } from './lodgingStops';
 import { PlacePhotoStrip } from './PlacePhotos';
-import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge, placeKindMenu } from './placeKinds';
+import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge, placeKindMenu, StopMarker } from './placeKinds';
 import { FoodRatingMatrix, RateFoodOffer, RestaurantBadge, restaurantMenuItem } from './restaurants';
 import { anchorId, useHoveredItem, useSetHoveredItem, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
@@ -80,6 +93,28 @@ function removeItem(actions: TripActions, item: Item, label: string) {
   refocus();
 }
 
+/** A place's menu entry that takes it off the map, or puts it back. */
+const mapVisibilityMenuItem = (actions: TripActions, item: Item): MenuItem =>
+  item.hiddenOnMap
+    ? {
+        label: 'Auf der Karte zeigen',
+        icon: <MapPin className="h-4 w-4" />,
+        onSelect: () => void actions.updateItem(item.id, { hiddenOnMap: false }),
+      }
+    : {
+        label: 'Auf der Karte ausblenden',
+        icon: <MapPinOff className="h-4 w-4" />,
+        onSelect: () => void actions.updateItem(item.id, { hiddenOnMap: true }),
+      };
+
+/** A place's menu entry that removes it (it can be brought back from the toast). */
+const removeMenuItem = (actions: TripActions, item: Item, label: string): MenuItem => ({
+  label: 'Entfernen',
+  icon: <Trash2 className="h-4 w-4" />,
+  danger: true,
+  onSelect: () => removeItem(actions, item, label),
+});
+
 /** Ring around a card whose marker is hovered on the map. Its own component, so hovering re-renders only it. */
 function MapHoverRing({ itemId }: { itemId: string }) {
   const hovered = useHoveredItem() === itemId;
@@ -119,7 +154,7 @@ function DragHandle({
 
 function moveItems(trip: TripDetail, item: Item, actions: TripActions): MenuItem[] {
   return trip.sections
-    .filter((s) => s.id !== item.sectionId && sectionAccepts(s.type, item.type))
+    .filter((s) => s.id !== item.sectionId && fitsSection(s.type, item))
     .map((s) => ({
       label: sectionLabel(trip, s),
       icon: <ArrowRightLeft className="h-4 w-4" />,
@@ -264,17 +299,7 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
     ...(transit ? [] : [restaurantMenuItem(item.restaurant, setRestaurant)]),
     'divider',
     ...bookmark,
-    item.hiddenOnMap
-      ? {
-          label: 'Auf der Karte zeigen',
-          icon: <MapPin className="h-4 w-4" />,
-          onSelect: () => void actions.updateItem(item.id, { hiddenOnMap: false }),
-        }
-      : {
-          label: 'Auf der Karte ausblenden',
-          icon: <MapPinOff className="h-4 w-4" />,
-          onSelect: () => void actions.updateItem(item.id, { hiddenOnMap: true }),
-        },
+    mapVisibilityMenuItem(actions, item),
     ...(onAddExpense
       ? [{ label: 'Ausgabe hinzufügen', icon: <Wallet className="h-4 w-4" />, onSelect: () => onAddExpense(item) }]
       : []),
@@ -299,14 +324,10 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
         ]
       : []),
     'divider',
+    ...stopAfterMenu(trip, item, actions),
     ...moveItems(trip, item, actions),
     'divider',
-    {
-      label: 'Entfernen',
-      icon: <Trash2 className="h-4 w-4" />,
-      danger: true,
-      onSelect: () => removeItem(actions, item, place.name),
-    },
+    removeMenuItem(actions, item, place.name),
   ];
 
   return (
@@ -431,6 +452,77 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
         </div>
         {viewingPhotos && <GooglePhotoViewer place={place} onClose={() => setViewingPhotos(false)} />}
         <MapHoverRing itemId={item.id} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A stop at the lodging between the day's places, under the lodging's name: its time and notes, and
+ * what opens the booking. No number, kind, rating or photos: it is no station of the day.
+ */
+export function LodgingStopCard({
+  trip,
+  item,
+  actions,
+  handle,
+  color,
+  onOpenReservation,
+}: Omit<CardProps, 'item' | 'number' | 'date' | 'onAddExpense'> & {
+  item: Item & { place: PlaceSnapshot };
+  onOpenReservation: (reservation: Reservation) => void;
+}) {
+  const place = shownPlace(item, trip.reservations);
+  const lodging = stopLodging(item, trip.reservations);
+  const openLodging = lodging && (() => onOpenReservation(lodging));
+  const menu: (MenuItem | 'divider')[] = [
+    ...(openLodging ? [{ label: 'Unterkunft öffnen', icon: <BedDouble className="h-4 w-4" />, onSelect: openLodging }] : []),
+    mapVisibilityMenuItem(actions, item),
+    'divider',
+    ...moveItems(trip, item, actions),
+    'divider',
+    removeMenuItem(actions, item, place.name),
+  ];
+  return (
+    <div id={anchorId('item', item.id)} className="group/card flex gap-3">
+      <DragHandle handle={handle} label={`${place.name} verschieben`}>
+        <StopMarker color={color} className="mt-2" />
+      </DragHandle>
+      <div className="flex min-w-0 flex-1 items-start gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2">
+        <div className="min-w-0 flex-1">
+          <button onClick={openLodging} disabled={!openLodging} className="block max-w-full text-left" title="Unterkunft öffnen">
+            <h4 className="break-words font-semibold leading-snug">{place.name}</h4>
+            <span className="text-xs text-ink-muted">
+              {LODGING_STOP_LABEL}
+              {item.hiddenOnMap && ' · nicht auf der Karte'}
+            </span>
+          </button>
+          <InlineText
+            multiline
+            value={item.notes}
+            placeholder="Notizen …"
+            ariaLabel={`Notizen zum Zwischenstopp in ${place.name}`}
+            maxLength={10_000}
+            onSave={(notes) => void actions.updateItem(item.id, { notes })}
+            className="mt-1 text-sm text-ink"
+          />
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <TimeChip item={item} actions={actions} />
+          <Menu
+            items={menu}
+            trigger={({ toggle, triggerProps }) => (
+              <IconButton
+                label={`Optionen für den Zwischenstopp in ${place.name}`}
+                onClick={toggle}
+                {...triggerProps}
+                className={clsx('h-7 w-7', REVEAL)}
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </IconButton>
+            )}
+          />
+        </div>
       </div>
     </div>
   );

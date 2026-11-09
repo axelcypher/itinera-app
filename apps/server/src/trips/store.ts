@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   carriedStageStarts,
   eachDate,
-  sectionAccepts,
+  fitsSection,
   type Destination,
   type Item,
   type ItemType,
@@ -77,9 +77,10 @@ export class TripStore {
   // ---------------------------------------------------------------- trips
 
   listTrips(ownerId: string): TripSummary[] {
+    // The trip's stations (see isStation): places of their own, not the stops at a lodging.
     const rows = this.db
       .prepare(
-        `SELECT t.*, (SELECT COUNT(*) FROM items i WHERE i.trip_id = t.id AND i.type = 'place' AND i.deleted_at IS NULL) AS place_count
+        `SELECT t.*, (SELECT COUNT(*) FROM items i WHERE i.trip_id = t.id AND i.type = 'place' AND i.lodging_id IS NULL AND i.deleted_at IS NULL) AS place_count
          FROM trips t WHERE t.owner_id = ? ORDER BY t.start_date DESC, t.created_at DESC`,
       )
       .all(ownerId) as (TripRow & { place_count: number })[];
@@ -260,7 +261,8 @@ export class TripStore {
 
       const target = this.firstListOrCreate(tripId);
       let position = this.nextItemPosition(target);
-      const move = this.db.prepare('UPDATE items SET section_id = ?, position = ? WHERE id = ?');
+      // A stop at the lodging becomes the place it was: a list holds no stops (see fitsSection).
+      const move = this.db.prepare('UPDATE items SET section_id = ?, position = ?, lodging_id = NULL WHERE id = ?');
       for (const day of removed) {
         // Live items first, so the moved ones get consecutive positions; soft-deleted ones go behind them.
         const items = this.db
@@ -479,13 +481,15 @@ export class TripStore {
       endTime?: string;
       placeKind?: PlaceKind;
       restaurant?: boolean;
+      /** A stop at this lodging (its reservation's id); `place` is then the lodging's. */
+      lodgingId?: string;
     },
   ): Item {
     const id = randomUUID();
     this.db
       .prepare(
-        `INSERT INTO items (id, trip_id, section_id, type, position, text, notes, place_json, start_time, end_time, place_kind, restaurant, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, trip_id, section_id, type, position, text, notes, place_json, start_time, end_time, place_kind, restaurant, lodging_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -500,6 +504,7 @@ export class TripStore {
         input.endTime ?? null,
         input.placeKind ?? 'normal',
         input.restaurant ? 1 : 0,
+        input.lodgingId ?? null,
         now(),
       );
     return this.getItem(id);
@@ -636,19 +641,21 @@ export class TripStore {
       const sectionType = new Map(sections.map((s) => [s.id, s.type]));
 
       const current = this.db
-        .prepare(`SELECT id, type FROM items WHERE trip_id = ? AND deleted_at IS NULL AND section_id IN (${placeholders})`)
-        .all(tripId, ...sectionIds) as { id: string; type: ItemType }[];
-      const itemType = new Map(current.map((i) => [i.id, i.type]));
+        .prepare(
+          `SELECT id, type, lodging_id AS lodgingId FROM items WHERE trip_id = ? AND deleted_at IS NULL AND section_id IN (${placeholders})`,
+        )
+        .all(tripId, ...sectionIds) as Pick<Item, 'id' | 'type' | 'lodgingId'>[];
+      const itemById = new Map(current.map((i) => [i.id, i]));
       const requested = input.sections.flatMap((s) => s.itemIds);
       if (new Set(requested).size !== requested.length) throw new StoreError('invalid', 'Eintrag mehrfach angegeben');
-      if (requested.some((id) => !itemType.has(id))) {
+      if (requested.some((id) => !itemById.has(id))) {
         throw new StoreError('conflict', 'Die Reihenfolge ist veraltet, bitte neu laden');
       }
       const update = this.db.prepare('UPDATE items SET section_id = ?, position = ? WHERE id = ?');
       for (const section of input.sections) {
         const type = sectionType.get(section.sectionId)!;
         section.itemIds.forEach((itemId, position) => {
-          if (!sectionAccepts(type, itemType.get(itemId)!)) {
+          if (!fitsSection(type, itemById.get(itemId)!)) {
             throw new StoreError('invalid', 'Dieser Eintrag passt nicht in diesen Abschnitt');
           }
           update.run(section.sectionId, position, itemId);

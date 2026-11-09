@@ -1,5 +1,8 @@
 import {
   countsAsPlace,
+  hasPlace,
+  isLodgingStop,
+  shownPlace,
   type Item,
   type LegRoute,
   type PlaceSnapshot,
@@ -18,6 +21,8 @@ import { routeTotals } from '../travel';
  */
 export type TripTimelineEntry =
   | { kind: 'place'; key: string; item: Item; place: PlaceSnapshot; number: number }
+  /** A stop at the lodging between the places: `place` under the lodging's name (see shownPlace). */
+  | { kind: 'stop'; key: string; item: Item; place: PlaceSnapshot }
   | {
       kind: 'leg';
       key: string;
@@ -69,15 +74,21 @@ export function tripTimelineDay(
         route: leg.segment,
         lodging: leg.label,
       });
-    } else if (row.item.place) {
-      const { item } = row;
-      entries.push({ kind: 'place', key: item.id, item, place: item.place!, number: numbers.get(item.id)! });
-      // A station only passed through is no place of the day's tally.
+    } else if (hasPlace(row.item)) {
+      const item = row.item;
+      const place = shownPlace(item, trip.reservations);
+      entries.push(
+        isLodgingStop(item)
+          ? { kind: 'stop', key: item.id, item, place }
+          : { kind: 'place', key: item.id, item, place, number: numbers.get(item.id)! },
+      );
+      // A station only passed through is no place of the day's tally, nor is a stop at the lodging.
       if (countsAsPlace(item)) places++;
       const segment = legs.byItem.get(item.id);
       const next = segment && byId.get(segment.toItemId);
-      if (segment && next?.place) {
-        entries.push({ kind: 'leg', key: `leg-${item.id}`, from: item.place!, to: next.place, route: segment, lodging: null });
+      if (segment && next && hasPlace(next)) {
+        const to = shownPlace(next, trip.reservations);
+        entries.push({ kind: 'leg', key: `leg-${item.id}`, from: place, to, route: segment, lodging: null });
       }
     }
   }

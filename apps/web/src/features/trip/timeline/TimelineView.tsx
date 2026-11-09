@@ -7,6 +7,7 @@ import {
   isRestaurant,
   isTransit,
   stayEnd,
+  stopLodging,
   type DayWeather,
   type Reservation,
   type SectionRoute,
@@ -20,7 +21,8 @@ import { dayIndex, isDay, sectionColor, stageSummary, type Day } from '../../../
 import type { DayReservation } from '../dayReservations';
 import { inScope, mapScope } from '../mapScope';
 import { LineBadge } from '../LineBadge';
-import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge } from '../placeKinds';
+import { LODGING_STOP_LABEL } from '../lodgingStops';
+import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge, StopMarker } from '../placeKinds';
 import { RESERVATION_INFO } from '../reservationTypes';
 import { RestaurantBadge } from '../restaurants';
 import { rideTitle } from '../TransitRides';
@@ -31,6 +33,7 @@ import { tripTimelineDay, type TripTimelineEntry } from './tripTimeline';
 
 type LegEntry = Extract<TripTimelineEntry, { kind: 'leg' }>;
 type PlaceEntry = Extract<TripTimelineEntry, { kind: 'place' }>;
+type StopEntry = Extract<TripTimelineEntry, { kind: 'stop' }>;
 
 /** A row of the day: the time on the left, the marker on the day's line, the content on the right. */
 function Row({ time, marker, children }: { time?: string | null; marker?: ReactNode; children: ReactNode }) {
@@ -269,6 +272,39 @@ export function PlaceRow({
   );
 }
 
+/** A stop at the lodging between the day's places, under the lodging's name. Opens the booking. */
+function StopRow({
+  trip,
+  entry,
+  color,
+  onOpen,
+}: {
+  trip: TripDetail;
+  entry: StopEntry;
+  color: string;
+  onOpen: (r: Reservation) => void;
+}) {
+  const { item, place } = entry;
+  const lodging = stopLodging(item, trip.reservations);
+  const end = stayEnd(item);
+  return (
+    <Row time={item.startTime} marker={<StopMarker color={color} />}>
+      <button
+        onClick={lodging && (() => onOpen(lodging))}
+        disabled={!lodging}
+        title="Unterkunft öffnen"
+        className="w-full rounded-xl px-3 py-1.5 text-left enabled:hover:bg-gray-50"
+      >
+        <span className="block break-words font-semibold leading-snug">{place.name}</span>
+        <span className="text-xs text-ink-muted">
+          {LODGING_STOP_LABEL}
+          {end && ` · ${item.startTime ? 'bis' : 'endet'} ${end}`}
+        </span>
+      </button>
+    </Row>
+  );
+}
+
 /** A reservation: departure, arrival, check-in or out, the night's lodging. Opens the reservation. */
 function ReservationRow({
   entry,
@@ -370,6 +406,8 @@ function DayTimeline({
           {entries.map((entry) =>
             entry.kind === 'place' ? (
               <PlaceRow key={entry.key} trip={trip} dayId={day.id} entry={entry} color={color} />
+            ) : entry.kind === 'stop' ? (
+              <StopRow key={entry.key} trip={trip} entry={entry} color={color} onOpen={onOpenReservation} />
             ) : entry.kind === 'leg' ? (
               <LegRow key={entry.key} entry={entry} />
             ) : (

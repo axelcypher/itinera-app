@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CalendarDays, ImagePlus, MapPin } from 'lucide-react';
-import { MAX_TRIP_DAYS, tripLength, type TripDetail } from '@itinera/shared';
+import { isStation, MAX_TRIP_DAYS, tripLength, type TripDetail } from '@itinera/shared';
 import { Button } from '../../components/ui/Button';
 import { CoverCredit, CoverImage } from '../../components/ui/CoverImage';
 import { isValidTimeZone, TimeZoneInput } from '../../components/TimeZoneInput';
@@ -12,7 +12,7 @@ import { CoverDialog } from './CoverDialog';
 import type { TripActions } from './useTripActions';
 
 export function TripHeader({ trip, actions, onEditDates }: { trip: TripDetail; actions: TripActions; onEditDates: () => void }) {
-  const placeCount = trip.sections.reduce((n, s) => n + s.items.filter((i) => i.place).length, 0);
+  const placeCount = trip.sections.reduce((n, s) => n + s.items.filter(isStation).length, 0);
   const [coverOpen, setCoverOpen] = useState(false);
   return (
     <div className="relative">

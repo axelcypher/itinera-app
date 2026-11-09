@@ -61,6 +61,34 @@ export const sectionLodgings = (reservations: Reservation[], section: Pick<Secti
 /** A lodging's name as the plan shows it: its title, else its place's name. */
 export const lodgingName = (lodging: Reservation & { place: PlaceSnapshot }) => lodging.title || lodging.place.name;
 
+/**
+ * The lodging a stop is at (see Item.lodgingId), with its place; undefined for every other item, and
+ * where the trip's bookings are not at hand.
+ */
+export function stopLodging(
+  item: Pick<Item, 'lodgingId'>,
+  reservations: Reservation[],
+): (Reservation & { place: PlaceSnapshot }) | undefined {
+  const lodging = item.lodgingId === null ? undefined : reservations.find((r) => r.id === item.lodgingId);
+  return lodging && hasPlace(lodging) ? lodging : undefined;
+}
+
+/** An item's place as the plan shows it: a stop at a lodging under the lodging's name (see lodgingName), every other under its own. */
+export function shownPlace(item: Pick<Item, 'lodgingId'> & { place: PlaceSnapshot }, reservations: Reservation[]): PlaceSnapshot {
+  const lodging = stopLodging(item, reservations);
+  return lodging ? { ...item.place, name: lodgingName(lodging) } : item.place;
+}
+
+/**
+ * The lodgings a day can stop at between its places: the one it starts at and the one it ends at, each
+ * once and only with a place (a day of moving on has both: luggage left at the old one, an early
+ * check-in at the new).
+ */
+export function stopLodgings({ start, end }: DayLodgings): (Reservation & { place: PlaceSnapshot })[] {
+  const withPlace = [start, end].filter((lodging) => lodging !== null).filter(hasPlace);
+  return withPlace.filter((lodging, index) => withPlace.findIndex((other) => other.id === lodging.id) === index);
+}
+
 /** Closer than this, two places are one spot: the hotel added as a place, or its entrance. */
 export const SAME_SPOT_METERS = 50;
 
@@ -91,14 +119,14 @@ export interface DayLodgingLegs {
   end: LodgingLegEnds | null;
 }
 
-const placeStop = (item: Pick<Item, 'id'> & { place: PlaceSnapshot }): LegStop => ({
+const placeLegStop = (item: Pick<Item, 'id'> & { place: PlaceSnapshot }): LegStop => ({
   type: 'place',
   id: item.id,
   place: item.place,
   name: item.place.name,
 });
 
-const lodgingStop = (lodging: Reservation | null): LegStop | null =>
+const lodgingLegStop = (lodging: Reservation | null): LegStop | null =>
   lodging && hasPlace(lodging) ? { type: 'lodging', id: lodging.id, place: lodging.place, name: lodgingName(lodging) } : null;
 
 /**
@@ -108,8 +136,8 @@ const lodgingStop = (lodging: Reservation | null): LegStop | null =>
  * most the way from one lodging to the next, never back to the same one.
  */
 export function lodgingLegs(places: (Pick<Item, 'id'> & { place: PlaceSnapshot })[], lodgings: DayLodgings): DayLodgingLegs {
-  const start = lodgingStop(lodgings.start);
-  const end = lodgingStop(lodgings.end);
+  const start = lodgingLegStop(lodgings.start);
+  const end = lodgingLegStop(lodgings.end);
   const first = places[0];
   const last = places[places.length - 1];
   if (!first || !last) {
@@ -117,8 +145,8 @@ export function lodgingLegs(places: (Pick<Item, 'id'> & { place: PlaceSnapshot }
     return { start: null, end: moving ? { from: start, to: end } : null };
   }
   return {
-    start: start && !isSameSpot(start.place, first.place) ? { from: start, to: placeStop(first) } : null,
-    end: end && !isSameSpot(last.place, end.place) ? { from: placeStop(last), to: end } : null,
+    start: start && !isSameSpot(start.place, first.place) ? { from: start, to: placeLegStop(first) } : null,
+    end: end && !isSameSpot(last.place, end.place) ? { from: placeLegStop(last), to: end } : null,
   };
 }
 
@@ -180,4 +208,42 @@ export function optimizeDayOrder(
   return optimizeOrder(points, { fixStart: fixStart || !!start, fixEnd: fixEnd || !!end })
     .filter((index) => index >= offset && index < offset + places.length)
     .map((index) => index - offset);
+}
+
+/**
+ * Like optimizeDayOrder, for a day whose places include stops at the lodging (`stop`): those stay
+ * where they are, as the times between them were planned so. The places between two stops, or between
+ * a stop and an end of the day, are ordered on their own, the stop beside them as their fixed end;
+ * `fixStart` and `fixEnd` apply to the day's first and last run.
+ */
+export function optimizeDayWithStops(
+  places: (LatLng & { stop: boolean })[],
+  lodgings: { start: LatLng | null; end: LatLng | null },
+  options: OptimizeOptions = {},
+): number[] {
+  const order: number[] = [];
+  let run: number[] = [];
+  let start = lodgings.start;
+  const flush = (end: LatLng | null, last: boolean) => {
+    if (run.length === 0) return;
+    const first = order.length === 0;
+    const sorted = optimizeDayOrder(
+      run.map((index) => places[index]!),
+      { start, end },
+      { fixStart: first ? options.fixStart : false, fixEnd: last ? options.fixEnd : false },
+    );
+    order.push(...sorted.map((index) => run[index]!));
+    run = [];
+  };
+  places.forEach((place, index) => {
+    if (place.stop) {
+      flush(place, false);
+      order.push(index);
+      start = place;
+    } else {
+      run.push(index);
+    }
+  });
+  flush(lodgings.end, true);
+  return order;
 }

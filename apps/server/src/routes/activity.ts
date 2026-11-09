@@ -5,11 +5,11 @@ import {
   createTrackSchema,
   dayMetricsSchema,
   decodePolyline,
-  hasPlace,
   haversineMeters,
   IMPORT_SOURCES,
   importSchema,
   isoDateSchema,
+  isStation,
   legLinesSchema,
   lineLength,
   type ImportInput,
@@ -165,8 +165,9 @@ export async function activityRoutes(app: FastifyInstance, ctx: AppContext): Pro
       visits: input.visits.filter((v) => inRange(trip, v.date)),
     };
     const detail = ctx.trips.getTripDetail(trip.id);
+    // Stations only: a stay at the hotel is one at the lodging, also where a stop there is planned.
     const places = detail.sections.flatMap((section) =>
-      section.items.filter(hasPlace).map((item) => ({ item, date: section.type === 'day' ? section.date : null })),
+      section.items.filter(isStation).map((item) => ({ item, date: section.type === 'day' ? section.date : null })),
     );
     const lodgings = detail.reservations.flatMap((r) =>
       r.type === 'lodging' && r.place && r.startAt

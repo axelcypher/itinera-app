@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   createShareSchema,
+  isStation,
   NO_FOOD_RATING,
   NO_LODGING_LEG_CHOICE,
   photoNameSchema,
@@ -36,7 +37,8 @@ const publicPlacePhotoSchema = z.object({
 /**
  * The trip as the public link shows it, in the plan and the presentation alike: the days' places,
  * and places from lists only where they have photos (lists are ideas, often private ones). No notes
- * or to-dos, bookings, costs, files, trip notes, own ratings or recorded ways and numbers; the places' notes only when the link was made
+ * or to-dos, bookings (nor the stops at a lodging, which would tell where it is), costs, files, trip
+ * notes, own ratings or recorded ways and numbers; the places' notes only when the link was made
  * with them; the photos only while the owner may use the photo library, never the hidden ones, and
  * without their Immich ids (the link addresses them by their own id). An Immich cover follows the
  * photos (without its id, and not when it is a hidden one); an uploaded one is always shown.
@@ -49,7 +51,7 @@ export function toPublicTrip(trip: TripDetail, { notes, photos }: { notes: boole
     .filter((section) => section.type !== 'checklist')
     .map((section) => {
       const items = section.items
-        .filter((item) => item.type === 'place' && item.place && (section.type === 'day' || withPhotos.has(item.id)))
+        .filter((item) => isStation(item) && (section.type === 'day' || withPhotos.has(item.id)))
         .map((item) => ({ ...item, text: '', notes: notes ? item.notes : '', rating: null, foodRating: NO_FOOD_RATING }));
       // An emptied list stays, as its order decides the colours of the remaining lists, but without
       // its name: "Geschenkideen für Anna" is nothing the link shows.

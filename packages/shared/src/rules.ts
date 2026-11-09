@@ -39,10 +39,28 @@ export const hasPlace = <T extends { place: PlaceSnapshot | null }>(value: T): v
 export const isTransit = (value: PlaceKind | Pick<Item, 'placeKind'>): boolean =>
   (typeof value === 'string' ? value : value.placeKind) === 'transit';
 
-/** Whether an item is a place of its day that counts: one with a place that is not only passed through. */
-export const countsAsPlace = <T extends Pick<Item, 'placeKind'> & { place: PlaceSnapshot | null }>(
+/** Whether an item is a stop at one of the trip's lodgings (see Item.lodgingId). */
+export const isLodgingStop = (item: Pick<Item, 'lodgingId'>): boolean => item.lodgingId !== null;
+
+/**
+ * Whether an item is a station of its section: a place of its own, not a stop at the lodging. Stations
+ * carry the plan's numbers and are what "Orte" counts; a stop at the lodging has neither.
+ */
+export const isStation = <T extends Pick<Item, 'lodgingId'> & { place: PlaceSnapshot | null }>(
   item: T,
-): item is T & { place: PlaceSnapshot } => item.place !== null && !isTransit(item);
+): item is T & { place: PlaceSnapshot } => item.place !== null && !isLodgingStop(item);
+
+/** Whether an item is a place of its day that counts: a station that is not only passed through. */
+export const countsAsPlace = <T extends Pick<Item, 'placeKind' | 'lodgingId'> & { place: PlaceSnapshot | null }>(
+  item: T,
+): item is T & { place: PlaceSnapshot } => isStation(item) && !isTransit(item);
+
+/**
+ * Whether an item may sit in a kind of section: what the section accepts (see sectionAccepts), and a
+ * stop at the lodging only on a day, where it lies between the day's places.
+ */
+export const fitsSection = (sectionType: SectionType, item: Pick<Item, 'type' | 'lodgingId'>): boolean =>
+  sectionAccepts(sectionType, item.type) && (!isLodgingStop(item) || sectionType === 'day');
 
 /** Whether a place is a restaurant: marked as one and no transit station (where nothing is rated). */
 export const isRestaurant = (item: Pick<Item, 'placeKind' | 'restaurant'>): boolean => item.restaurant && !isTransit(item);

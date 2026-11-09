@@ -4,10 +4,13 @@ import { ArrowLeft, Printer } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import {
   firstLine,
+  hasPlace,
   isFlightEstimate,
+  isLodgingStop,
   isTransit,
   markedName,
   reservationDetailLines,
+  shownPlace,
   stageOfDay,
   stayLabel,
   tripStages,
@@ -25,6 +28,7 @@ import { stageSummary } from '../lib/sections';
 import { budgetLines, CATEGORY_INFO, sum, totalsByCategory } from '../features/trip/budget';
 import { dayLegs, timelineLegs } from '../features/trip/dayLegs';
 import { dayReservations, dayTimeline, type DayReservation } from '../features/trip/dayReservations';
+import { LODGING_STOP_LABEL } from '../features/trip/lodgingStops';
 import { TRANSIT_BADGE } from '../features/trip/placeKinds';
 import { RESERVATION_INFO } from '../features/trip/reservationTypes';
 import { fallbackReason, FLIGHT_ESTIMATE_LABEL, routeTotals, TRAVEL_MODE_INFO } from '../features/trip/travel';
@@ -123,10 +127,28 @@ function DayBlock({ trip, section, number, inStage }: { trip: TripDetail; sectio
             }
             const item = row.item;
             const leg = legs.byItem.get(item.id);
-            if (!item.place) {
+            if (!hasPlace(item)) {
               return (
                 <li key={item.id} className="print-avoid-break border-l-2 border-amber-300 py-1 pl-3 text-sm whitespace-pre-line">
                   {item.text}
+                </li>
+              );
+            }
+            if (isLodgingStop(item)) {
+              // No station: no number, one line under the lodging's name.
+              const to = leg && section.items.find((i) => i.id === leg.toItemId)?.place;
+              return (
+                <li key={item.id} className="print-avoid-break py-1">
+                  <div className="flex gap-3">
+                    <span className="w-24 shrink-0 text-sm font-semibold">{stayLabel(item, '')}</span>
+                    <div className="min-w-0">
+                      <p className="font-semibold">
+                        {LODGING_STOP_LABEL}: {shownPlace(item, trip.reservations).name}
+                      </p>
+                      {item.notes && <p className="mt-0.5 text-sm whitespace-pre-line">{item.notes}</p>}
+                    </div>
+                  </div>
+                  {leg && to && <p className="mt-1 pl-[6.75rem] text-xs text-ink-muted">↓ {legLine(leg, item.place, to)}</p>}
                 </li>
               );
             }

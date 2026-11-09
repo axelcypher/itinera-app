@@ -11,6 +11,8 @@ import {
   effectiveLodgingLegMode,
   costSplitSchema,
   EXPENSE_CATEGORIES,
+  fitsSection,
+  hasPlace,
   haversineMeters,
   isoDateSchema,
   isTransit,
@@ -22,7 +24,7 @@ import {
   starsSchema,
   RECOMMENDATION_CATEGORIES,
   RESERVATION_TYPES,
-  sectionAccepts,
+  shownPlace,
   timeOfDaySchema,
   TRAVEL_MODES,
   updateSectionSchema,
@@ -85,6 +87,7 @@ Model:
 - Between consecutive places of a section (notes in between are skipped) there is a travel leg. Its mode is the section's travelMode unless the place has its own legModeToNext.
 - Google's Routes API has no public transit for some regions (Japan, for one): such legs show the car route instead (fallbackMode) or a straight-line estimate. In greater Tokyo, in Kansai (Kyoto, Osaka, Kobe, Nara) and between Shinkansen stations, legs by TRANSIT are planned on the rail network from OpenStreetMap instead (get_day_route: transit), with an estimated time. A real travel time (e.g. what the user reads in Google Maps) can be set per leg with update_item's legMinutes; it replaces the leg's duration while the same next place follows and the leg keeps its mode.
 - A day starts at the lodging of the night before and ends at the lodging of the night after (lodging reservations, by their check-in and check-out dates; get_trip names them per day as startLodging and endLodging). A lodging with a place adds a leg to the day's first place and one from its last place (on a day without places that moves on: one from the old lodging to the new); none leads to a place that is the lodging itself. Their mode and real travel time are set with update_section (startLegMode/startLegMinutes, endLegMode/endLegMinutes), bound to the leg like update_item's.
+- A day can also stop at a lodging between its places (add_lodging_stop, e.g. a rest at the hotel): such an item has stopAtLodging (the reservation id) and the lodging's place, legs run through it like through a place, and optimize_day keeps it where it is.
 - Days can be grouped into stages ("Etappen", e.g. Tokio, Kyoto): a stage starts at the day whose stageTitle is set (update_section) and runs until the next such day or the trip's end; get_trip lists them under stages.
 - Deleting an item hides it; restore_item brings it back within 24 hours.
 - Place ids are Google place ids: get them from search_places, get_recommendations or list_saved_places, never guess them.
@@ -217,7 +220,7 @@ function itemView(trip: TripDetail, itemId: string) {
   const places = section.items.filter((i) => i.place);
   const next = item.place ? (places[places.indexOf(item) + 1]?.id ?? null) : null;
   const photos = trip.photos.filter((p) => p.itemId === item.id).length;
-  return { item: compactItem(item, next, section.travelMode, photos), section: sectionOutline(section) };
+  return { item: compactItem(item, next, section.travelMode, photos, trip.reservations), section: sectionOutline(section) };
 }
 
 const json = (value: unknown): CallToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
@@ -566,6 +569,32 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
   );
 
   tool(
+    'add_lodging_stop',
+    "Adds a stop at one of the trip's lodgings to a day, e.g. a rest at the hotel between two places, optionally with times and notes. The day's startLodging and endLodging (get_trip) are the usual ones. Its place is the lodging's: legs run through it like through a place, but it is no station (no number, kind, rating or restaurant mark, not counted as visited). Returns the new item and the order of its day.",
+    ADD,
+    {
+      tripId,
+      sectionId: sectionId.describe('Day section id (from get_trip)'),
+      reservationId: z.string().describe('Reservation id of a lodging with a place (from get_trip)'),
+      notes: z.string().max(10_000).optional(),
+      startTime: time.optional(),
+      endTime: time.optional(),
+      position,
+    },
+    async (args) => {
+      const created = await mutate('POST', `${tripPath(args.tripId)}/sections/${enc(args.sectionId)}/items`, {
+        type: 'lodgingStop',
+        reservationId: args.reservationId,
+        notes: args.notes,
+        startTime: args.startTime,
+        endTime: args.endTime,
+      });
+      const trip = await placeAt(created.trip, findSection(created.trip, args.sectionId), created.id!, args.position);
+      return itemView(trip, created.id!);
+    },
+  );
+
+  tool(
     'add_note',
     'Adds a note (free text, to lists and days) or a todo (to checklists only) to a section. Returns the new item and the order of its section.',
     ADD,
@@ -626,7 +655,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       const to = target === undefined ? from : findSection(trip, target);
       const moving = target !== undefined || index !== undefined;
       // Everything is checked before the first write, so a refused change never leaves half of it saved.
-      if (to.id !== from.id && !sectionAccepts(to.type, item.type)) {
+      if (to.id !== from.id && !fitsSection(to.type, item)) {
         throw new ToolError('Dieser Eintrag passt nicht in diesen Abschnitt');
       }
       const start = fields.startTime === undefined ? item.startTime : fields.startTime;
@@ -724,7 +753,8 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
       const trip = await getTrip(args.tripId);
       const section = findSection(trip, args.sectionId);
       const route = await api<SectionRoute>('GET', `${tripPath(trip.id)}/sections/${section.id}/route`);
-      const names = new Map(section.items.map((i) => [i.id, i.place?.name ?? '']));
+      // A stop at the lodging under the lodging's name, as the plan shows it.
+      const names = new Map(section.items.filter(hasPlace).map((i) => [i.id, shownPlace(i, trip.reservations).name]));
       const lodgingNames = new Map(trip.reservations.map((r) => [r.id, lodgingRef(r).name]));
       const stop = (ref: LegStopRef) =>
         ref.type === 'lodging'

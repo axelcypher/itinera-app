@@ -16,6 +16,7 @@ import {
   ratingFromFood,
   RESERVATION_EXPENSE_CATEGORIES,
   sectionLodgings,
+  shownPlace,
   stayEnd,
   tripStages,
   type CostSplit,
@@ -106,13 +107,22 @@ function nextPlaceIds(section: Section): Map<string, string | null> {
   return new Map(places.map((item, index) => [item.id, places[index + 1]?.id ?? null]));
 }
 
-/** `sectionMode`: the travel mode of the item's section, which a leg without its own mode has. */
-export function compactItem(item: Item, nextPlaceId: string | null | undefined, sectionMode: TravelMode, photoCount = 0) {
+/**
+ * `sectionMode`: the travel mode of the item's section, which a leg without its own mode has;
+ * `reservations`: the trip's, so a stop at the lodging goes by the lodging's name (see shownPlace).
+ */
+export function compactItem(
+  item: Item,
+  nextPlaceId: string | null | undefined,
+  sectionMode: TravelMode,
+  photoCount = 0,
+  reservations: Reservation[] = [],
+) {
   const legMode = item.place && nextPlaceId ? effectiveLegMode(item, nextPlaceId) : null;
   return prune({
     id: item.id,
     kind: item.type,
-    ...(item.place ? compactPlace(item.place) : { text: item.text }),
+    ...(hasPlace(item) ? compactPlace(shownPlace(item, reservations)) : { text: item.text }),
     startTime: item.startTime,
     // A transit station has no stay, so neither an end nor stars of its own (both kept, unseen).
     endTime: stayEnd(item),
@@ -123,6 +133,8 @@ export function compactItem(item: Item, nextPlaceId: string | null | undefined, 
     // The same for a travel time entered by hand: only while it fits the leg's next place and mode.
     legMinutes: item.place && nextPlaceId ? effectiveLegMinutes(item, nextPlaceId, legMode ?? sectionMode) : null,
     hiddenOnMap: item.hiddenOnMap,
+    // A stop at this lodging (its reservation id), not a station of its own (see add_lodging_stop).
+    stopAtLodging: item.lodgingId,
     placeKind: item.place && item.placeKind !== 'normal' ? item.placeKind : null,
     restaurant: isRestaurant(item),
     // Only the criteria rated, and only while it is a restaurant (otherwise they are kept, unseen).
@@ -190,7 +202,9 @@ export function compactSection(section: Section, reservations: Reservation[] = [
     }),
     ...(section.type === 'checklist' ? {} : { travelMode: section.travelMode }),
     ...lodgingFields(section, reservations),
-    items: section.items.map((item) => compactItem(item, next.get(item.id), section.travelMode, photos.get(item.id))),
+    items: section.items.map((item) =>
+      compactItem(item, next.get(item.id), section.travelMode, photos.get(item.id), reservations),
+    ),
   };
 }
 

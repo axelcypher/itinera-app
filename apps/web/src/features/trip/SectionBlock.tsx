@@ -19,6 +19,10 @@ import {
   effectiveLegMode,
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
+  hasPlace,
+  isLodgingStop,
+  isStation,
+  shownPlace,
   TRAVEL_MODES,
   type DayWeather,
   type Item,
@@ -37,7 +41,7 @@ import { dayIndex, sectionColor } from '../../lib/sections';
 import { AddItemBar } from './AddItemBar';
 import { dayLegs, stopPlace, timelineLegs } from './dayLegs';
 import { dayReservations, dayTimeline, type DayReservation, type TimelineRow } from './dayReservations';
-import { NoteCard, PlaceCard, TodoRow, type HandleProps } from './ItemCards';
+import { LodgingStopCard, NoteCard, PlaceCard, TodoRow, type HandleProps } from './ItemCards';
 import { sectionDropId } from './order';
 import { RESERVATION_INFO } from './reservationTypes';
 import { DayColorButton } from './DayColor';
@@ -138,7 +142,7 @@ export function SectionBlock({
   // first or last place) are shown.
   const legs = dayLegs(trip, section, items, route.data);
   const segments = legs.all;
-  const placeCount = items.filter((i) => i.place).length;
+  const placeCount = items.filter(isStation).length;
   const totals = routeTotals(segments);
   // Steps and the distance on foot, as the statistics count them (step counter, Timeline, else the plan).
   const activity = useTripActivity(trip.id).data;
@@ -415,12 +419,21 @@ export function SectionBlock({
                 const segment = legs.byItem.get(item.id);
                 const next = segment && items.find((i) => i.id === segment.toItemId);
                 const legMode = next ? effectiveLegMode(item, next.id) : null;
-                const number = isDay && item.place ? ++placeNumber : null;
+                const number = isDay && isStation(item) ? ++placeNumber : null;
                 return (
                   <Fragment key={item.id}>
                     <SortableItem id={item.id} disabled={foldedStage !== undefined}>
                       {(handle) =>
-                        item.type === 'place' && item.place ? (
+                        hasPlace(item) && isLodgingStop(item) ? (
+                          <LodgingStopCard
+                            trip={trip}
+                            item={item}
+                            actions={actions}
+                            handle={handle}
+                            color={color}
+                            onOpenReservation={onOpenReservation}
+                          />
+                        ) : item.type === 'place' && item.place ? (
                           <PlaceCard
                             trip={trip}
                             item={item}
@@ -438,11 +451,11 @@ export function SectionBlock({
                         )
                       }
                     </SortableItem>
-                    {segment && item.place && next?.place && (
+                    {segment && hasPlace(item) && next && hasPlace(next) && (
                       <TravelLeg
                         segment={segment}
-                        from={item.place}
-                        to={next.place}
+                        from={shownPlace(item, trip.reservations)}
+                        to={shownPlace(next, trip.reservations)}
                         dayMode={section.travelMode}
                         legMode={legMode}
                         legMinutes={effectiveLegMinutes(item, next.id, legMode ?? section.travelMode)}

@@ -1,4 +1,5 @@
 import { haversineMeters } from './geo';
+import { isStation } from './rules';
 import type { Item, ItemPhoto, PhotoAsset, Section } from './types';
 
 /** A photo taken this close to a place planned for that day belongs to it. */
@@ -15,11 +16,9 @@ export interface PhotoTarget {
   section: Section;
 }
 
-/** The places of a plan in plan order: days and lists, each in its own order. */
+/** The places of a plan in plan order: days and lists, each in its own order (a stop at the lodging shows no photos). */
 export function photoTargets(sections: Section[]): PhotoTarget[] {
-  return sections.flatMap((section) =>
-    section.items.filter((item): item is PhotoTarget['item'] => item.place !== null).map((item) => ({ item, section })),
-  );
+  return sections.flatMap((section) => section.items.filter(isStation).map((item) => ({ item, section })));
 }
 
 function nearest(targets: PhotoTarget[], photo: { lat: number; lng: number }, radius: number): PhotoTarget | null {
