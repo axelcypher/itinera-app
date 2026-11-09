@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Cloud,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import clsx from 'clsx';
 import {
+  pastDays,
   RAINY_DAY_MM,
   WEATHER_KIND_LABELS,
   weatherKind,
@@ -21,8 +23,8 @@ import {
   type WeatherKind,
 } from '@itinera/shared';
 import { api } from '../../lib/api';
+import { formatMm, formatTemp } from '../../lib/format';
 import { keys } from '../../lib/queries';
-import { todayIn } from '../../lib/sections';
 
 const ICONS: Record<WeatherKind, LucideIcon> = {
   clear: Sun,
@@ -39,24 +41,27 @@ const ICONS: Record<WeatherKind, LucideIcon> = {
 /** As Open-Meteo's licence (CC BY 4.0) asks, wherever its values are shown in full. */
 export const WEATHER_CREDIT = 'Wetterdaten: Open-Meteo.com (CC BY 4.0)';
 
-export const formatTemp = (celsius: number) => `${Math.round(celsius)}°`;
-export const formatMm = (mm: number) => `${mm.toLocaleString('de-DE', { maximumFractionDigits: 1 })} mm`;
-export const formatHours = (hours: number) => `${hours.toLocaleString('de-DE', { maximumFractionDigits: 1 })} Std.`;
+/** "21° / 14°": a day's highest and lowest temperature. */
+export const tempRange = (weather: DayWeather) => `${formatTemp(weather.tempMax)} / ${formatTemp(weather.tempMin)}`;
+
+/** "Regen", or "Heiter (vorläufig)" for one of the last days, whose measured values are still to come. */
+export const weatherWords = (weather: DayWeather) =>
+  `${WEATHER_KIND_LABELS[weatherKind(weather.code)]}${weather.source === 'forecast' ? ' (vorläufig)' : ''}`;
 
 /**
  * The weather kept for the trip's past days, by date. Asked for once the trip has begun; the server
  * fetches what it does not have yet, and keeps it.
  */
-export function useTripWeather(trip: Pick<TripDetail, 'id' | 'startDate' | 'endDate' | 'timeZone'>) {
-  const begun = trip.startDate < todayIn(trip.timeZone);
+export function useTripWeather(trip: Pick<TripDetail, 'id' | 'startDate' | 'endDate' | 'timeZone' | 'sections'>) {
+  const begun = pastDays(trip).length > 0;
   const query = useQuery({
     queryKey: keys.weather(trip.id, trip.startDate, trip.endDate),
     queryFn: () => api.tripWeather(trip.id),
     enabled: begun,
     staleTime: 5 * 60 * 1000,
   });
-  const days = Array.isArray(query.data?.days) ? query.data.days : [];
-  return { ...query, begun, byDate: new Map(days.map((day) => [day.date, day])) };
+  const byDate = useMemo(() => new Map((query.data?.days ?? []).map((day) => [day.date, day])), [query.data]);
+  return { ...query, begun, byDate };
 }
 
 export function WeatherIcon({ code, className }: { code: number; className?: string }) {
@@ -66,12 +71,7 @@ export function WeatherIcon({ code, className }: { code: number; className?: str
 
 /** "Regen · 21° / 14° · 6,5 mm": a day's weather in words, for a title or a screen reader. */
 export function weatherSummary(weather: DayWeather): string {
-  return [
-    WEATHER_KIND_LABELS[weatherKind(weather.code)],
-    `${formatTemp(weather.tempMax)} / ${formatTemp(weather.tempMin)}`,
-    weather.precipitation >= RAINY_DAY_MM && formatMm(weather.precipitation),
-    weather.source === 'forecast' && 'vorläufig',
-  ]
+  return [weatherWords(weather), tempRange(weather), weather.precipitation >= RAINY_DAY_MM && formatMm(weather.precipitation)]
     .filter(Boolean)
     .join(' · ');
 }
@@ -89,7 +89,7 @@ export function DayWeatherChip({ weather, className }: { weather: DayWeather | u
     >
       <WeatherIcon code={weather.code} className="h-3.5 w-3.5" />
       <span aria-hidden>
-        {formatTemp(weather.tempMax)} / {formatTemp(weather.tempMin)}
+        {tempRange(weather)}
         {weather.precipitation >= RAINY_DAY_MM && ` · ${formatMm(weather.precipitation)}`}
       </span>
     </span>

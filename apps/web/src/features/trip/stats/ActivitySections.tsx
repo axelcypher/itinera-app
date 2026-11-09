@@ -36,7 +36,7 @@ import {
   type DayRhythm,
   type Movement,
 } from './insights';
-import { Bar, BarRow, Block, ROW_GRID, StatsSection, Tile } from './parts';
+import { Bar, BarRow, Block, EmptyNote, ROW_GRID, StatsSection, Tile } from './parts';
 
 const count = (n: number) => n.toLocaleString('de-DE');
 
@@ -557,9 +557,9 @@ export function ExperienceSection({ trip }: { trip: TripDetail }) {
   return (
     <StatsSection id="stats-experiences" title="Erlebnisse">
       {experiences.rated === 0 ? (
-        <p className="mt-4 rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-ink-muted">
+        <EmptyNote>
           Noch nichts bewertet. Orte vergangener Tage bekommen im Plan Sterne (1–5); hier steht dann, was sich gelohnt hat.
-        </p>
+        </EmptyNote>
       ) : (
         <>
           <div className="mt-4 grid grid-cols-2 gap-3">

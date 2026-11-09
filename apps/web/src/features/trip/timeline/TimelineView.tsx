@@ -7,9 +7,9 @@ import {
   isRestaurant,
   isTransit,
   stayEnd,
+  type DayWeather,
   type Reservation,
   type SectionRoute,
-  type DayWeather,
   type TripDetail,
   type TripStage,
 } from '@itinera/shared';
@@ -23,10 +23,10 @@ import { LineBadge } from '../LineBadge';
 import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge } from '../placeKinds';
 import { RESERVATION_INFO } from '../reservationTypes';
 import { RestaurantBadge } from '../restaurants';
-import { DayWeatherChip, useTripWeather } from '../weather';
 import { rideTitle } from '../TransitRides';
 import { Dot, fallbackLabel, FLIGHT_ESTIMATE_LABEL, FLIGHT_ESTIMATE_TITLE, legSummary, TRAVEL_MODE_INFO } from '../travel';
 import { useSetHoveredItem, useTripUi } from '../TripUi';
+import { DayWeatherChip, useTripWeather } from '../weather';
 import { tripTimelineDay, type TripTimelineEntry } from './tripTimeline';
 
 type LegEntry = Extract<TripTimelineEntry, { kind: 'leg' }>;

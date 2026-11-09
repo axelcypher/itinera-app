@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NO_FOOD_RATING, type Item, type PlaceSnapshot, type Reservation, type Section } from './types';
-import { weatherKind, weatherSpot } from './weather';
+import { pastDays, tripToday, weatherKind, weatherSpot } from './weather';
 
 const snapshot = (name: string, lat: number, lng: number): PlaceSnapshot => ({
   placeId: null,
@@ -102,5 +102,19 @@ describe('weather kind', () => {
       'thunder',
       'cloudy',
     ]);
+  });
+});
+
+describe('past days', () => {
+  const days = ['2026-05-01', '2026-05-02', '2026-05-03'].map((date) => ({ ...day([]), type: 'day' as const, date }));
+
+  it('counts the days before today where the trip is, the same on server and browser', () => {
+    const now = new Date('2026-05-02T23:30:00Z');
+    // Already the 3rd in Tokyo, still the 2nd in UTC (a trip without a zone).
+    expect(tripToday({ timeZone: 'Asia/Tokyo' }, now)).toBe('2026-05-03');
+    expect(tripToday({ timeZone: null }, now)).toBe('2026-05-02');
+    const sections = days as never;
+    expect(pastDays({ sections, timeZone: 'Asia/Tokyo' }, now).map((d) => d.date)).toEqual(['2026-05-01', '2026-05-02']);
+    expect(pastDays({ sections, timeZone: null }, now).map((d) => d.date)).toEqual(['2026-05-01']);
   });
 });

@@ -88,7 +88,13 @@ describe('weather of past trip days', () => {
     await get(trip.id);
     await client.patch(`/api/trips/${trip.id}`, { startDate: '2026-05-02', endDate: '2026-05-04' });
     expect((await get(trip.id)).days.map((d) => d.date)).toEqual(['2026-05-02', '2026-05-03', '2026-05-04']);
-    expect(service().prune()).toBe(1);
+    // Also without a weather service: housekeeping tidies what is kept.
+    await service(null).fillAll();
+    expect(t.db.prepare('SELECT date FROM day_weather ORDER BY date').all()).toEqual([
+      { date: '2026-05-02' },
+      { date: '2026-05-03' },
+      { date: '2026-05-04' },
+    ]);
 
     const other = await new Client(t.app).register('andere@example.com');
     expect((await other.get(`/api/trips/${trip.id}/weather`)).statusCode).toBe(404);

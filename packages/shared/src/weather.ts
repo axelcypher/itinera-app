@@ -2,9 +2,16 @@ import { haversineMeters, type LatLng } from './geo';
 import { dayLodgings } from './lodging';
 import { countsAsPlace } from './rules';
 import type { Reservation, Section, TripDetail } from './types';
+import { zonedDate } from './zones';
 
 // The weather of a trip's days, kept in the app's own database once a day is over, so it stays when the
 // weather service does not. One spot a day: where the day was spent.
+
+/**
+ * Where a day's values come from. 'archive': the measured record, final. 'forecast': the last days,
+ * which the record does not hold yet; replaced by the record once it does.
+ */
+export type WeatherSource = 'archive' | 'forecast';
 
 /** A day's weather as kept: the daily values of the weather service at the day's spot. */
 export interface DayWeather {
@@ -21,11 +28,7 @@ export interface DayWeather {
   sunshineHours: number;
   /** Strongest wind, in km/h. */
   windMax: number;
-  /**
-   * 'archive': the measured record, final. 'forecast': the last days, which the record does not hold
-   * yet; replaced by the record once it does.
-   */
-  source: 'archive' | 'forecast';
+  source: WeatherSource;
 }
 
 /** What the API answers for a trip's weather. */
@@ -35,6 +38,15 @@ export interface TripWeather {
   missing: number;
   /** Why the last attempt to fetch failed; null when it did not. */
   error: string | null;
+}
+
+/** Today where the trip is (its time zone; UTC without one), the same for the server and the browser. */
+export const tripToday = (trip: Pick<TripDetail, 'timeZone'>, now = new Date()): string => zonedDate(now, trip.timeZone ?? 'UTC');
+
+/** The trip's days that are over, whose weather is kept: those before today where the trip is. */
+export function pastDays(trip: Pick<TripDetail, 'sections' | 'timeZone'>, now = new Date()): (Section & { date: string })[] {
+  const today = tripToday(trip, now);
+  return trip.sections.filter((s): s is Section & { date: string } => s.type === 'day' && !!s.date && s.date < today);
 }
 
 /** A spot counts as the same for a day's weather within this distance (the service's grid is coarser). */

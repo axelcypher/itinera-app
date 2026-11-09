@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DayWeather, TripDetail, TripWeather } from '@itinera/shared';
 import { isDay } from '../../../lib/sections';
 import { section, trip as makeTrip } from '../../../test/fixtures';
+import { TimelineView } from '../timeline/TimelineView';
+import { TripUiProvider } from '../TripUi';
 import { DayWeatherChip } from '../weather';
 import { WeatherSection } from './WeatherSection';
 import { weatherStats } from './weatherStats';
@@ -104,5 +106,34 @@ describe('DayWeatherChip', () => {
     expect(screen.getByRole('img', { name: 'Wetter: Regen · 22° / 14° · 6,5 mm' })).toHaveTextContent('22° / 14° · 6,5 mm');
     rerender(<DayWeatherChip weather={day('2026-04-10', { precipitation: 0.4 })} />);
     expect(screen.getByRole('img', { name: 'Wetter: Klar · 22° / 14°' })).toHaveTextContent(/^22° \/ 14°$/);
+  });
+});
+
+describe('weather by the days’ headings', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows each past day’s weather in the timeline', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.includes('/weather') ? json(WEATHER) : json({ sectionId: '', mode: 'WALK', segments: [], start: null, end: null }),
+      ),
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <TripUiProvider>
+          <TimelineView trip={buildTrip()} onOpenReservation={vi.fn()} />
+        </TripUiProvider>
+      </QueryClientProvider>,
+    );
+    const first = screen.getByRole('region', { name: /^Tag 1 ·/ });
+    expect(await within(first).findByRole('img', { name: 'Wetter: Klar · 24° / 15°' })).toBeInTheDocument();
+    const third = screen.getByRole('region', { name: /^Tag 3 ·/ });
+    expect(within(third).getByRole('img', { name: 'Wetter: Heiter (vorläufig) · 21° / 9°' })).toBeInTheDocument();
+    // The fourth day has no weather kept.
+    expect(
+      within(screen.getByRole('region', { name: /^Tag 4 ·/ })).queryByRole('img', { name: /^Wetter/ }),
+    ).not.toBeInTheDocument();
   });
 });

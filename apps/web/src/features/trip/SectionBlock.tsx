@@ -20,6 +20,7 @@ import {
   effectiveLodgingLegMinutes,
   effectiveLodgingLegMode,
   TRAVEL_MODES,
+  type DayWeather,
   type Item,
   type Reservation,
   type Section,
@@ -44,7 +45,7 @@ import { dayMovement } from './stats/insights';
 import { routeTotals, TRAVEL_MODE_INFO, TravelLeg } from './travel';
 import { anchorId, FOLDED_STAGE_ATTRIBUTE, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
-import { DayWeatherChip, useTripWeather } from './weather';
+import { DayWeatherChip } from './weather';
 
 interface SectionBlockProps {
   trip: TripDetail;
@@ -61,6 +62,8 @@ interface SectionBlockProps {
   inStage?: boolean;
   /** The id of the folded stage the day is hidden in. */
   foldedStage?: string;
+  /** A past day's weather, where kept. */
+  weather?: DayWeather;
 }
 
 /** `disabled`: in a folded stage, hidden: it can be neither picked up nor dropped onto. */
@@ -120,6 +123,7 @@ export function SectionBlock({
   onStartStage,
   inStage = false,
   foldedStage,
+  weather,
 }: SectionBlockProps) {
   const DayHeading = inStage ? 'h4' : 'h3';
   const ui = useTripUi();
@@ -198,7 +202,6 @@ export function SectionBlock({
     );
   };
 
-  const weather = useTripWeather(trip);
   let placeNumber = 0;
   const title = isDay && section.date ? formatDayHeader(section.date) : section.title;
   const checked = items.filter((i) => i.checked).length;
@@ -239,7 +242,7 @@ export function SectionBlock({
                   />
                   {title}
                 </DayHeading>
-                <DayWeatherChip weather={section.date ? weather.byDate.get(section.date) : undefined} />
+                <DayWeatherChip weather={weather} />
               </div>
               <InlineText
                 value={section.subtitle}

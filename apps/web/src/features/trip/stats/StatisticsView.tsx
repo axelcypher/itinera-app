@@ -9,7 +9,7 @@ import type { TripActions } from '../useTripActions';
 import { useTripActivity } from '../../../lib/queries';
 import { DaySection, ExperienceSection, MovementSection, PlacesSection, useMovement } from './ActivitySections';
 import { ImportDialog } from './ImportDialog';
-import { Block, BarRow, ROW_GRID, StatsSection, Tile } from './parts';
+import { Block, BarRow, EmptyNote, ROW_GRID, StatsSection, Tile } from './parts';
 import { tripSpending } from './spending';
 import { WeatherSection } from './WeatherSection';
 
@@ -40,10 +40,10 @@ export function SpendingSection({ trip }: { trip: TripDetail }) {
   return (
     <StatsSection id="stats-spending" title="Ausgaben">
       {spending.lineCount === 0 ? (
-        <p className="mt-4 rounded-xl border border-dashed border-gray-200 p-6 text-center text-sm text-ink-muted">
+        <EmptyNote>
           Noch keine Ausgaben. Sobald Ausgaben oder Kosten von Reservierungen eingetragen sind, stehen sie hier nach Tag,
           Kategorie und Ort.
-        </p>
+        </EmptyNote>
       ) : (
         <>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">

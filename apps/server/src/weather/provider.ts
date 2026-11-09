@@ -1,4 +1,4 @@
-import { addDays, type DayWeather, type LatLng } from '@itinera/shared';
+import { addDays, type DayWeather, type LatLng, type WeatherSource } from '@itinera/shared';
 
 /** A day's values as the weather service gives them; where and from what source the caller knows. */
 export type DailyWeather = Omit<DayWeather, 'lat' | 'lng' | 'source'>;
@@ -9,7 +9,7 @@ export interface WeatherProvider {
    * record ('archive') or, for the last days, which the record does not hold yet, the forecast service.
    * Days the service has no values for are left out.
    */
-  daily(spot: LatLng, from: string, to: string, source: DayWeather['source']): Promise<DailyWeather[]>;
+  daily(spot: LatLng, from: string, to: string, source: WeatherSource): Promise<DailyWeather[]>;
 }
 
 export class WeatherError extends Error {}
@@ -23,7 +23,7 @@ const DAILY = [
   'sunshine_duration',
   'wind_speed_10m_max',
 ];
-const URLS: Record<DayWeather['source'], string> = {
+const URLS: Record<WeatherSource, string> = {
   archive: 'https://archive-api.open-meteo.com/v1/archive',
   forecast: 'https://api.open-meteo.com/v1/forecast',
 };
@@ -47,7 +47,7 @@ const round1 = (value: number) => Math.round(value * 10) / 10;
 export class OpenMeteoWeather implements WeatherProvider {
   constructor(private readonly fetchFn: typeof fetch = fetch) {}
 
-  async daily(spot: LatLng, from: string, to: string, source: DayWeather['source']): Promise<DailyWeather[]> {
+  async daily(spot: LatLng, from: string, to: string, source: WeatherSource): Promise<DailyWeather[]> {
     const query = new URLSearchParams({
       latitude: spot.lat.toFixed(4),
       longitude: spot.lng.toFixed(4),

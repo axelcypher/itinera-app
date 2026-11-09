@@ -77,3 +77,7 @@ export function formatCount(count: number): string {
   if (count >= 1000) return `${(count / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} Tsd.`;
   return String(count);
 }
+
+export const formatTemp = (celsius: number) => `${Math.round(celsius)}°`;
+export const formatMm = (mm: number) => `${mm.toLocaleString('de-DE', { maximumFractionDigits: 1 })} mm`;
+export const formatHours = (hours: number) => `${hours.toLocaleString('de-DE', { maximumFractionDigits: 1 })} Std.`;

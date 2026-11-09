@@ -2,6 +2,8 @@ import type { FastifyBaseLogger } from 'fastify';
 import {
   addDays,
   haversineMeters,
+  pastDays,
+  tripToday,
   WEATHER_SPOT_METERS,
   weatherSpot,
   zonedDate,
@@ -9,6 +11,7 @@ import {
   type LatLng,
   type TripDetail,
   type TripWeather,
+  type WeatherSource,
 } from '@itinera/shared';
 import type { Db } from '../db/database';
 import type { TripStore } from '../trips/store';
@@ -30,7 +33,7 @@ interface WeatherRow {
   precipitation: number;
   sunshine_hours: number;
   wind_max: number;
-  source: DayWeather['source'];
+  source: WeatherSource;
 }
 
 const toWeather = (row: WeatherRow): DayWeather => ({
@@ -50,7 +53,7 @@ const toWeather = (row: WeatherRow): DayWeather => ({
 interface Wanted {
   date: string;
   spot: LatLng;
-  source: DayWeather['source'];
+  source: WeatherSource;
 }
 
 /**
@@ -78,13 +81,14 @@ export class WeatherService {
     return rows.map(toWeather);
   }
 
-  /** The trip's past days (by its time zone) that have no weather kept for their spot, or only provisional values the record now has. */
+  /**
+   * The trip's past days that have no weather kept for their spot, or only provisional values the
+   * record now has.
+   */
   pending(trip: TripDetail, now = new Date()): Wanted[] {
-    const today = zonedDate(now, trip.timeZone ?? 'UTC');
-    const recorded = addDays(today, -ARCHIVE_DELAY_DAYS);
+    const recorded = addDays(tripToday(trip, now), -ARCHIVE_DELAY_DAYS);
     const kept = new Map(this.stored(trip).map((day) => [day.date, day]));
-    return trip.sections.flatMap((day) => {
-      if (day.type !== 'day' || !day.date || day.date >= today) return [];
+    return pastDays(trip, now).flatMap((day) => {
       const spot = weatherSpot(trip, day);
       const source = day.date <= recorded ? 'archive' : 'forecast';
       const have = kept.get(day.date);
@@ -101,10 +105,13 @@ export class WeatherService {
     return { days: this.stored(trip), missing: this.pending(trip, now).length, error };
   }
 
-  /** For housekeeping: fetches what is pending for every trip that has begun, within a budget of requests. */
+  /**
+   * For housekeeping: drops the weather of dates trips no longer have, and fetches what is pending for
+   * every trip that has begun, within a budget of requests.
+   */
   async fillAll(now = new Date()): Promise<void> {
-    if (!this.provider) return;
     this.prune();
+    if (!this.provider) return;
     const begun = this.db.prepare('SELECT id FROM trips WHERE start_date < ? ORDER BY start_date').all(zonedDate(now, 'UTC')) as {
       id: string;
     }[];
