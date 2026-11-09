@@ -44,6 +44,7 @@ import { dayMovement } from './stats/insights';
 import { routeTotals, TRAVEL_MODE_INFO, TravelLeg } from './travel';
 import { anchorId, FOLDED_STAGE_ATTRIBUTE, useTripUi } from './TripUi';
 import type { TripActions } from './useTripActions';
+import { DayWeatherChip, useTripWeather } from './weather';
 
 interface SectionBlockProps {
   trip: TripDetail;
@@ -197,6 +198,7 @@ export function SectionBlock({
     );
   };
 
+  const weather = useTripWeather(trip);
   let placeNumber = 0;
   const title = isDay && section.date ? formatDayHeader(section.date) : section.title;
   const checked = items.filter((i) => i.checked).length;
@@ -227,10 +229,18 @@ export function SectionBlock({
         <div className="min-w-0 flex-1">
           {isDay ? (
             <>
-              <DayHeading className="flex items-center gap-2 text-xl font-extrabold">
-                <DayColorButton section={section} color={color} label={`Tag ${dayIndex(trip, section) + 1}`} actions={actions} />
-                {title}
-              </DayHeading>
+              <div className="flex flex-wrap items-center gap-x-3">
+                <DayHeading className="flex items-center gap-2 text-xl font-extrabold">
+                  <DayColorButton
+                    section={section}
+                    color={color}
+                    label={`Tag ${dayIndex(trip, section) + 1}`}
+                    actions={actions}
+                  />
+                  {title}
+                </DayHeading>
+                <DayWeatherChip weather={section.date ? weather.byDate.get(section.date) : undefined} />
+              </div>
               <InlineText
                 value={section.subtitle}
                 placeholder="Titel hinzufügen (z. B. Altstadt & Hafen)"

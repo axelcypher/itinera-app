@@ -9,6 +9,7 @@ import {
   stayEnd,
   type Reservation,
   type SectionRoute,
+  type DayWeather,
   type TripDetail,
   type TripStage,
 } from '@itinera/shared';
@@ -22,6 +23,7 @@ import { LineBadge } from '../LineBadge';
 import { HighlightStar, Marker, PLACE_CARD, PlaceKindBadge } from '../placeKinds';
 import { RESERVATION_INFO } from '../reservationTypes';
 import { RestaurantBadge } from '../restaurants';
+import { DayWeatherChip, useTripWeather } from '../weather';
 import { rideTitle } from '../TransitRides';
 import { Dot, fallbackLabel, FLIGHT_ESTIMATE_LABEL, FLIGHT_ESTIMATE_TITLE, legSummary, TRAVEL_MODE_INFO } from '../travel';
 import { useSetHoveredItem, useTripUi } from '../TripUi';
@@ -59,16 +61,31 @@ export function DayRail({ color }: { color: string }) {
   );
 }
 
-/** A day's heading: its colour, number and date, and its subtitle under it. */
-export function DayTitle({ trip, day, id, as: Heading }: { trip: TripDetail; day: Day; id: string; as: 'h3' | 'h4' }) {
+/** A day's heading: its colour, number and date (and its weather, where kept), and its subtitle under it. */
+export function DayTitle({
+  trip,
+  day,
+  id,
+  as: Heading,
+  weather,
+}: {
+  trip: TripDetail;
+  day: Day;
+  id: string;
+  as: 'h3' | 'h4';
+  weather?: DayWeather;
+}) {
   return (
     <>
-      <Heading id={id} className="flex items-center gap-2 text-lg font-extrabold">
-        <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: sectionColor(trip, day) }} aria-hidden />
-        <span>
-          Tag {dayIndex(trip, day) + 1} · {formatDayHeader(day.date)}
-        </span>
-      </Heading>
+      <div className="flex flex-wrap items-center gap-x-3">
+        <Heading id={id} className="flex items-center gap-2 text-lg font-extrabold">
+          <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: sectionColor(trip, day) }} aria-hidden />
+          <span>
+            Tag {dayIndex(trip, day) + 1} · {formatDayHeader(day.date)}
+          </span>
+        </Heading>
+        <DayWeatherChip weather={weather} />
+      </div>
       {day.subtitle && <p className="mt-0.5 text-sm font-medium text-ink-muted">{day.subtitle}</p>}
     </>
   );
@@ -299,12 +316,14 @@ function DayTimeline({
   trip,
   day,
   route,
+  weather,
   inStage,
   onOpenReservation,
 }: {
   trip: TripDetail;
   day: Day;
   route: UseQueryResult<SectionRoute> | undefined;
+  weather: DayWeather | undefined;
   inStage: boolean;
   onOpenReservation: (r: Reservation) => void;
 }) {
@@ -324,7 +343,7 @@ function DayTimeline({
     <section aria-labelledby={headingId} className="border-b border-gray-100 py-5">
       <header className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <DayTitle trip={trip} day={day} id={headingId} as={inStage ? 'h4' : 'h3'} />
+          <DayTitle trip={trip} day={day} id={headingId} as={inStage ? 'h4' : 'h3'} weather={weather} />
           {summary.length > 0 && <p className="mt-0.5 text-xs text-ink-muted">{summary.join(' · ')}</p>}
           {route?.isError && !route.data && (
             <p className="mt-0.5 text-xs text-ink-muted" role="status">
@@ -384,6 +403,7 @@ export function TimelineView({
   const days = useMemo(() => trip.sections.filter(isDay), [trip.sections]);
   const results = useQueries({ queries: days.map((day) => routeQueryOptions(trip, day)) });
   const routeOf = new Map(days.map((day, i) => [day.id, results[i]]));
+  const weather = useTripWeather(trip);
   const groups = dayGroups(days);
 
   return (
@@ -399,6 +419,7 @@ export function TimelineView({
             trip={trip}
             day={day}
             route={routeOf.get(day.id)}
+            weather={weather.byDate.get(day.date)}
             inStage={!!stage}
             onOpenReservation={onOpenReservation}
           />

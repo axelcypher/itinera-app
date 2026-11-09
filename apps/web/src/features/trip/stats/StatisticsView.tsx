@@ -11,6 +11,7 @@ import { DaySection, ExperienceSection, MovementSection, PlacesSection, useMovem
 import { ImportDialog } from './ImportDialog';
 import { Block, BarRow, ROW_GRID, StatsSection, Tile } from './parts';
 import { tripSpending } from './spending';
+import { WeatherSection } from './WeatherSection';
 
 /** Places listed before "Alle anzeigen". */
 const TOP_PLACES = 10;
@@ -158,7 +159,7 @@ export function SpendingSection({ trip }: { trip: TripDetail }) {
 
 /**
  * The trip in numbers, one section per subject: spending, movement, the days' numbers, places and
- * time, and how it was. Imports (Samsung Health, Google Fit, Google Maps Timeline) start here.
+ * time, how it was, and the weather. Imports (Samsung Health, Google Fit, Google Maps Timeline) start here.
  */
 export function StatisticsView({ trip, actions }: { trip: TripDetail; actions: TripActions }) {
   const [importing, setImporting] = useState(false);
@@ -179,6 +180,7 @@ export function StatisticsView({ trip, actions }: { trip: TripDetail; actions: T
         <DaySection trip={trip} activity={activity} movement={movement} actions={actions} />
         <PlacesSection trip={trip} activity={activity} />
         <ExperienceSection trip={trip} />
+        <WeatherSection trip={trip} />
       </div>
       {importing && <ImportDialog trip={trip} activity={activity} actions={actions} onClose={() => setImporting(false)} />}
     </div>

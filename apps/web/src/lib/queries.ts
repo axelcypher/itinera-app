@@ -36,6 +36,7 @@ export const keys = {
   apiTokens: ['api-tokens'] as const,
   albumPhotos: (albumId: string) => ['album-photos', albumId] as const,
   tripStats: (tripId: string, albumId: string | null) => ['trip-stats', tripId, albumId] as const,
+  weather: (tripId: string, startDate: string, endDate: string) => ['weather', tripId, startDate, endDate] as const,
   transitLines: (from: LatLng, to: LatLng) => ['transit-lines', from.lat, from.lng, to.lat, to.lng] as const,
   transitOptions: (from: LatLng, to: LatLng) => ['transit-options', from.lat, from.lng, to.lat, to.lng] as const,
 };
