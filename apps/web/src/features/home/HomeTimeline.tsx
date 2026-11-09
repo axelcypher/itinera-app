@@ -6,8 +6,17 @@ import type { TripSummary } from '@itinera/shared';
 import { CoverCredit, CoverImage } from '../../components/ui/CoverImage';
 import { coverUrl } from '../../lib/api';
 import { formatDateRange, formatDateShort } from '../../lib/format';
-import { DOT, gapWeight, snake, STOP_WIDTH, type SnakePoint } from './snake';
-import { gapDays, timelineStops, todayIndex, tripDistance, type FoldSide, type TimelineStop, type TripWhen } from './stops';
+import { DOT, snake, STOP_WIDTH, type SnakePoint } from './snake';
+import {
+  gapDays,
+  gapWeight,
+  timelineStops,
+  todayIndex,
+  tripDistance,
+  type FoldSide,
+  type TimelineStop,
+  type TripWhen,
+} from './stops';
 
 /** Until the page is measured (and in tests, which lay out nothing): about a laptop's width. */
 const FALLBACK_WIDTH = 960;
@@ -32,8 +41,8 @@ function useWidth() {
 /**
  * The start page's timeline ("Zeitleiste") of all trips, not to be mixed up with the timeline of one trip
  * ("Zeitstrahl", features/trip/timeline): the trips in the order of time on a line that winds across the
- * page, as far apart as the time between them (within bounds), with a marker on today. The way behind is grey, the way ahead in the brand's colour; older and
- * later trips wait behind a fold at either end.
+ * page, as far apart as the time between them (within bounds), with a marker on today. The way behind is
+ * grey, the way ahead in the brand's colour; older and later trips wait behind a fold at either end.
  */
 export function HomeTimeline({ trips, today }: { trips: TripSummary[]; today: string }) {
   const [open, setOpen] = useState<Record<FoldSide, boolean>>({ past: false, coming: false });

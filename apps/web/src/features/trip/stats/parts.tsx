@@ -155,6 +155,7 @@ export function StatsSection({ id, title, children }: { id: string; title: strin
           {title}
         </button>
       </h3>
+      {/* Always there, so the heading's aria-controls has its target; folded, the numbers are not worked out at all. */}
       <div id={`${id}-body`} hidden={!open}>
         {open && children}
       </div>

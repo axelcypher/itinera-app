@@ -172,6 +172,7 @@ export function StatisticsView({ trip, actions }: { trip: TripDetail; actions: T
           <Upload className="h-4 w-4" aria-hidden /> Daten importieren
         </Button>
       </div>
+      {/* The categories among themselves, so the first one sits closer to the heading (first:mt-6). */}
       <div>
         <SpendingSection trip={trip} />
         <MovementSection trip={trip} activity={activity} movement={movement} actions={actions} />

@@ -1,22 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { GAP_MAX, gapWeight, ROW, snake, STOP_WIDTH, TOP, TURN } from './snake';
+import { GAP_MAX, ROW, snake, STOP_WIDTH, TOP, TURN } from './snake';
 
 /** A page wide enough for GAP_MAX between two stops, and some room. */
 const WIDE = 2 * TURN + STOP_WIDTH + 1000;
 const gaps = (layout: ReturnType<typeof snake>) => layout.points.slice(1).map((p, i) => Math.round(p.x - layout.points[i]!.x));
-
-describe('gap weight', () => {
-  it('grows with the days between two stops on a log scale, up to a year', () => {
-    expect(gapWeight(0)).toBe(0);
-    expect(gapWeight(-3)).toBe(0);
-    const [week, month, quarter, half] = [7, 30, 91, 182].map(gapWeight);
-    expect(week! < month! && month! < quarter! && quarter! < half! && half! < 1).toBe(true);
-    // A month is not lost next to a year, as it would be on a straight scale.
-    expect(month).toBeGreaterThan(0.35);
-    expect(gapWeight(365)).toBe(1);
-    expect(gapWeight(3000)).toBe(1);
-  });
-});
 
 describe('snake', () => {
   it('puts stops as far apart as their weights say, between a stop’s width and GAP_MAX', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, eachDate, isIsoDate, tripLength } from './dates';
+import { addDays, daysBetween, eachDate, isIsoDate, tripLength } from './dates';
 import { createTripSchema, updateTripSchema } from './schemas';
 
 describe('dates', () => {
@@ -40,5 +40,14 @@ describe('trip date validation', () => {
   it('requires both dates when changing the range', () => {
     expect(updateTripSchema.safeParse({ startDate: '2026-05-01' }).success).toBe(false);
     expect(updateTripSchema.safeParse({ title: 'Neu' }).success).toBe(true);
+  });
+});
+
+describe('daysBetween', () => {
+  it('counts the days from one date to another, backwards negative', () => {
+    expect(daysBetween('2026-11-09', '2026-11-09')).toBe(0);
+    expect(daysBetween('2026-11-09', '2026-11-20')).toBe(11);
+    expect(daysBetween('2026-11-09', '2026-11-08')).toBe(-1);
+    expect(daysBetween('2026-12-31', '2027-01-01')).toBe(1);
   });
 });
