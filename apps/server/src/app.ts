@@ -109,6 +109,9 @@ export function createWeatherProvider(config: Config): WeatherProvider | null {
 // Google Maps JS needs these origins (see Google's CSP guide for the Maps JavaScript API).
 const GOOGLE = ['https://*.googleapis.com', 'https://*.gstatic.com', 'https://*.google.com', 'https://*.ggpht.com'];
 
+/** Icon files in the web root that other sites may embed (favicon, PWA and touch icons). */
+const APP_ICON = /^(favicon[\w-]*|icon-[\w-]+|apple-touch-icon)\.(svg|png)$/;
+
 /** Paths whose next segment is a secret: calendar subscriptions and public presentation links. */
 const SECRET_PATHS = /(\/api\/calendar|\/api\/public|\/share)\/[^/]+.*$/i;
 
@@ -344,6 +347,8 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
       setHeaders: (res, filePath) => {
         const immutable = filePath.includes(`${path.sep}assets${path.sep}`);
         void res.header('Cache-Control', immutable ? 'public, max-age=31536000, immutable' : 'no-cache');
+        // App icons may be embedded by other origins (the homelab dashboard shows icon-192.png).
+        if (APP_ICON.test(path.basename(filePath))) void res.header('Cross-Origin-Resource-Policy', 'cross-origin');
       },
     });
   }
