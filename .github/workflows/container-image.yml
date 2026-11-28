@@ -62,8 +62,7 @@ jobs:
     name: Build container image
     # No image is published from a commit whose tests fail.
     needs: test
-    # Stays on GitHub-hosted runners: helen-linux (ARC) has no Docker daemon.
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER == 'helen' && 'helen-linux' || 'ubuntu-latest' }}
     outputs:
       published_tag: ${{ steps.published_tag.outputs.tag }}
     permissions:
