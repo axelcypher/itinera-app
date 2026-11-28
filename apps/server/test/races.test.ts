@@ -119,6 +119,7 @@ describe('static files', () => {
     fs.mkdirSync(path.join(web, 'assets'));
     fs.writeFileSync(path.join(web, 'index.html'), '<!doctype html><div id="root"></div>');
     fs.writeFileSync(path.join(web, 'assets', 'index-abc.js'), 'console.log(1)');
+    fs.writeFileSync(path.join(web, 'icon-192.png'), 'png');
     const t = await createTestApp({ WEB_DIST: web });
     try {
       const get = (url: string, method: 'GET' | 'HEAD' = 'GET') => t.app.inject({ method, url });
@@ -127,6 +128,9 @@ describe('static files', () => {
       expect((await get('/assets/index-abc.js')).statusCode).toBe(200);
       expect((await get('/assets/index-old.js')).statusCode).toBe(404);
       expect((await get('/favicon.ico')).statusCode).toBe(404);
+      // App icons may be embedded elsewhere (homelab dashboard), everything else stays same-origin.
+      expect((await get('/icon-192.png')).headers['cross-origin-resource-policy']).toBe('cross-origin');
+      expect((await get('/assets/index-abc.js')).headers['cross-origin-resource-policy']).toBe('same-origin');
       // An MCP client looking for OAuth metadata after a 401 must not get the app shell.
       for (const url of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-authorization-server/mcp']) {
         const response = await get(url);
