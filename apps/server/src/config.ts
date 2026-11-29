@@ -108,6 +108,12 @@ const envSchema = z.object({
    * somebody else's address.
    */
   OIDC_TRUST_EMAIL: bool.optional(),
+  /**
+   * Whether a first sign-in through OIDC creates an account (default: ALLOW_REGISTRATION). true opens it for the
+   * provider only, while ALLOW_REGISTRATION=false keeps the password registration form closed: the provider's own
+   * access rules (group or policy bindings) decide who gets in.
+   */
+  OIDC_REGISTRATION: bool.optional(),
   /** false: sign-in and registration only through OIDC (refused at start-up without it). */
   PASSWORD_LOGIN: bool.default(true),
 });
@@ -135,6 +141,8 @@ export interface OidcConfig {
   allowedGroups: string[] | null;
   /** Link existing accounts by e-mail even without `email_verified`. */
   trustEmail: boolean;
+  /** New identities get an account of their own (the very first account is always allowed). */
+  allowRegistration: boolean;
 }
 
 export const OIDC_CALLBACK_PATH = '/api/auth/oidc/callback';
@@ -184,7 +192,7 @@ function publicUrlOf(value: string | undefined): string | null {
   return url.origin;
 }
 
-const OIDC_OPTIONS = ['OIDC_CLIENT_SECRET', 'OIDC_NAME', 'OIDC_ALLOWED_GROUPS', 'OIDC_TRUST_EMAIL'] as const;
+const OIDC_OPTIONS = ['OIDC_CLIENT_SECRET', 'OIDC_NAME', 'OIDC_ALLOWED_GROUPS', 'OIDC_TRUST_EMAIL', 'OIDC_REGISTRATION'] as const;
 
 /** All or nothing, like Immich: a half-configured provider stops the start instead of failing at the first sign-in. */
 function oidcConfig(e: z.infer<typeof envSchema>, publicUrl: string | null): OidcConfig | null {
@@ -208,6 +216,7 @@ function oidcConfig(e: z.infer<typeof envSchema>, publicUrl: string | null): Oid
     redirectUri: `${publicUrl}${OIDC_CALLBACK_PATH}`,
     allowedGroups: groups ?? null,
     trustEmail: e.OIDC_TRUST_EMAIL ?? false,
+    allowRegistration: e.OIDC_REGISTRATION ?? e.ALLOW_REGISTRATION,
   };
 }
 

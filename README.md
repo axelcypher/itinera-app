@@ -165,7 +165,8 @@ vorhandenes Konto mit derselben Adresse verknüpft – aber nur, wenn der Anbiet
 Authentiks Standard-Mapping meldet Adressen als unbestätigt und lässt doppelte Adressen zu: `OIDC_TRUST_EMAIL` nur als
 Notlösung (z. B. mit `PASSWORD_LOGIN=false`), nur solange sich dort niemand eine fremde Adresse eintragen kann, und
 nach der ersten Anmeldung wieder entfernen. Sonst entsteht ein neues Konto nach denselben Regeln wie bei der
-Registrierung (das erste immer, weitere nur mit `ALLOW_REGISTRATION=true`); ist ein `SETUP_TOKEN` gesetzt, kann das
+Registrierung (das erste immer, weitere nur mit `OIDC_REGISTRATION=true`, Standard ist `ALLOW_REGISTRATION`; mit
+`OIDC_REGISTRATION=true` und `ALLOW_REGISTRATION=false` legt Authentik Konten an, das Passwort-Formular bleibt zu); ist ein `SETUP_TOKEN` gesetzt, kann das
 erste Konto nur mit `OIDC_ALLOWED_GROUPS` über Authentik entstehen, sonst wird es mit E-Mail und Code registriert und
 dann verknüpft (zusammen mit `PASSWORD_LOGIN=false` warnt die App beim Start, dass es niemand anlegen könnte). Danach
 schützt `SETUP_TOKEN` mit `ALLOW_REGISTRATION=true` nur die Registrierung mit Passwort: Wen die Authentik-Anwendung
