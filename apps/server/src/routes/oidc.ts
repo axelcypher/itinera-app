@@ -7,7 +7,7 @@ import { hasPassword, NO_PASSWORD } from '../auth/password';
 import { OIDC_CALLBACK_PATH, type OidcConfig } from '../config';
 import { requireUser, type AppContext } from '../context';
 import { HttpError, parse } from '../http/errors';
-import { registrationOpen, SESSION_COOKIE, setSessionCookie } from './auth';
+import { SESSION_COOKIE, setSessionCookie } from './auth';
 
 /** Ties a sign-in at the provider to the browser that started it; only sent to the OIDC routes. */
 export const OIDC_COOKIE = 'itinera_oidc';
@@ -108,8 +108,8 @@ function accountFor(ctx: AppContext, oidc: OidcConfig, identity: OidcIdentity): 
       ctx.auth.linkIdentity(existing.id, identity);
       return { user: { id: existing.id, email: existing.email, name: existing.name }, outcome: 'linked' };
     }
-    // The same rules as the registration form: the first account always, more only with ALLOW_REGISTRATION.
-    if (!registrationOpen(ctx)) throw new Refusal('oidc_registration_closed');
+    // The first account always, more only with OIDC_REGISTRATION (default: ALLOW_REGISTRATION, like the form).
+    if (!oidc.allowRegistration && ctx.auth.countUsers() > 0) throw new Refusal('oidc_registration_closed');
     // SETUP_TOKEN guards the first account (the server's owner); the provider cannot ask for it. Only a group
     // restriction says who may claim it, short of that the first account is registered with the code.
     if (ctx.config.setupToken && ctx.auth.countUsers() === 0 && !oidc.allowedGroups) throw new Refusal('oidc_setup_token');

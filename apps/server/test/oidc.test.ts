@@ -221,6 +221,7 @@ describe('OIDC configuration', () => {
       PUBLIC_URL: 'https://itinera.example.net/',
       OIDC_ALLOWED_GROUPS: ' itinera, admins ,',
       OIDC_TRUST_EMAIL: 'true',
+      OIDC_REGISTRATION: 'true',
     });
     expect(config.oidc).toEqual({
       issuer: ISSUER,
@@ -230,12 +231,14 @@ describe('OIDC configuration', () => {
       redirectUri: 'https://itinera.example.net/api/auth/oidc/callback',
       allowedGroups: ['itinera', 'admins'],
       trustEmail: true,
+      allowRegistration: true,
     });
     expect(loadConfig({ ...OIDC_ENV, OIDC_CLIENT_SECRET: '', OIDC_NAME: 'Homelab' }).oidc).toMatchObject({
       clientSecret: null,
       name: 'Homelab',
       allowedGroups: null,
       trustEmail: false,
+      allowRegistration: false,
     });
   });
 
@@ -621,6 +624,28 @@ describe('sign-in through OIDC', () => {
     expect(redirectOf(await browser.signIn(provider))).toBe('/');
     expect(await browser.me()).toMatchObject({ email: 'zweite@example.com', name: 'zweite' });
     expect(users()).toBe(2);
+  });
+
+  it('creates accounts through OIDC with OIDC_REGISTRATION while the registration form stays closed', async () => {
+    const browser = await setup({ OIDC_REGISTRATION: 'true' });
+    await new Browser(t!).post('/api/auth/register', { email: 'erste@example.com', name: 'Erste', password: 'geheim-genug' });
+    const form = await new Browser(t!).post('/api/auth/register', {
+      email: 'dritte@example.com',
+      name: 'Dritte',
+      password: 'geheim-genug',
+    });
+    expect(form.statusCode).toBe(403);
+    provider.person = { sub: 'ak-2', email: 'zweite@example.com', email_verified: true, preferred_username: 'zweite' };
+    expect(redirectOf(await browser.signIn(provider))).toBe('/');
+    expect(await browser.me()).toMatchObject({ email: 'zweite@example.com' });
+    expect(users()).toBe(2);
+  });
+
+  it('keeps OIDC registration closed with OIDC_REGISTRATION=false even where the form is open', async () => {
+    const browser = await setup({ ALLOW_REGISTRATION: 'true', OIDC_REGISTRATION: 'false' });
+    await new Browser(t!).post('/api/auth/register', { email: 'erste@example.com', name: 'Erste', password: 'geheim-genug' });
+    expect(redirectOf(await browser.signIn(provider))).toBe('/login?error=oidc_registration_closed');
+    expect(users()).toBe(1);
   });
 
   it('needs an e-mail address, and asks the userinfo endpoint when the ID token has none', async () => {

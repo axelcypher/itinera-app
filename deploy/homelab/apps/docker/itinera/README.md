@@ -68,6 +68,7 @@ vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys 
 | `OIDC_ISSUER` | Issuer of the Authentik application, exactly as in its discovery document: `https://auth.pendzialek.net/application/o/itinera/` | none (OIDC off) | optional |
 | `OIDC_CLIENT_ID` | Client ID of the Authentik provider; set together with `OIDC_ISSUER` (here: from Vault) | none | optional |
 | `OIDC_NAME` | Label of the sign-in button ("Mit … anmelden") | `Authentik` | optional |
+| `OIDC_REGISTRATION` | A first sign-in through Authentik creates an account; the Authentik application's bindings decide who | `ALLOW_REGISTRATION` | optional |
 | `OIDC_TRUST_EMAIL` | Fallback: link an existing, not yet linked account by e-mail although Authentik reports the address as unverified; remove after the first sign-in (see below) | `false` | optional |
 | `OIDC_ALLOWED_GROUPS` | Comma-separated Authentik groups; only their members may sign in through Authentik (checked at every such sign-in); also lets the first account come from Authentik while `SETUP_TOKEN` is set | everyone the provider lets through | optional |
 | `PASSWORD_LOGIN` | `false`: no sign-in or registration with password (refused at start-up without OIDC) | `true` | optional |
@@ -122,8 +123,9 @@ existing account with the same e-mail address only when Authentik reports the ad
 addresses as unverified and does not keep them unique, so `OIDC_TRUST_EMAIL=true` is a fallback (e.g. for an account
 without a password together with `PASSWORD_LOGIN=false`): set it only while nobody can enter someone else's address
 in Authentik (no self-service enrollment or e-mail change), and **remove it after the first sign-in**. Without an
-account to link, a new one is created like a registration (the first account always, more only with
-`ALLOW_REGISTRATION=true`); it has no password. While `SETUP_TOKEN` is set, the very first account cannot come from
+account to link, a new one is created (the first account always, more only with `OIDC_REGISTRATION=true`, which
+defaults to `ALLOW_REGISTRATION`); it has no password. `OIDC_REGISTRATION=true` with `ALLOW_REGISTRATION=false`
+creates accounts for whoever the Authentik application admits while the password registration form stays closed. While `SETUP_TOKEN` is set, the very first account cannot come from
 Authentik unless `OIDC_ALLOWED_GROUPS` is set: register it with the setup code, then link it (with
 `PASSWORD_LOGIN=false` as well, the app logs a warning at start-up that nobody could create it). Once there is an
 account, `SETUP_TOKEN` with `ALLOW_REGISTRATION=true` only guards registering with a password: every Authentik user
