@@ -126,6 +126,10 @@ Reorder, Uploads, Google-Mapping mit Fake-fetch),
 Alle Variablen stehen mit Erklärung in [.env.example](.env.example). Wichtig für den Betrieb hinter Traefik:
 `TRUST_PROXY=1` (genau ein Proxy davor; setzt auch `Secure`-Cookies und HSTS).
 
+Secrets als Dateien: `GOOGLE_MAPS_API_KEY`, `IMMICH_API_KEY`, `OIDC_CLIENT_SECRET` und `SETUP_TOKEN` lassen sich
+auch über `<NAME>_FILE` setzen (z. B. `OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc_client_secret`). Ein gesetztes
+`<NAME>` gewinnt, eine leere Datei gilt als nicht gesetzt, eine unlesbare Datei bricht den Start ab.
+
 ### Fotos aus Immich
 
 1. In Immich unter **Konto → API-Schlüssel** einen Schlüssel mit `album.read`, `asset.read` und `asset.view` anlegen.

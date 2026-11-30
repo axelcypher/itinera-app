@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import path from 'node:path';
 import { z } from 'zod';
 import { PLACES_PROVIDERS, type PlacesProviderName } from '@itinera/shared';
+import { resolveFileVariables } from './secret-files';
 
 export const WEATHER_PROVIDERS = ['open-meteo', 'mock', 'off'] as const;
 export type WeatherProviderName = (typeof WEATHER_PROVIDERS)[number];
@@ -222,8 +223,8 @@ function oidcConfig(e: z.infer<typeof envSchema>, publicUrl: string | null): Oid
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = envSchema.safeParse(
-    // Empty strings from compose files (`KEY=`) mean "not set".
-    Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v !== '')),
+    // Empty strings from compose files (`KEY=`) mean "not set". Secrets may come as <NAME>_FILE.
+    Object.fromEntries(Object.entries(resolveFileVariables(env)).filter(([, v]) => v !== undefined && v !== '')),
   );
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
