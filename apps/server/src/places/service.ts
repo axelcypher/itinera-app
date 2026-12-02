@@ -17,10 +17,13 @@ import { isStorableImageType, photoWidth, type PlacePhotoStore, type ReadPhoto, 
 import { ProviderError, type AutocompleteRequest, type DetailLevel, type PlacesProvider, type RouteResult } from './provider';
 
 const DAY_MS = 86_400_000;
-/** Every refetch is billed, and a trip plan rarely needs fresher hours or ratings than a month old. */
-const DETAILS_TTL_MS = 30 * DAY_MS;
+/**
+ * Every refetch is billed, and a plan's places and legs do not change: lookups are kept for a year
+ * (a trip is planned and looked back at within that), then fetched again when someone needs them.
+ */
+const DETAILS_TTL_MS = 365 * DAY_MS;
 const SEARCH_TTL_MS = 30 * DAY_MS;
-const ROUTE_TTL_MS = 30 * DAY_MS;
+const ROUTE_TTL_MS = 365 * DAY_MS;
 /** Legs Google could not route are retried after a week, not on every view. */
 const NO_ROUTE_TTL_MS = 7 * DAY_MS;
 /**

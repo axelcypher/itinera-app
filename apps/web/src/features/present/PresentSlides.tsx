@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Clock, ExternalLink, Globe, Images, MapPin, Phone, Play, Star, StickyNote } from 'lucide-react';
+import { Clock, ExternalLink, Globe, Images, MapPin, Phone, Play, StickyNote } from 'lucide-react';
 import clsx from 'clsx';
 import { stageOfDay, stayLabel, tripStages, type PlaceDetails, type PlacePhoto, type PresentedTrip } from '@itinera/shared';
-import { formatCount, formatDateRange, formatDateTime, formatDayHeader, formatRating, parseIsoDate } from '../../lib/format';
+import { formatDateRange, formatDateTime, formatDayHeader, parseIsoDate } from '../../lib/format';
 import { CoverCredit } from '../../components/ui/CoverImage';
 import { useMedia, useStationDetails, type PresentationMedia } from './media';
 import { chapterLabel, type Presentation, type Slide, type Station } from './slides';
 
-const PRICE = ['kostenlos', '€', '€€', '€€€', '€€€€'];
 /** Google bills every photo size separately (and the server caches per size): the large slot uses one width everywhere. */
 const GOOGLE_LARGE = 1600;
 const GOOGLE_SMALL = 800;
@@ -362,8 +361,6 @@ export function StationSlide({
   // Google lists Monday first.
   const hours = d?.openingHours.length && date ? d.openingHours[(parseIsoDate(date).getDay() + 6) % 7] : null;
   const time = stayLabel(item);
-  const rating = d?.rating ?? place.rating;
-  const ratingCount = d?.ratingCount ?? place.ratingCount;
   const mapsUri = d?.googleMapsUri ?? place.googleMapsUri;
   const category = d?.category ?? place.category;
   const address = d?.address ?? place.address;
@@ -390,16 +387,6 @@ export function StationSlide({
         <h2 className="slide-in mt-4 font-display text-4xl font-semibold leading-tight sm:text-6xl">{place.name}</h2>
         <div className="slide-in mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-white/75">
           {category && <span>{category}</span>}
-          {rating !== null && (
-            <span className="inline-flex items-center gap-1">
-              <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden />
-              <span>
-                {formatRating(rating)}
-                {ratingCount !== null && <span className="text-white/60"> ({formatCount(ratingCount)})</span>}
-              </span>
-            </span>
-          )}
-          {d?.priceLevel != null && <span>{PRICE[d.priceLevel]}</span>}
         </div>
         {d?.summary && <p className="slide-in mt-5 max-w-xl text-lg leading-relaxed text-white/90">{d.summary}</p>}
         <ul className="slide-in mt-5 space-y-2 text-white/80">

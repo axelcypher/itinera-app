@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Bookmark, BookmarkCheck, Check, Loader2, Plus, Star } from 'lucide-react';
+import { Bookmark, BookmarkCheck, Check, Loader2, Plus } from 'lucide-react';
 import clsx from 'clsx';
 import {
   RECOMMENDATION_CATEGORIES,
@@ -13,7 +13,6 @@ import { Menu } from '../../components/ui/Menu';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { useToast } from '../../components/ui/Toast';
 import { api, errorMessage } from '../../lib/api';
-import { formatRating } from '../../lib/format';
 import { keys } from '../../lib/queries';
 import { placeIdsInTrip, sectionLabel } from '../../lib/sections';
 import { useSavedPlaceActions, useSavedPlaces } from '../saved/savedPlaces';
@@ -175,13 +174,7 @@ export function ExploreSection({ trip, actions }: { trip: TripDetail; actions: T
                 </div>
                 <h4 className="mt-1.5 line-clamp-2 text-sm font-bold leading-snug">{place.name}</h4>
                 <div className="mt-0.5 flex items-center gap-1 text-xs text-ink-muted">
-                  {place.rating !== null && (
-                    <>
-                      <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                      {formatRating(place.rating)}
-                    </>
-                  )}
-                  {place.category && <span className="truncate">· {place.category}</span>}
+                  {place.category && <span className="truncate">{place.category}</span>}
                 </div>
               </article>
             );

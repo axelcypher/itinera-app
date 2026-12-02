@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { hasPlace, isRestaurant, stayLabel, type Item, type PlaceSnapshot, type Section, type TripDetail } from '@itinera/shared';
 import { IconButton } from '../../components/ui/Button';
 import { sectionLabel } from '../../lib/sections';
-import { GoogleDetails, GoogleRating } from './GoogleDetails';
+import { GoogleDetails } from './GoogleDetails';
 import { GooglePhotoViewer, PhotoButton } from './GooglePhotos';
 import { HighlightStar, PlaceKindBadge } from './placeKinds';
 import { RestaurantBadge } from './restaurants';
@@ -107,7 +107,6 @@ export function PlacePanel({ trip }: { trip: TripDetail }) {
                 <PlaceKindBadge kind={kind} />
                 {isRestaurant(item) && <RestaurantBadge />}
                 {place.category && <span>{place.category}</span>}
-                <GoogleRating place={place} />
               </p>
               <p className="mt-1 text-sm text-ink-muted">
                 {sectionLabel(trip, section)}

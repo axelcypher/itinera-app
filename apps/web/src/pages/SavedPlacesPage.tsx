@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Bookmark, ExternalLink, Search, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, Bookmark, ExternalLink, Search, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { SavedPlace } from '@itinera/shared';
 import { FullPageSpinner } from '../components/FullPageSpinner';
@@ -11,7 +11,6 @@ import { InlineText } from '../components/ui/InlineText';
 import { PlacePhoto } from '../components/ui/PlacePhoto';
 import { useToast } from '../components/ui/Toast';
 import { errorMessage } from '../lib/api';
-import { formatCount, formatRating } from '../lib/format';
 import { groupByCountry, useSavedPlaceActions, useSavedPlaces } from '../features/saved/savedPlaces';
 
 /** Above this many places the list gets a filter field. */
@@ -33,13 +32,6 @@ function SavedPlaceCard({ entry, actions }: { entry: SavedPlace; actions: Return
             <h3 className="truncate font-bold">{place.name}</h3>
             <p className="flex flex-wrap items-center gap-x-2 text-xs text-ink-muted">
               {place.category && <span>{place.category}</span>}
-              {place.rating !== null && (
-                <span className="inline-flex items-center gap-0.5">
-                  <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden />
-                  {formatRating(place.rating)}
-                  {place.ratingCount !== null && <span className="text-ink-soft">({formatCount(place.ratingCount)})</span>}
-                </span>
-              )}
             </p>
           </div>
           {place.googleMapsUri && (

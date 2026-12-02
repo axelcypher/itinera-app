@@ -62,7 +62,7 @@ const envSchema = z.object({
   GOOGLE_MAPS_MAP_ID: z.string().optional(),
   PLACES_PROVIDER: z.enum(PLACES_PROVIDERS).optional(),
   /**
-   * Google bills every request. Place lookups (details, search, photos) per UTC day and month, and
+   * Google bills every request. Place lookups (details, search) and photos each per UTC day and month, and
    * autocomplete and routes per day: past a limit Itinera answers "limit reached" instead of calling
    * Google. 0 stops the bucket entirely.
    */

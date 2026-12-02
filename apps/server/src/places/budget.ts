@@ -15,7 +15,7 @@ import {
  * bills from the first thousand a month on; autocomplete and routes have far larger free allowances
  * and their own daily ceiling, so a long day of routing cannot use up the photos.
  */
-export type GoogleBucket = 'places' | 'autocomplete' | 'routes';
+export type GoogleBucket = 'places' | 'photos' | 'autocomplete' | 'routes';
 
 export interface GoogleLimits {
   /** Place lookups per UTC day; 0 = no Google place lookups at all. */
@@ -74,13 +74,13 @@ export class GoogleUsage {
   spend(bucket: GoogleBucket, what: string, now = new Date()): void {
     const { dayKey, monthKey } = keys(bucket, now);
     const perDay =
-      bucket === 'places'
+      bucket === 'places' || bucket === 'photos'
         ? this.limits.placesPerDay
         : bucket === 'autocomplete'
           ? this.limits.autocompletePerDay
           : this.limits.routesPerDay;
     const perMonth =
-      bucket === 'places'
+      bucket === 'places' || bucket === 'photos'
         ? this.limits.placesPerMonth
         : bucket === 'autocomplete'
           ? this.limits.autocompletePerMonth
@@ -95,7 +95,7 @@ export class GoogleUsage {
     })();
     if (!allowed.ok) {
       this.log.warn({ google: what, bucket, day: allowed.day, month: allowed.month }, 'google api limit reached');
-      throw new GoogleLimitError(allowed.day >= perDay ? LIMIT_MESSAGE : MONTHLY_LIMIT_MESSAGE, bucket);
+      throw new GoogleLimitError(allowed.month >= perMonth ? MONTHLY_LIMIT_MESSAGE : LIMIT_MESSAGE, bucket);
     }
     // One line per billed request, so the spend can be read from the logs.
     this.log.info({ google: what, bucket, day: allowed.day, month: allowed.month }, 'google api call');
@@ -134,7 +134,7 @@ export class LimitedPlacesProvider implements PlacesProvider {
   }
 
   async photoUrl(photoName: string, maxWidth: number): Promise<string | null> {
-    this.usage.spend('places', 'photo');
+    this.usage.spend('photos', 'photo');
     return this.inner.photoUrl(photoName, maxWidth);
   }
 

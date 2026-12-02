@@ -196,9 +196,13 @@ describe('Google usage limits', () => {
     const provider = new LimitedPlacesProvider(inner, new GoogleUsage(db, limits, logger as never));
     expect(provider.name).toBe('google');
     await provider.details('ChIJ1', undefined, 'full');
-    await provider.photoUrl('places/a/photos/b', 480);
+    await provider.details('ChIJ2', undefined, 'snapshot');
     await expect(provider.textSearch({ query: 'Museum' })).rejects.toMatchObject({ message: LIMIT_MESSAGE, upstreamStatus: 429 });
     expect(inner.textSearch).not.toHaveBeenCalled();
+    // Photos have their own allowance (Google's free photos are counted apart from lookups).
+    await provider.photoUrl('places/a/photos/b', 480);
+    await provider.photoUrl('places/a/photos/c', 480);
+    await expect(provider.photoUrl('places/a/photos/d', 480)).rejects.toBeInstanceOf(ProviderError);
     // Autocomplete and routes have their own allowance.
     await provider.autocomplete({ input: 'Lis', scope: 'all' });
     await expect(provider.autocomplete({ input: 'Lisb', scope: 'all' })).rejects.toBeInstanceOf(ProviderError);
@@ -217,6 +221,10 @@ describe('Google usage limits', () => {
     usage.spend('places', 'photo', new Date('2026-12-02T10:00:00Z'));
     expect(() => usage.spend('places', 'photo', new Date('2026-12-02T11:00:00Z'))).toThrow(MONTHLY_LIMIT_MESSAGE);
     expect(usage.used('places', new Date('2026-12-02T12:00:00Z'))).toEqual({ day: 1, month: 3 });
+    // A month used up on a day that is full as well: the month is what the user waits for.
+    const tight = new GoogleUsage(db, { ...limits, placesPerDay: 1, placesPerMonth: 1 }, log() as never);
+    tight.spend('photos', 'photo', new Date('2026-11-05T10:00:00Z'));
+    expect(() => tight.spend('photos', 'photo', new Date('2026-11-05T11:00:00Z'))).toThrow(MONTHLY_LIMIT_MESSAGE);
     // A new month starts from zero.
     expect(() => usage.spend('places', 'photo', new Date('2027-01-01T00:00:00Z'))).not.toThrow();
   });

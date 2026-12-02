@@ -531,10 +531,11 @@ export const migrations: Migration[] = [
       -- that count are the user's own): the stored places drop theirs, and cached lookups that still carry
       -- them lose them too (searches, arrays of places, are simply dropped: asked again when needed).
       UPDATE items SET place_json = json_set(place_json, '$.rating', json('null'), '$.ratingCount', json('null'))
-        WHERE place_json IS NOT NULL;
+        WHERE json_valid(place_json) AND json_type(place_json) = 'object';
       UPDATE reservations SET place_json = json_set(place_json, '$.rating', json('null'), '$.ratingCount', json('null'))
-        WHERE place_json IS NOT NULL;
-      UPDATE saved_places SET place_json = json_set(place_json, '$.rating', json('null'), '$.ratingCount', json('null'));
+        WHERE json_valid(place_json) AND json_type(place_json) = 'object';
+      UPDATE saved_places SET place_json = json_set(place_json, '$.rating', json('null'), '$.ratingCount', json('null'))
+        WHERE json_valid(place_json) AND json_type(place_json) = 'object';
       UPDATE api_cache
         SET data_json = json_set(data_json, '$.rating', json('null'), '$.ratingCount', json('null'), '$.priceLevel', json('null'))
         WHERE cache_key LIKE 'details:%' AND json_valid(data_json) AND json_type(data_json) = 'object';
