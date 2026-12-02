@@ -19,6 +19,11 @@ export interface StoredPhoto {
   contentType: string;
 }
 
+/** A stored photo, and whether it is older than the store keeps photos fresh. */
+export interface ReadPhoto extends StoredPhoto {
+  stale: boolean;
+}
+
 export const isStorableImageType = (contentType: string) => contentType in TYPES;
 
 /**
@@ -38,7 +43,8 @@ export class PlacePhotoStore {
     return createHash('sha256').update(`${photoName}@${width}`).digest('hex');
   }
 
-  read(photoName: string, width: number): StoredPhoto | null {
+  /** A stale photo is still returned: it stands in when the refresh fails (limit reached, Google away). */
+  read(photoName: string, width: number): ReadPhoto | null {
     const base = this.base(photoName, width);
     for (const [ext, contentType] of Object.entries(EXTENSIONS)) {
       const file = path.join(this.dir, `${base}.${ext}`);
@@ -48,9 +54,8 @@ export class PlacePhotoStore {
       } catch {
         continue;
       }
-      if (this.expired(stat.mtimeMs)) return null;
       try {
-        return { bytes: fs.readFileSync(file), contentType };
+        return { bytes: fs.readFileSync(file), contentType, stale: this.expired(stat.mtimeMs) };
       } catch {
         return null;
       }
@@ -66,11 +71,18 @@ export class PlacePhotoStore {
     for (const other of Object.keys(EXTENSIONS)) fs.rmSync(path.join(this.dir, `${base}.${other}`), { force: true });
     // Written beside and renamed, so a parallel read never sees half a file.
     const tmp = path.join(this.dir, `${base}.${process.pid}.tmp`);
-    fs.writeFileSync(tmp, photo.bytes);
-    fs.renameSync(tmp, path.join(this.dir, `${base}.${ext}`));
+    try {
+      fs.writeFileSync(tmp, photo.bytes);
+      fs.renameSync(tmp, path.join(this.dir, `${base}.${ext}`));
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
   }
 
-  /** Removes expired photos and leftovers of interrupted writes; returns how many files went. */
+  /**
+   * Removes leftovers of interrupted writes and photos long past their lifetime (twice it, so a
+   * photo whose refresh keeps failing still has its stale copy for a while); returns how many went.
+   */
   prune(now = Date.now()): number {
     let removed = 0;
     for (const name of fs.readdirSync(this.dir)) {
@@ -78,7 +90,7 @@ export class PlacePhotoStore {
       try {
         const stat = fs.statSync(file);
         const leftover = !FILE.test(name) && now - stat.mtimeMs > 60 * 60 * 1000;
-        if (leftover || (FILE.test(name) && this.expired(stat.mtimeMs, now))) {
+        if (leftover || (FILE.test(name) && this.maxAgeMs !== null && now - stat.mtimeMs > 2 * this.maxAgeMs)) {
           fs.rmSync(file, { force: true });
           removed++;
         }

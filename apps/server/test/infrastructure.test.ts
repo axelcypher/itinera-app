@@ -114,7 +114,7 @@ describe('PlacesService', () => {
     expect(route.mock.calls.map((call) => call[2])).toEqual(['DRIVE', 'TRANSIT']);
   });
 
-  it('asks for transit again a week after it had no route', async () => {
+  it('asks for transit again a month after it had no route', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const route = vi.fn(async (_o: unknown, _d: unknown, mode: string) =>
@@ -128,7 +128,7 @@ describe('PlacesService', () => {
       // Asked for the same 10:00 departure, the answer would hardly differ the next day.
       vi.setSystemTime(Date.now() + 2 * 24 * 60 * 60 * 1000);
       expect(await places.route(a, b, 'TRANSIT')).toMatchObject({ fallbackMode: 'DRIVE', polyline: 'car' });
-      vi.setSystemTime(Date.now() + 6 * 24 * 60 * 60 * 1000);
+      vi.setSystemTime(Date.now() + 29 * 24 * 60 * 60 * 1000);
       expect(await places.route(a, b, 'TRANSIT')).toEqual({
         durationSeconds: 1200,
         distanceMeters: 8000,

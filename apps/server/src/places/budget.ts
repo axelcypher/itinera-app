@@ -23,10 +23,20 @@ export interface GoogleLimits {
   /** Place lookups per UTC month. */
   placesPerMonth: number;
   autocompletePerDay: number;
+  autocompletePerMonth: number;
   routesPerDay: number;
+  routesPerMonth: number;
 }
 
 export const LIMIT_MESSAGE = 'Tageslimit für Google-Abrufe erreicht, morgen geht es weiter';
+export const MONTHLY_LIMIT_MESSAGE = 'Monatslimit für Google-Abrufe erreicht, im nächsten Monat geht es weiter';
+
+/** Thrown past a limit; the routes answer it with 429 instead of "Google unavailable". */
+export class GoogleLimitError extends ProviderError {
+  constructor(message: string, bucket: GoogleBucket) {
+    super(message, 429, `${bucket} limit reached`);
+  }
+}
 
 /**
  * Counts every billed Google request in the database and refuses them past the configured limits:
@@ -69,7 +79,12 @@ export class GoogleUsage {
         : bucket === 'autocomplete'
           ? this.limits.autocompletePerDay
           : this.limits.routesPerDay;
-    const perMonth = bucket === 'places' ? this.limits.placesPerMonth : Number.POSITIVE_INFINITY;
+    const perMonth =
+      bucket === 'places'
+        ? this.limits.placesPerMonth
+        : bucket === 'autocomplete'
+          ? this.limits.autocompletePerMonth
+          : this.limits.routesPerMonth;
     const allowed = this.db.transaction(() => {
       const day = this.read(dayKey);
       const month = this.read(monthKey);
@@ -80,7 +95,7 @@ export class GoogleUsage {
     })();
     if (!allowed.ok) {
       this.log.warn({ google: what, bucket, day: allowed.day, month: allowed.month }, 'google api limit reached');
-      throw new ProviderError(LIMIT_MESSAGE, 429, `${bucket} limit reached`);
+      throw new GoogleLimitError(allowed.day >= perDay ? LIMIT_MESSAGE : MONTHLY_LIMIT_MESSAGE, bucket);
     }
     // One line per billed request, so the spend can be read from the logs.
     this.log.info({ google: what, bucket, day: allowed.day, month: allowed.month }, 'google api call');

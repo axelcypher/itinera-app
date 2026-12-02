@@ -57,10 +57,12 @@ vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys 
 | `PLACES_PROVIDER` | `google` (or `mock` for offline fixtures) | `google` with a key | optional |
 | `PLACES_LANGUAGE` | Language of Google results | `de` | optional |
 | `GOOGLE_DAILY_LIMIT` | Billed Google place lookups (details, search, photos) per UTC day; `0` = none | `300` | optional |
-| `GOOGLE_MONTHLY_LIMIT` | Billed Google place lookups per UTC month | `2000` | optional |
+| `GOOGLE_MONTHLY_LIMIT` | Billed Google place lookups per UTC month (1000 keeps every SKU inside its free allowance) | `1000` | optional |
 | `GOOGLE_AUTOCOMPLETE_DAILY_LIMIT` | Google autocomplete requests per UTC day | `1000` | optional |
 | `GOOGLE_ROUTES_DAILY_LIMIT` | Google Routes requests per UTC day | `1000` | optional |
-| `PLACE_PHOTO_DAYS` | Days a downloaded Google photo stays in `data/place-photos` (`0` = keep) | `30` | optional |
+| `GOOGLE_AUTOCOMPLETE_MONTHLY_LIMIT` | Google autocomplete requests per UTC month | `8000` | optional |
+| `GOOGLE_ROUTES_MONTHLY_LIMIT` | Google Routes requests per UTC month | `5000` | optional |
+| `PLACE_PHOTO_DAYS` | Days a downloaded Google photo stays in `data/place-photos` before it is fetched again (`0` = keep for good) | `0` | optional |
 | `ALLOW_REGISTRATION` | Allow accounts after the first one | `false` | optional |
 | `SESSION_DAYS` | Session lifetime, renewed while in use | `30` | optional |
 | `MAX_UPLOAD_MB` | Largest attachment | `20` | optional |

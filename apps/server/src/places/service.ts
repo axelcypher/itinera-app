@@ -11,8 +11,9 @@ import {
 } from '@itinera/shared';
 import type { Db } from '../db/database';
 import { HttpError } from '../http/errors';
+import { GoogleLimitError } from './budget';
 import { estimateRoute } from './estimate';
-import { isStorableImageType, photoWidth, type PlacePhotoStore, type StoredPhoto } from './photo-store';
+import { isStorableImageType, photoWidth, type PlacePhotoStore, type ReadPhoto, type StoredPhoto } from './photo-store';
 import { ProviderError, type AutocompleteRequest, type DetailLevel, type PlacesProvider, type RouteResult } from './provider';
 
 const DAY_MS = 86_400_000;
@@ -20,13 +21,13 @@ const DAY_MS = 86_400_000;
 const DETAILS_TTL_MS = 30 * DAY_MS;
 const SEARCH_TTL_MS = 30 * DAY_MS;
 const ROUTE_TTL_MS = 30 * DAY_MS;
-/** Legs Google could not route are retried after a day, not on every view. */
-const NO_ROUTE_TTL_MS = DAY_MS;
+/** Legs Google could not route are retried after a week, not on every view. */
+const NO_ROUTE_TTL_MS = 7 * DAY_MS;
 /**
  * Transit is always asked for the next 10:00, so "no connection" hardly changes from one day to the
  * next (Google has no transit data for whole regions): asked again after a week.
  */
-const TRANSIT_NO_ROUTE_TTL_MS = 7 * DAY_MS;
+const TRANSIT_NO_ROUTE_TTL_MS = 30 * DAY_MS;
 /**
  * Beyond this straight-line distance a transit leg is a flight (Frankfurt → Doha) or an overnight
  * train: no car route stands in for it, which would cost a Routes call and show a days-long drive as
@@ -35,6 +36,7 @@ const TRANSIT_NO_ROUTE_TTL_MS = 7 * DAY_MS;
  */
 const MAX_FALLBACK_METERS = FLIGHT_ESTIMATE_METERS;
 const PHOTO_TTL_MS = 60 * 60 * 1000;
+const PHOTO_MISSING_TTL_MS = 30 * DAY_MS;
 const PHOTO_CACHE_LIMIT = 2000;
 const PHOTO_NAME = /^places\/([A-Za-z0-9_-]+)\/photos\/[A-Za-z0-9_-]+$/;
 
@@ -60,15 +62,26 @@ export function sendPlacePhoto(reply: FastifyReply, photo: PlacePhotoResult) {
   return reply.header('Cache-Control', 'private, max-age=604800').type(photo.contentType).send(photo.bytes);
 }
 
+/** Google serves place photos from its user-content hosts; nothing else is downloaded. */
+const PHOTO_HOST = /(^|\.)(googleusercontent\.com|ggpht\.com)$/;
+
 export const fetchImage: ImageFetch = async (url) => {
-  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  const target = new URL(url);
+  if (target.protocol !== 'https:' || !PHOTO_HOST.test(target.hostname)) throw new Error('photo URL is not a Google image host');
+  const response = await fetch(target, { signal: AbortSignal.timeout(10_000), redirect: 'error' });
   if (!response.ok) throw new Error(`photo download failed with ${response.status}`);
   const contentType = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
   if (!isStorableImageType(contentType)) throw new Error(`photo download returned ${contentType || 'no type'}`);
+  if (Number(response.headers.get('content-length') ?? 0) > MAX_PHOTO_BYTES) throw new Error('photo download too large');
   const bytes = Buffer.from(await response.arrayBuffer());
   if (bytes.length > MAX_PHOTO_BYTES) throw new Error('photo download too large');
   return { bytes, contentType };
 };
+
+/** A stored photo as the routes answer it; null without one. */
+function storedImage(stored: ReadPhoto | null | undefined): PlacePhotoResult | null {
+  return stored ? { kind: 'image', bytes: stored.bytes, contentType: stored.contentType } : null;
+}
 
 export function toSnapshot(place: PlaceDetails): PlaceSnapshot {
   return {
@@ -134,6 +147,7 @@ export class PlacesService {
     } catch (error) {
       if (error instanceof ProviderError) {
         this.log.warn({ upstreamStatus: error.upstreamStatus, upstream: error.upstreamDetail, what }, 'places provider failed');
+        if (error instanceof GoogleLimitError) throw new HttpError(429, 'google_limit', error.message);
         const status = this.provider.name === 'disabled' ? 503 : 502;
         throw new HttpError(status, 'places_unavailable', error.message);
       }
@@ -186,11 +200,18 @@ export class PlacesService {
   async photo(photoName: string, requestedWidth: number): Promise<PlacePhotoResult | null> {
     const width = photoWidth(requestedWidth);
     const stored = this.photoStore?.read(photoName, width);
-    if (stored) return { kind: 'image', ...stored };
+    if (stored && !stored.stale) return storedImage(stored);
     const key = `${photoName}@${width}`;
     const running = this.loadingPhotos.get(key);
     if (running) return running;
-    const loading = this.loadPhoto(photoName, width).finally(() => this.loadingPhotos.delete(key));
+    const loading = this.loadPhoto(photoName, width)
+      .then((fresh) => fresh ?? storedImage(stored))
+      .catch((error: unknown) => {
+        // Past a limit or with Google away, the old copy is better than no photo.
+        if (stored) return storedImage(stored);
+        throw error;
+      })
+      .finally(() => this.loadingPhotos.delete(key));
     this.loadingPhotos.set(key, loading);
     return loading;
   }
@@ -202,6 +223,9 @@ export class PlacesService {
     try {
       const image = await this.imageFetch(url);
       this.photoStore.write(photoName, width, image);
+      // An expired name was replaced: the rows now hold the new one, which must not cost a second download.
+      const renamed = this.cacheGet<string>(`photo-alias:${photoName}`, DETAILS_TTL_MS);
+      if (renamed && renamed !== photoName) this.photoStore.write(renamed, width, image);
       return { kind: 'image', ...image };
     } catch (error) {
       // The URL itself works for an hour; the next view tries the download again.
@@ -221,8 +245,8 @@ export class PlacesService {
     const hit = this.photoCache.get(key);
     if (hit && hit.expires > Date.now()) return hit.url;
 
-    // A place that has no photo any more is remembered for a day instead of being looked up per view.
-    if (this.cacheGet<true>(`photo-missing:${photoName}`, DAY_MS)) return null;
+    // A place that has no photo any more is remembered for a month: every retry costs up to two billed lookups.
+    if (this.cacheGet<true>(`photo-missing:${photoName}`, PHOTO_MISSING_TTL_MS)) return null;
     const alias = this.cacheGet<string>(`photo-alias:${photoName}`, DETAILS_TTL_MS);
     const name = alias ?? photoName;
     let url = await this.call('photo', () => this.provider.photoUrl(name, maxWidth));

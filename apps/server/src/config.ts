@@ -67,11 +67,14 @@ const envSchema = z.object({
    * Google. 0 stops the bucket entirely.
    */
   GOOGLE_DAILY_LIMIT: z.coerce.number().int().min(0).default(300),
-  GOOGLE_MONTHLY_LIMIT: z.coerce.number().int().min(0).default(2000),
+  GOOGLE_MONTHLY_LIMIT: z.coerce.number().int().min(0).default(1000),
   GOOGLE_AUTOCOMPLETE_DAILY_LIMIT: z.coerce.number().int().min(0).default(1000),
   GOOGLE_ROUTES_DAILY_LIMIT: z.coerce.number().int().min(0).default(1000),
-  /** Days a downloaded Google place photo is kept in DATA_DIR/place-photos before it is fetched again; 0 keeps it. */
-  PLACE_PHOTO_DAYS: z.coerce.number().int().min(0).max(3650).default(30),
+  /** Google's free allowance for autocomplete and for routes is 10,000 a month each. */
+  GOOGLE_AUTOCOMPLETE_MONTHLY_LIMIT: z.coerce.number().int().min(0).default(8000),
+  GOOGLE_ROUTES_MONTHLY_LIMIT: z.coerce.number().int().min(0).default(5000),
+  /** Days a downloaded Google place photo is kept in DATA_DIR/place-photos before it is fetched again; 0 (default) keeps it. */
+  PLACE_PHOTO_DAYS: z.coerce.number().int().min(0).max(3650).default(0),
   /**
    * Where the weather of past trip days comes from (it is kept in the database once fetched): Open-Meteo
    * (no key), made-up values for working offline, or nothing. Default: mock with the offline places,
@@ -276,7 +279,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       placesPerDay: e.GOOGLE_DAILY_LIMIT,
       placesPerMonth: e.GOOGLE_MONTHLY_LIMIT,
       autocompletePerDay: e.GOOGLE_AUTOCOMPLETE_DAILY_LIMIT,
+      autocompletePerMonth: e.GOOGLE_AUTOCOMPLETE_MONTHLY_LIMIT,
       routesPerDay: e.GOOGLE_ROUTES_DAILY_LIMIT,
+      routesPerMonth: e.GOOGLE_ROUTES_MONTHLY_LIMIT,
     },
     placePhotosDir: path.join(dataDir, 'place-photos'),
     placePhotoMaxAgeMs: e.PLACE_PHOTO_DAYS === 0 ? null : e.PLACE_PHOTO_DAYS * 86_400_000,
