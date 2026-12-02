@@ -13,8 +13,11 @@ export interface TextSearchRequest {
   limit?: number;
 }
 
-/** 'snapshot' is the cheap field set a stored item needs; 'full' adds hours, website, summary, … */
-export type DetailLevel = 'snapshot' | 'full';
+/**
+ * 'snapshot' is the field set a stored item needs; 'full' adds hours, website, summary, …;
+ * 'photos' is only the place's current photos (the cheapest lookup, to replace an expired photo name).
+ */
+export type DetailLevel = 'snapshot' | 'full' | 'photos';
 
 export interface RouteResult {
   durationSeconds: number;

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState, type MouseEvent } from 'react';
-import { CalendarDays, ExternalLink, Images, MapPin, Play, Star, StickyNote } from 'lucide-react';
+import { CalendarDays, ExternalLink, Images, MapPin, Play, StickyNote } from 'lucide-react';
 import clsx from 'clsx';
 import { Link } from 'react-router-dom';
 import {
@@ -15,7 +15,7 @@ import {
 } from '@itinera/shared';
 import { CoverCredit, CoverImage } from '../../components/ui/CoverImage';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
-import { formatCount, formatDateRange, formatDayHeader, formatDayShort, formatRating } from '../../lib/format';
+import { formatDateRange, formatDayHeader, formatDayShort } from '../../lib/format';
 import { dayIndex, sectionColor, stageSummary } from '../../lib/sections';
 import { useMedia } from '../present/media';
 import { HighlightStar, Marker, PlaceKindBadge } from '../trip/placeKinds';
@@ -117,19 +117,6 @@ function PlaceEntry({
                 </span>
               )}
               {place.category && <span>{place.category}</span>}
-              {place.rating !== null && (
-                <span className="inline-flex items-center gap-0.5">
-                  <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden />
-                  <span className="sr-only">Bewertung </span>
-                  {formatRating(place.rating)}
-                  {place.ratingCount !== null && (
-                    <span className="text-ink-soft">
-                      ({formatCount(place.ratingCount)}
-                      <span className="sr-only"> Bewertungen</span>)
-                    </span>
-                  )}
-                </span>
-              )}
             </div>
             {place.address && (
               <p className="mt-1.5 flex gap-1.5 text-sm text-ink-muted">

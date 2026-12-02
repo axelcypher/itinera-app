@@ -8,7 +8,7 @@ import {
   useMap,
   type MapMouseEvent,
 } from '@vis.gl/react-google-maps';
-import { BedDouble, Flag, Loader2, MapPinOff, Plus, Scan, Star, X } from 'lucide-react';
+import { BedDouble, Flag, Loader2, MapPinOff, Plus, Scan, X } from 'lucide-react';
 import clsx from 'clsx';
 import {
   TRANSIT_ATTRIBUTION,
@@ -31,7 +31,6 @@ import { useToast } from '../../components/ui/Toast';
 import { Menu } from '../../components/ui/Menu';
 import { PlacePhoto } from '../../components/ui/PlacePhoto';
 import { errorMessage } from '../../lib/api';
-import { formatRating } from '../../lib/format';
 import { routeQueryOptions, useConfig, usePlaceDetails, useTripActivity } from '../../lib/queries';
 import { dayIndex, placeIdsInTrip, placeNumbers, sectionColor, sectionLabel, todayIn } from '../../lib/sections';
 import { dayLegs } from './dayLegs';
@@ -309,13 +308,7 @@ function MapPlaceCard({ place, onClose, children }: { place: PlaceSnapshot; onCl
       <div className="min-w-0 flex-1">
         <h4 className="truncate pr-6 font-bold">{place.name}</h4>
         <div className="mt-0.5 flex items-center gap-1 text-xs text-ink-muted">
-          {place.rating !== null && (
-            <>
-              <Star className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden />
-              {formatRating(place.rating)}
-            </>
-          )}
-          {place.category && <span className="truncate">· {place.category}</span>}
+          {place.category && <span className="truncate">{place.category}</span>}
         </div>
         {place.address && <p className="mt-1 line-clamp-2 text-xs text-ink-muted">{place.address}</p>}
         <div className="mt-1.5">{children}</div>

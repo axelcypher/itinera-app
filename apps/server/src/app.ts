@@ -5,7 +5,7 @@ import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import type { CustomFetch } from 'openid-client';
 import { describeOidcError, OidcClient, OidcError } from './auth/oidc';
 import { AuthStore } from './auth/store';
@@ -16,10 +16,12 @@ import { snapshotDatabase } from './db/backup';
 import { migrate, openDatabase, type Db } from './db/database';
 import { HttpError, registerErrorHandler } from './http/errors';
 import { ImmichLibrary, type PhotoLibrary } from './photos/immich';
+import { GoogleUsage, LimitedPlacesProvider } from './places/budget';
 import { GooglePlacesProvider } from './places/google';
 import { DisabledPlacesProvider, MockPlacesProvider } from './places/mock';
 import type { PlacesProvider } from './places/provider';
-import { PlacesService } from './places/service';
+import { PlacePhotoStore } from './places/photo-store';
+import { PlacesService, type ImageFetch } from './places/service';
 import { authRoutes, SESSION_COOKIE, setSessionCookie } from './routes/auth';
 import { coverRoutes } from './routes/cover';
 import { exportRoutes } from './routes/export';
@@ -76,6 +78,8 @@ export interface BuildOptions {
   provider?: PlacesProvider;
   /** Replaces the Immich library of the configuration (tests). */
   photos?: PhotoLibrary;
+  /** Replaces the download of Google place photos (tests). */
+  imageFetch?: ImageFetch;
   /** Replaces fetch for the requests to the OIDC provider (tests). */
   oidcFetch?: CustomFetch;
   /** Receives the log even in the test environment, which otherwise logs nothing (tests). */
@@ -93,6 +97,13 @@ export function createProvider(config: Config): PlacesProvider {
     case 'disabled':
       return new DisabledPlacesProvider();
   }
+}
+
+/** Google, the provider that costs money, goes behind the usage limits; fixtures and "disabled" do not. */
+function limitedProvider(provider: PlacesProvider, db: Db, config: Config, log: FastifyBaseLogger): PlacesProvider {
+  return provider.name === 'google'
+    ? new LimitedPlacesProvider(provider, new GoogleUsage(db, config.googleLimits, log))
+    : provider;
 }
 
 export function createWeatherProvider(config: Config): WeatherProvider | null {
@@ -170,7 +181,14 @@ export async function buildApp(config: Config, options: BuildOptions = {}): Prom
     trips,
     extras: new TripExtrasStore(db),
     activity: new TripActivityStore(db),
-    places: new PlacesService(db, options.provider ?? createProvider(config), config.placesLanguage, app.log),
+    places: new PlacesService(
+      db,
+      limitedProvider(options.provider ?? createProvider(config), db, config, app.log),
+      config.placesLanguage,
+      app.log,
+      new PlacePhotoStore(config.placePhotosDir, config.placePhotoMaxAgeMs),
+      options.imageFetch,
+    ),
     saved: new SavedPlacesStore(db),
     photos: options.photos ?? (config.photos ? new ImmichLibrary(config.photos.url, config.photos.apiKey) : null),
     uploads: new UploadStorage(config.uploadsDir),

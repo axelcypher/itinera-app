@@ -114,7 +114,7 @@ describe('PlacesService', () => {
     expect(route.mock.calls.map((call) => call[2])).toEqual(['DRIVE', 'TRANSIT']);
   });
 
-  it('asks for transit again a week after it had no route', async () => {
+  it('asks for transit again a month after it had no route', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const route = vi.fn(async (_o: unknown, _d: unknown, mode: string) =>
@@ -128,7 +128,7 @@ describe('PlacesService', () => {
       // Asked for the same 10:00 departure, the answer would hardly differ the next day.
       vi.setSystemTime(Date.now() + 2 * 24 * 60 * 60 * 1000);
       expect(await places.route(a, b, 'TRANSIT')).toMatchObject({ fallbackMode: 'DRIVE', polyline: 'car' });
-      vi.setSystemTime(Date.now() + 6 * 24 * 60 * 60 * 1000);
+      vi.setSystemTime(Date.now() + 29 * 24 * 60 * 60 * 1000);
       expect(await places.route(a, b, 'TRANSIT')).toEqual({
         durationSeconds: 1200,
         distanceMeters: 8000,
@@ -230,7 +230,7 @@ describe('PlacesService', () => {
       new Date().toISOString(),
     );
     expect(await places.photoUrl('places/ChIJ123456789/photos/old', 400)).toBe('https://lh3.googleusercontent.com/new');
-    expect(provider.details).toHaveBeenCalledWith('ChIJ123456789', undefined, 'snapshot');
+    expect(provider.details).toHaveBeenCalledWith('ChIJ123456789', undefined, 'photos');
     // The resolved URL is remembered for the old name.
     await places.photoUrl('places/ChIJ123456789/photos/old', 400);
     expect(photoUrl).toHaveBeenCalledTimes(2);

@@ -135,7 +135,8 @@ describe('public plan', () => {
     const card = castle.closest('article')!;
     expect(within(card).getByText('09:00–11:00')).toBeInTheDocument();
     expect(within(card).getByText('Sehenswürdigkeit')).toBeInTheDocument();
-    expect(within(card).getByText('4,5')).toBeInTheDocument();
+    // Google's stars are never shown (the fixture still carries them); only the user's own count.
+    expect(within(card).queryByText('4,5')).not.toBeInTheDocument();
     expect(within(card).getByText('Castelo, Lissabon')).toBeInTheDocument();
     expect(within(card).getByText('Früh da sein')).toBeInTheDocument();
     expect(within(card).getByRole('link', { name: 'In Google Maps öffnen' })).toHaveAttribute(

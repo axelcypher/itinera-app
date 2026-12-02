@@ -24,7 +24,8 @@ const BIAS_RADIUS_M = 50_000;
 
 // Field masks decide the billing SKU. Writes (adding a place, a destination, a lodging) only need
 // what a card and the map show; the full set with hours, website and summary is fetched when a card is
-// expanded. Rating sits in the Enterprise tier, but it is part of every Wanderlog card.
+// expanded. Google's ratings and price level are never asked for: they would lift every lookup into the
+// Enterprise tier, and Itinera's stars are the user's own (given after the visit).
 const SNAPSHOT_FIELDS = [
   'id',
   'displayName',
@@ -33,8 +34,6 @@ const SNAPSHOT_FIELDS = [
   'photos',
   'primaryTypeDisplayName',
   'googleMapsUri',
-  'rating',
-  'userRatingCount',
 ];
 const FULL_FIELDS = [
   ...SNAPSHOT_FIELDS,
@@ -43,9 +42,15 @@ const FULL_FIELDS = [
   'regularOpeningHours.weekdayDescriptions',
   'editorialSummary',
   'types',
-  'priceLevel',
 ];
-const SEARCH_FIELDS = [...SNAPSHOT_FIELDS, 'types', 'priceLevel'].map((f) => `places.${f}`);
+const SEARCH_FIELDS = [...SNAPSHOT_FIELDS, 'types'].map((f) => `places.${f}`);
+/**
+ * Only to replace an expired photo name: no Enterprise field (rating, hours, website …), so the
+ * lookup is billed at the Pro rate with its larger free allowance. The location keeps the result a
+ * valid place.
+ */
+const PHOTO_FIELDS = ['id', 'location', 'photos'];
+const DETAIL_FIELDS: Record<DetailLevel, string[]> = { full: FULL_FIELDS, snapshot: SNAPSHOT_FIELDS, photos: PHOTO_FIELDS };
 
 /** Fixed messages for the client; Google's own error text can name projects and console links, so it is only logged. */
 function upstreamMessage(status: number): string {
@@ -204,7 +209,7 @@ export class GooglePlacesProvider implements PlacesProvider {
     if (sessionToken) params.set('sessionToken', sessionToken);
     try {
       const place = await this.request<GooglePlace>(`${PLACES_URL}/places/${encodeURIComponent(placeId)}?${params}`, {
-        fieldMask: (level === 'full' ? FULL_FIELDS : SNAPSHOT_FIELDS).join(','),
+        fieldMask: DETAIL_FIELDS[level].join(','),
       });
       return mapGooglePlace(place);
     } catch (error) {

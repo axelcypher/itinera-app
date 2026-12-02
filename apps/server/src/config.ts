@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import path from 'node:path';
 import { z } from 'zod';
 import { PLACES_PROVIDERS, type PlacesProviderName } from '@itinera/shared';
+import type { GoogleLimits } from './places/budget';
 import { resolveFileVariables } from './secret-files';
 
 export const WEATHER_PROVIDERS = ['open-meteo', 'mock', 'off'] as const;
@@ -60,6 +61,20 @@ const envSchema = z.object({
   GOOGLE_MAPS_SHARE_SERVER_KEY: bool.optional(),
   GOOGLE_MAPS_MAP_ID: z.string().optional(),
   PLACES_PROVIDER: z.enum(PLACES_PROVIDERS).optional(),
+  /**
+   * Google bills every request. Place lookups (details, search) and photos each per UTC day and month, and
+   * autocomplete and routes per day: past a limit Itinera answers "limit reached" instead of calling
+   * Google. 0 stops the bucket entirely.
+   */
+  GOOGLE_DAILY_LIMIT: z.coerce.number().int().min(0).default(300),
+  GOOGLE_MONTHLY_LIMIT: z.coerce.number().int().min(0).default(1000),
+  GOOGLE_AUTOCOMPLETE_DAILY_LIMIT: z.coerce.number().int().min(0).default(1000),
+  GOOGLE_ROUTES_DAILY_LIMIT: z.coerce.number().int().min(0).default(1000),
+  /** Google's free allowance for autocomplete and for routes is 10,000 a month each. */
+  GOOGLE_AUTOCOMPLETE_MONTHLY_LIMIT: z.coerce.number().int().min(0).default(8000),
+  GOOGLE_ROUTES_MONTHLY_LIMIT: z.coerce.number().int().min(0).default(5000),
+  /** Days a downloaded Google place photo is kept in DATA_DIR/place-photos before it is fetched again; 0 (default) keeps it. */
+  PLACE_PHOTO_DAYS: z.coerce.number().int().min(0).max(3650).default(0),
   /**
    * Where the weather of past trip days comes from (it is kept in the database once fetched): Open-Meteo
    * (no key), made-up values for working offline, or nothing. Default: mock with the offline places,
@@ -158,6 +173,10 @@ export interface Config {
   uploadsDir: string;
   webDist: string | null;
   placesProvider: PlacesProviderName;
+  googleLimits: GoogleLimits;
+  placePhotosDir: string;
+  /** Null keeps downloaded place photos until their name changes. */
+  placePhotoMaxAgeMs: number | null;
   weatherProvider: WeatherProviderName;
   googleApiKey: string | null;
   googleBrowserKey: string | null;
@@ -256,6 +275,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     uploadsDir: path.join(dataDir, 'uploads'),
     webDist: e.WEB_DIST ? path.resolve(e.WEB_DIST) : null,
     placesProvider,
+    googleLimits: {
+      placesPerDay: e.GOOGLE_DAILY_LIMIT,
+      placesPerMonth: e.GOOGLE_MONTHLY_LIMIT,
+      autocompletePerDay: e.GOOGLE_AUTOCOMPLETE_DAILY_LIMIT,
+      autocompletePerMonth: e.GOOGLE_AUTOCOMPLETE_MONTHLY_LIMIT,
+      routesPerDay: e.GOOGLE_ROUTES_DAILY_LIMIT,
+      routesPerMonth: e.GOOGLE_ROUTES_MONTHLY_LIMIT,
+    },
+    placePhotosDir: path.join(dataDir, 'place-photos'),
+    placePhotoMaxAgeMs: e.PLACE_PHOTO_DAYS === 0 ? null : e.PLACE_PHOTO_DAYS * 86_400_000,
     weatherProvider: e.WEATHER_PROVIDER ?? (e.NODE_ENV === 'test' ? 'off' : placesProvider === 'mock' ? 'mock' : 'open-meteo'),
     googleApiKey,
     googleBrowserKey: e.GOOGLE_MAPS_BROWSER_KEY ?? (shareServerKey ? googleApiKey : null),

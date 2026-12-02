@@ -217,11 +217,13 @@ describe('public presentation link', () => {
     expect((await stranger.get(`/api/public/${link}/places/mock_colosseum`)).statusCode).toBe(404);
 
     const photo = await stranger.get(`/api/public/${link}/place-photo?name=places/mock_belem_tower/photos/p1&w=1600`);
-    expect(photo.statusCode).toBe(302);
-    expect(photo.headers.location).toBe('https://lh3.googleusercontent.com/places/mock_belem_tower/photos/p1=w1600');
+    // Downloaded once and served from the server, so later views cost no Google call.
+    expect(photo.statusCode).toBe(200);
+    expect(photo.headers['content-type']).toBe('image/jpeg');
+    expect(photo.body).toBe('https://lh3.googleusercontent.com/places/mock_belem_tower/photos/p1=w1600');
     // The destination's photo (the title page's cover) is allowed too.
     expect((await stranger.get(`/api/public/${link}/place-photo?name=places/mock_lisbon_city/photos/p1&w=1200`)).statusCode).toBe(
-      302,
+      200,
     );
     expect((await stranger.get(`/api/public/${link}/place-photo?name=places/mock_colosseum/photos/p1&w=1600`)).statusCode).toBe(
       404,
@@ -232,7 +234,7 @@ describe('public presentation link', () => {
     ).toBe(404);
     // The plan's thumbnails; odd widths would each be another billed Google photo.
     expect((await stranger.get(`/api/public/${link}/place-photo?name=places/mock_belem_tower/photos/p1&w=400`)).statusCode).toBe(
-      302,
+      200,
     );
     expect((await stranger.get(`/api/public/${link}/place-photo?name=places/mock_belem_tower/photos/p1&w=640`)).statusCode).toBe(
       400,

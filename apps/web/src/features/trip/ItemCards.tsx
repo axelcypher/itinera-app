@@ -41,7 +41,6 @@ import { useConfig } from '../../lib/queries';
 import { sectionLabel, todayIn } from '../../lib/sections';
 import { useSavedPlaceActions, useSavedPlaces } from '../saved/savedPlaces';
 import { MyRating } from './MyRating';
-import { GoogleRating } from './GoogleDetails';
 import { GooglePhotoViewer, PhotoButton } from './GooglePhotos';
 import { LODGING_STOP_LABEL, stopAfterMenu } from './lodgingStops';
 import { PlacePhotoStrip } from './PlacePhotos';
@@ -376,7 +375,6 @@ export function PlaceCard({ trip, item, actions, handle, color, number, date, on
                     </span>
                   )}
                   {place.category && <span>{place.category}</span>}
-                  {!transit && <GoogleRating place={place} />}
                 </div>
               </button>
               <div className="flex shrink-0 items-center gap-1">

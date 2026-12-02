@@ -347,7 +347,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'get_trip',
-    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), its stages (title, the day it starts at, first and last date, number of days), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category/rating (Google’s), startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, placeKind (transit or highlight; left out: normal), restaurant, foodRating (a restaurant’s stars for taste, service, ambience and value), myRating (the user’s own stars; myRatingFromFood: none given, so the rounded mean of the foodRating), photoCount), for days also the lodgings they start and end at (startLodging, endLodging; withoutPlace: no leg leads there) and the modes and times set for the legs there (startLegMode, startLegMinutes, endLegMode, endLegMinutes), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
+    'The planning view of one trip: trip details (dates, time zone, budget, currency, notes), its stages (title, the day it starts at, first and last date, number of days), all sections in order with their items (id, kind, place name/address/coordinates/placeId/category, startTime/endTime, notes, checked, legModeToNext, legMinutes, hiddenOnMap, placeKind (transit or highlight; left out: normal), restaurant, foodRating (a restaurant’s stars for taste, service, ambience and value), myRating (the user’s own stars; myRatingFromFood: none given, so the rounded mean of the foodRating), photoCount), for days also the lodgings they start and end at (startLodging, endLodging; withoutPlace: no leg leads there) and the modes and times set for the legs there (startLegMode, startLegMinutes, endLegMode, endLegMinutes), reservations and an expense summary. Fields that are not set are left out. Photos are only counted.',
     READ,
     { tripId },
     async (args) => compactTrip(await getTrip(args.tripId)),
@@ -393,7 +393,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'search_places',
-    'Free-text search for places at Google ("Pastéis de Belém", "Museen in Porto", "Strand bei Lagos"). With tripId, results are biased towards the trip destination and carry their distance from it. Returns up to 10 places with placeId, address, coordinates, category, rating and opening hours.',
+    'Free-text search for places at Google ("Pastéis de Belém", "Museen in Porto", "Strand bei Lagos"). With tripId, results are biased towards the trip destination and carry their distance from it. Returns up to 10 places with placeId, address, coordinates and category.',
     READ_GOOGLE,
     { query: z.string().trim().min(1).max(200), tripId: tripId.optional().describe('Bias results towards this trip') },
     async (args) => {
@@ -405,7 +405,7 @@ export function createMcpServer(app: FastifyInstance, ctx: AppContext, request: 
 
   tool(
     'get_place_details',
-    'Full Google details of a place: address, rating, category and types, price level, opening hours, website, phone, summary.',
+    'Full Google details of a place: address, category and types, opening hours, website, phone, summary.',
     READ_GOOGLE,
     { placeId },
     async (args) => compactPlaceDetails(await api<PlaceDetails>('GET', `/api/places/${enc(args.placeId)}`)),

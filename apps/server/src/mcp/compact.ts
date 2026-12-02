@@ -54,8 +54,6 @@ export function compactPlace(place: PlaceSnapshot) {
     lng: place.lng,
     placeId: place.placeId,
     category: place.category,
-    rating: place.rating,
-    ratingCount: place.ratingCount,
   });
 }
 
@@ -64,7 +62,6 @@ export function compactPlaceDetails(place: PlaceDetails, from?: LatLng) {
     ...compactPlace(place),
     types: place.types.length ? place.types.slice(0, 8) : null,
     summary: place.summary,
-    priceLevel: place.priceLevel,
     openingHours: place.openingHours.length ? place.openingHours : null,
     website: place.website,
     phone: place.phone,

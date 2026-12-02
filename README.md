@@ -42,9 +42,17 @@ deploy/homelab  Vorlagen für gitops-homelab (Komodo-Stack, Compose mit Traefik,
 - **Google-Schlüssel bleibt auf dem Server**: Ortssuche, Details, Fotos und Routen laufen über `/api/places/*`
   (öffentliche Präsentationslinks über `/api/public/*`, beschränkt auf die Orte der geteilten Reise).
   Nur der (per HTTP-Referrer beschränkte) Browser-Schlüssel für die Karte geht an angemeldete Nutzer.
-- **Kosten**: Gespeicherte Orte nutzen eine schlanke Field-Mask, volle Details (Öffnungszeiten, Website, …) erst beim
-  Aufklappen. Details und Suchen werden 7 Tage, Routen 30 Tage, „keine Route" 1 Tag gecacht; Autocomplete nutzt
-  Session-Tokens; abgelaufene Foto-Namen werden über die Place-ID erneuert.
+- **Kosten**: Google berechnet jeden Abruf (Fotos und Enterprise-Felder wie Bewertung nur 1000 im Monat frei).
+  Googles Bewertungen und Preisniveau werden nie abgefragt (sie heben jeden Abruf in die Enterprise-Stufe; die Sterne in
+  Itinera sind die eigenen). Gespeicherte Orte nutzen eine schlanke Field-Mask, volle Details (Öffnungszeiten, Website, …) erst beim
+  Aufklappen. Details und Routen werden ein Jahr gecacht, Suchen 30 Tage, „keine Route" 7 Tage (ÖPNV 30), ein fehlendes Foto
+  30 Tage; Autocomplete nutzt Session-Tokens. **Fotos** werden einmal heruntergeladen und dauerhaft in
+  `DATA_DIR/place-photos` gespeichert (zwei Größen, 480 und 1600 px; `PLACE_PHOTO_DAYS` kann sie nach so vielen Tagen
+  erneuern lassen, die alte Kopie bleibt dabei Ersatz), Seitenaufrufe und Neustarts kosten dann nichts; abgelaufene
+  Foto-Namen werden über die Place-ID mit der günstigsten Field-Mask erneuert. Eine **harte Obergrenze** zählt jeden
+  Google-Abruf in der Datenbank (`GOOGLE_DAILY_LIMIT` 300 Ortsabrufe und 300 Fotos pro Tag, `GOOGLE_MONTHLY_LIMIT` je 1000 pro Monat, damit keine Abrufart über Googles Freikontingent kommt;
+  Autovervollständigung und Routen je 1000 pro Tag, 8000 bzw. 5000 pro Monat) und lehnt darüber mit 429 ab; jeder Abruf steht
+  als `google api call` im Log.
 - **Sicherheit**: scrypt-Passwörter, Session-Cookie (`HttpOnly`, `SameSite=Lax`, Token nur gehasht gespeichert),
   CSRF-Header-Pflicht für alle schreibenden Requests, Rate-Limits für Login und alle Google-Pfade, CSP, Uploads unter
   Zufallsnamen und riskante Typen nur als Download, jede Reise nur für ihre Besitzerin/ihren Besitzer sichtbar – außer über einen
