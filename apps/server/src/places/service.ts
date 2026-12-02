@@ -1,4 +1,4 @@
-import type { FastifyBaseLogger } from 'fastify';
+import type { FastifyBaseLogger, FastifyReply } from 'fastify';
 import {
   FLIGHT_ESTIMATE_METERS,
   haversineMeters,
@@ -12,11 +12,13 @@ import {
 import type { Db } from '../db/database';
 import { HttpError } from '../http/errors';
 import { estimateRoute } from './estimate';
+import { isStorableImageType, photoWidth, type PlacePhotoStore, type StoredPhoto } from './photo-store';
 import { ProviderError, type AutocompleteRequest, type DetailLevel, type PlacesProvider, type RouteResult } from './provider';
 
 const DAY_MS = 86_400_000;
-const DETAILS_TTL_MS = 7 * DAY_MS;
-const SEARCH_TTL_MS = 7 * DAY_MS;
+/** Every refetch is billed, and a trip plan rarely needs fresher hours or ratings than a month old. */
+const DETAILS_TTL_MS = 30 * DAY_MS;
+const SEARCH_TTL_MS = 30 * DAY_MS;
 const ROUTE_TTL_MS = 30 * DAY_MS;
 /** Legs Google could not route are retried after a day, not on every view. */
 const NO_ROUTE_TTL_MS = DAY_MS;
@@ -44,6 +46,30 @@ export interface RoutedLeg extends RouteResult {
 
 type CachedRoute = RouteResult | { none: true };
 
+/** A photo as the routes answer it: the stored image, or (without a store, or when the download failed) Google's URL. */
+export type PlacePhotoResult = ({ kind: 'image' } & StoredPhoto) | { kind: 'redirect'; url: string };
+
+/** Downloads a photo from Google's image host (no key, not billed). */
+export type ImageFetch = (url: string) => Promise<StoredPhoto>;
+
+const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+
+/** Answers a photo route: the stored image with a long browser cache, or the redirect to Google. */
+export function sendPlacePhoto(reply: FastifyReply, photo: PlacePhotoResult) {
+  if (photo.kind === 'redirect') return reply.header('Cache-Control', 'private, max-age=3600').redirect(photo.url, 302);
+  return reply.header('Cache-Control', 'private, max-age=604800').type(photo.contentType).send(photo.bytes);
+}
+
+export const fetchImage: ImageFetch = async (url) => {
+  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  if (!response.ok) throw new Error(`photo download failed with ${response.status}`);
+  const contentType = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+  if (!isStorableImageType(contentType)) throw new Error(`photo download returned ${contentType || 'no type'}`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > MAX_PHOTO_BYTES) throw new Error('photo download too large');
+  return { bytes, contentType };
+};
+
 export function toSnapshot(place: PlaceDetails): PlaceSnapshot {
   return {
     placeId: place.placeId,
@@ -64,12 +90,16 @@ export class PlacesService {
   private readonly photoCache = new Map<string, { url: string; expires: number }>();
   /** Running place refreshes, so parallel requests for one stale photo (several sizes) cost one lookup. */
   private readonly refreshing = new Map<string, Promise<PlaceDetails | null>>();
+  /** Running photo downloads, so a page asking for one photo twice at once costs one request. */
+  private readonly loadingPhotos = new Map<string, Promise<PlacePhotoResult | null>>();
 
   constructor(
     private readonly db: Db,
     private readonly provider: PlacesProvider,
     private readonly language: string,
     private readonly log: FastifyBaseLogger,
+    private readonly photoStore: PlacePhotoStore | null = null,
+    private readonly imageFetch: ImageFetch = fetchImage,
   ) {}
 
   get providerName() {
@@ -94,7 +124,8 @@ export class PlacesService {
 
   pruneCache(maxAgeMs = ROUTE_TTL_MS): number {
     const cutoff = new Date(Date.now() - maxAgeMs).toISOString();
-    return this.db.prepare('DELETE FROM api_cache WHERE fetched_at < ?').run(cutoff).changes;
+    const rows = this.db.prepare('DELETE FROM api_cache WHERE fetched_at < ?').run(cutoff).changes;
+    return rows + (this.photoStore?.prune() ?? 0);
   }
 
   private async call<T>(what: string, fn: () => Promise<T>): Promise<T> {
@@ -149,6 +180,37 @@ export class PlacesService {
   }
 
   /**
+   * A place photo for the browser. Google bills every photo request, so the image is downloaded once
+   * per stored size and kept on disk (see PlacePhotoStore); views and restarts then cost nothing.
+   */
+  async photo(photoName: string, requestedWidth: number): Promise<PlacePhotoResult | null> {
+    const width = photoWidth(requestedWidth);
+    const stored = this.photoStore?.read(photoName, width);
+    if (stored) return { kind: 'image', ...stored };
+    const key = `${photoName}@${width}`;
+    const running = this.loadingPhotos.get(key);
+    if (running) return running;
+    const loading = this.loadPhoto(photoName, width).finally(() => this.loadingPhotos.delete(key));
+    this.loadingPhotos.set(key, loading);
+    return loading;
+  }
+
+  private async loadPhoto(photoName: string, width: number): Promise<PlacePhotoResult | null> {
+    const url = await this.photoUrl(photoName, width);
+    if (!url) return null;
+    if (!this.photoStore) return { kind: 'redirect', url };
+    try {
+      const image = await this.imageFetch(url);
+      this.photoStore.write(photoName, width, image);
+      return { kind: 'image', ...image };
+    } catch (error) {
+      // The URL itself works for an hour; the next view tries the download again.
+      this.log.warn({ err: error }, 'place photo download failed, redirecting');
+      return { kind: 'redirect', url };
+    }
+  }
+
+  /**
    * Resolves a photo to a short-lived URL. Stored photo names expire at Google; when one no longer
    * resolves, the place's current first photo is used (from the details cache if that already has a
    * newer one, otherwise from one fresh lookup). The new name is then remembered as an alias and
@@ -168,10 +230,8 @@ export class PlacesService {
     // An alias proves the name was ours once (its rows have been renamed since). The table scan of
     // isKnownPhoto runs only for photos that did not resolve.
     if (!url && placeId && this.provider.name === 'google' && (alias !== undefined || this.isKnownPhoto(photoName))) {
-      const cached =
-        this.cacheGet<PlaceDetails>(this.detailsKey('full', placeId), DETAILS_TTL_MS) ??
-        this.cacheGet<PlaceDetails>(this.detailsKey('snapshot', placeId), DETAILS_TTL_MS);
-      let fresh = cached?.photoName && cached.photoName !== name ? cached : await this.refreshPlace(placeId);
+      const cached = this.cachedDetails(placeId).find((d) => d.photoName && d.photoName !== name);
+      let fresh = cached ?? (await this.refreshPlace(placeId));
       if (fresh?.photoName && fresh.photoName !== name) {
         url = await this.call('photo', () => this.provider.photoUrl(fresh!.photoName!, maxWidth));
         if (!url && fresh === cached) {
@@ -224,6 +284,8 @@ export class PlacesService {
     return [
       this.cacheGet<PlaceDetails>(this.detailsKey('full', placeId), DETAILS_TTL_MS),
       this.cacheGet<PlaceDetails>(this.detailsKey('snapshot', placeId), DETAILS_TTL_MS),
+      // Only names and photos (an expired photo replaced); never answers a details request.
+      this.cacheGet<PlaceDetails>(this.detailsKey('photos', placeId), DETAILS_TTL_MS),
     ].filter((d): d is PlaceDetails => d !== undefined);
   }
 
@@ -244,9 +306,9 @@ export class PlacesService {
   private refreshPlace(placeId: string): Promise<PlaceDetails | null> {
     const running = this.refreshing.get(placeId);
     if (running) return running;
-    const lookup = this.call('details', () => this.provider.details(placeId, undefined, 'snapshot'))
+    const lookup = this.call('details', () => this.provider.details(placeId, undefined, 'photos'))
       .then((fresh) => {
-        if (fresh) this.cacheSet(this.detailsKey('snapshot', placeId), fresh);
+        if (fresh) this.cacheSet(this.detailsKey('photos', placeId), fresh);
         return fresh;
       })
       .finally(() => this.refreshing.delete(placeId));

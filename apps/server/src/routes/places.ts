@@ -6,6 +6,7 @@ import { notFound, parse } from '../http/errors';
 import { registrationOpen } from './auth';
 import { oidcStatus } from './oidc';
 import { mayUsePhotos } from './photos';
+import { sendPlacePhoto } from '../places/service';
 
 const photoQuerySchema = z.object({
   // Checked so only Google photo resources are ever requested upstream.
@@ -43,9 +44,9 @@ export async function placesRoutes(app: FastifyInstance, ctx: AppContext): Promi
   app.get('/api/places/photo', PHOTO_RATE_LIMIT, async (request, reply) => {
     requireUser(request);
     const { name, w } = parse(photoQuerySchema, request.query);
-    const url = await ctx.places.photoUrl(name, w);
-    if (!url) throw notFound('Foto');
-    return reply.header('Cache-Control', 'private, max-age=3600').redirect(url, 302);
+    const photo = await ctx.places.photo(name, w);
+    if (!photo) throw notFound('Foto');
+    return sendPlacePhoto(reply, photo);
   });
 
   app.get('/api/places/:placeId', placesLimit, async (request) => {

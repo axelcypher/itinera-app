@@ -483,7 +483,7 @@ describe('trip cover', () => {
         url: `/api/public/${token}/place-photo`,
         query: { name: 'places/mock_belem_tower/photos/p3', w: '1200' },
       });
-      expect(photo.statusCode).toBe(302);
+      expect(photo.statusCode).toBe(200);
       const other = await t.app.inject({
         url: `/api/public/${token}/place-photo`,
         query: { name: 'places/mock_belem_tower/photos/p1', w: '1200' },

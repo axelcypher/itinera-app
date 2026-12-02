@@ -46,6 +46,13 @@ const FULL_FIELDS = [
   'priceLevel',
 ];
 const SEARCH_FIELDS = [...SNAPSHOT_FIELDS, 'types', 'priceLevel'].map((f) => `places.${f}`);
+/**
+ * Only to replace an expired photo name: no Enterprise field (rating, hours, website …), so the
+ * lookup is billed at the Pro rate with its larger free allowance. The location keeps the result a
+ * valid place.
+ */
+const PHOTO_FIELDS = ['id', 'location', 'photos'];
+const DETAIL_FIELDS: Record<DetailLevel, string[]> = { full: FULL_FIELDS, snapshot: SNAPSHOT_FIELDS, photos: PHOTO_FIELDS };
 
 /** Fixed messages for the client; Google's own error text can name projects and console links, so it is only logged. */
 function upstreamMessage(status: number): string {
@@ -204,7 +211,7 @@ export class GooglePlacesProvider implements PlacesProvider {
     if (sessionToken) params.set('sessionToken', sessionToken);
     try {
       const place = await this.request<GooglePlace>(`${PLACES_URL}/places/${encodeURIComponent(placeId)}?${params}`, {
-        fieldMask: (level === 'full' ? FULL_FIELDS : SNAPSHOT_FIELDS).join(','),
+        fieldMask: DETAIL_FIELDS[level].join(','),
       });
       return mapGooglePlace(place);
     } catch (error) {

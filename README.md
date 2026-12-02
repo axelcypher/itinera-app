@@ -42,9 +42,14 @@ deploy/homelab  Vorlagen für gitops-homelab (Komodo-Stack, Compose mit Traefik,
 - **Google-Schlüssel bleibt auf dem Server**: Ortssuche, Details, Fotos und Routen laufen über `/api/places/*`
   (öffentliche Präsentationslinks über `/api/public/*`, beschränkt auf die Orte der geteilten Reise).
   Nur der (per HTTP-Referrer beschränkte) Browser-Schlüssel für die Karte geht an angemeldete Nutzer.
-- **Kosten**: Gespeicherte Orte nutzen eine schlanke Field-Mask, volle Details (Öffnungszeiten, Website, …) erst beim
-  Aufklappen. Details und Suchen werden 7 Tage, Routen 30 Tage, „keine Route" 1 Tag gecacht; Autocomplete nutzt
-  Session-Tokens; abgelaufene Foto-Namen werden über die Place-ID erneuert.
+- **Kosten**: Google berechnet jeden Abruf (Fotos und Enterprise-Felder wie Bewertung nur 1000 im Monat frei).
+  Gespeicherte Orte nutzen eine schlanke Field-Mask, volle Details (Öffnungszeiten, Website, …) erst beim
+  Aufklappen. Details und Suchen werden 30 Tage, Routen 30 Tage, „keine Route" 1 Tag gecacht; Autocomplete nutzt
+  Session-Tokens. **Fotos** werden einmal heruntergeladen und in `DATA_DIR/place-photos` gespeichert (zwei Größen,
+  480 und 1600 px, `PLACE_PHOTO_DAYS`, Standard 30 Tage), Seitenaufrufe und Neustarts kosten dann nichts; abgelaufene
+  Foto-Namen werden über die Place-ID mit der günstigsten Field-Mask erneuert. Eine **harte Obergrenze** zählt jeden
+  Google-Abruf in der Datenbank (`GOOGLE_DAILY_LIMIT` 300 Ortsabrufe pro Tag, `GOOGLE_MONTHLY_LIMIT` 2000 pro Monat,
+  Autovervollständigung und Routen je 1000 pro Tag) und lehnt darüber ab; jeder Abruf steht als `google api call` im Log.
 - **Sicherheit**: scrypt-Passwörter, Session-Cookie (`HttpOnly`, `SameSite=Lax`, Token nur gehasht gespeichert),
   CSRF-Header-Pflicht für alle schreibenden Requests, Rate-Limits für Login und alle Google-Pfade, CSP, Uploads unter
   Zufallsnamen und riskante Typen nur als Download, jede Reise nur für ihre Besitzerin/ihren Besitzer sichtbar – außer über einen

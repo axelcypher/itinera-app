@@ -16,17 +16,20 @@ export interface TestApp {
   close: () => Promise<void>;
 }
 
+/** Stands in for Google's image host: the "image" is the URL it was downloaded from. */
+export const fakeImageFetch = async (url: string) => ({ bytes: Buffer.from(url), contentType: 'image/jpeg' });
+
 /** Defaults to the offline fixtures; pass PLACES_PROVIDER or a provider to test something else. */
 export async function createTestApp(
   env: Record<string, string> = {},
   provider?: PlacesProvider,
   photos?: PhotoLibrary,
-  options: Pick<BuildOptions, 'oidcFetch' | 'logStream' | 'weather'> = {},
+  options: Pick<BuildOptions, 'oidcFetch' | 'logStream' | 'weather' | 'imageFetch'> = {},
 ): Promise<TestApp> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'itinera-test-'));
   const config = loadConfig({ NODE_ENV: 'test', DATA_DIR: dataDir, PLACES_PROVIDER: 'mock', ...env });
   const db = openDatabase(':memory:');
-  const app = await buildApp(config, { db, provider, photos, ...options });
+  const app = await buildApp(config, { db, provider, photos, imageFetch: fakeImageFetch, ...options });
   return {
     app,
     db,

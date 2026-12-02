@@ -20,6 +20,7 @@ import { PhotoLibraryError } from '../photos/immich';
 import { TripCovers } from '../trips/covers';
 import { sendCover } from './cover';
 import { mayUsePhotos } from './photos';
+import { sendPlacePhoto } from '../places/service';
 
 const SHARE_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 /** Loading the plan or the presentation and stepping through it; a viewer never needs more. */
@@ -150,9 +151,9 @@ export async function shareRoutes(app: FastifyInstance, ctx: AppContext): Promis
         (trip.sections.some((s) => s.items.some((i) => i.place?.photoName === name)) ||
           ctx.places.cachedPhotoNames(placeId).includes(name)));
     if (!known) throw notFound('Foto');
-    const url = await ctx.places.photoUrl(name, w);
-    if (!url) throw notFound('Foto');
-    return reply.header('Cache-Control', 'private, max-age=3600').redirect(url, 302);
+    const photo = await ctx.places.photo(name, w);
+    if (!photo) throw notFound('Foto');
+    return sendPlacePhoto(reply, photo);
   });
 
   app.get('/api/public/:token/photos/:photoId', PUBLIC_THUMBNAIL_LIMIT, async (request, reply) => {

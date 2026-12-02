@@ -230,7 +230,7 @@ describe('PlacesService', () => {
       new Date().toISOString(),
     );
     expect(await places.photoUrl('places/ChIJ123456789/photos/old', 400)).toBe('https://lh3.googleusercontent.com/new');
-    expect(provider.details).toHaveBeenCalledWith('ChIJ123456789', undefined, 'snapshot');
+    expect(provider.details).toHaveBeenCalledWith('ChIJ123456789', undefined, 'photos');
     // The resolved URL is remembered for the old name.
     await places.photoUrl('places/ChIJ123456789/photos/old', 400);
     expect(photoUrl).toHaveBeenCalledTimes(2);
