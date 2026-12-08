@@ -26,7 +26,7 @@
   "devDependencies": {
     "@itinera/shared": "*",
     "@types/better-sqlite3": "^7.6.12",
-    "@types/node": "^22.10.7",
+    "@types/node": "^26.6.11",
     "fast-xml-parser": "^5.11.2",
     "ical.js": "^2.2.1",
     "pino-pretty": "^13.0.0",
