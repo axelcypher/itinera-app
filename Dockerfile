@@ -2,7 +2,7 @@
 # Base images are pinned by digest for reproducible builds; Dependabot (docker ecosystem) bumps them.
 
 ### Build: install everything, build web (Vite) and server (tsup) ###
-FROM node:22-bookworm-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da AS build
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
@@ -15,7 +15,7 @@ COPY apps apps
 RUN npm run build
 
 ### Production dependencies of the server only ###
-FROM node:22-bookworm-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da AS prod-deps
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS prod-deps
 # better-sqlite3 normally downloads a prebuilt binary; the toolchain is the fallback when none fits.
 # Build stage only, base image pinned by digest; pinned Debian package versions would break on every security update.
 # hadolint ignore=DL3008
@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --workspace @itinera/
   && find node_modules -mindepth 1 -type d -empty -delete
 
 ### Runtime ###
-FROM node:22-bookworm-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da AS runtime
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runtime
 # YARN_VERSION is inherited from the base image; yarn itself is removed below.
 ENV NODE_ENV=production \
     YARN_VERSION= \
