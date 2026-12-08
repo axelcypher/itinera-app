@@ -237,7 +237,7 @@ mit `error`, `message` und `detail` (derselbe Text).
 
 ## Deployment (Komodo)
 
-CI und Beispielvorlagen (Domains, Hosts und Konten darin sind Platzhalter):
+Vorbereitet, aber **noch nicht aktiv** – nichts davon liegt bisher in `gitops-homelab`:
 
 - [.github/workflows/container-image.yml](.github/workflows/container-image.yml) – Format-Check, Lint, Typecheck, Tests und
   `npm audit`, dann Image bauen, **im Container smoke-testen** (Health, SPA, Config, Nicht-Root), erst danach nach
