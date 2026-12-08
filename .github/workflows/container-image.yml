@@ -26,7 +26,7 @@ env:
 jobs:
   test:
     name: Lint, typecheck and test
-    runs-on: ${{ vars.CI_RUNNER == 'helen' && 'helen-linux' || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER && format('{0}-linux', vars.CI_RUNNER) || 'ubuntu-latest' }}
     permissions:
       contents: read
 
@@ -62,7 +62,7 @@ jobs:
     name: Build container image
     # No image is published from a commit whose tests fail.
     needs: test
-    runs-on: ${{ vars.CI_RUNNER == 'helen' && 'helen-linux' || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER && format('{0}-linux', vars.CI_RUNNER) || 'ubuntu-latest' }}
     outputs:
       published_tag: ${{ steps.published_tag.outputs.tag }}
     permissions:
@@ -117,7 +117,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       # Things only the container can get wrong (ESM marker, external deps, native better-sqlite3,
-      # file permissions), checked the way the homelab runs it: as 1000:4096 on a bind mount.
+      # file permissions), checked the way the example deployment runs it: as 1000:4096 on a bind mount.
       - name: Smoke-test the container
         shell: bash
         env:
@@ -126,7 +126,7 @@ jobs:
           IMAGE="$(head -n1 <<< "$TAGS")"
           data="$RUNNER_TEMP/itinera-data"
           mkdir -p "$data" && sudo chown 1000:4096 "$data"
-          # Same hardening as the homelab compose: no capabilities, no privilege escalation, an init process.
+          # Same hardening as the example deployment: no capabilities, no privilege escalation, an init process.
           docker run -d --name itinera-smoke --user 1000:4096 -v "$data:/data" \
             --cap-drop ALL --security-opt no-new-privileges:true --init \
             -e PLACES_PROVIDER=mock -p 127.0.0.1:8080:8080 "$IMAGE"
@@ -183,7 +183,7 @@ jobs:
 
   # Pins the new image in the GitOps repository, which Komodo deploys from.
   # Stays inactive until the repository variable ITINERA_DEPLOY_REPOSITORY is set. Only builds of the
-  # default branch deploy: tagging an older commit must not roll the homelab back.
+  # default branch deploy: tagging an older commit must not roll production back.
   update-deployment-repository:
     name: Update deployment image tag
     needs: build
@@ -193,7 +193,7 @@ jobs:
         vars.ITINERA_DEPLOY_REPOSITORY != '' &&
         github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
       }}
-    runs-on: ${{ vars.CI_RUNNER == 'helen' && 'helen-linux' || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER && format('{0}-linux', vars.CI_RUNNER) || 'ubuntu-latest' }}
     permissions:
       contents: read
     env:

@@ -49,7 +49,7 @@ const segment = (i: number) => ({
 describe('detectSource', () => {
   it('tells the exports apart by their file names', () => {
     expect(detectSource([STEPS_NAME])).toBe('samsung');
-    expect(detectSource(['samsunghealth_tobias_20240601.zip'])).toBe('samsung');
+    expect(detectSource(['samsunghealth_user_20240601.zip'])).toBe('samsung');
     expect(detectSource(['Takeout/Fit/Tägliche Aktivitätsmesswerte/Tägliche Aktivitätsmesswerte.csv'])).toBe('fit');
     expect(detectSource(['Daily activity metrics.csv'])).toBe('fit');
     expect(detectSource(['Timeline.json'])).toBe('timeline');

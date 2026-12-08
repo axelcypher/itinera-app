@@ -1,22 +1,22 @@
 [[stack]]
 name="itinera"
-# auto-deploy: every push to gitops-homelab that changes these files (e.g. a new image tag) redeploys it.
+# auto-deploy: every push to the GitOps repository that changes these files (e.g. a new image tag) redeploys it.
 tags=["auto-deploy","production"]
 deploy=true
-after=["vaultagent-01"]
+after=["vault-agent"]
 
 [stack.config]
-server="vm-docker-01"
+server="docker-host"
 ignore_services=["init"]
 
 git_provider="github.com"
-git_account="axelcypher"
-repo="axelcypher/gitops-homelab"
+git_account="<git-account>"
+repo="<owner>/<gitops-repo>"
 branch="main"
 
-# The GHCR package stays private (same as waybound): Komodo pulls with this account.
+# The GHCR package stays private: Komodo pulls with this account.
 registry_provider="ghcr.io"
-registry_account="axelcypher"
+registry_account="<registry-account>"
 
 run_directory="apps/docker/itinera"
 file_paths=["compose.yaml"]
