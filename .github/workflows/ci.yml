@@ -1,0 +1,40 @@
+name: CI
+
+# Ruft den Standard-Workflow der Gruppe Container-Dienste aus axelcypher/ci-workflows auf
+# (Regeln: homelab-docs, GitHub-Repos nach Gruppen).
+# PR -> Prüfungen und Testbuild · Push dev -> Image :dev · Push main -> Prüfungen
+# Push main mit neuer Version in package.json (release-on-main) oder Tag v* -> Release vX.Y.Z,
+# danach Deploy-PR mit dem neuen Tag in gitops-homelab.
+# Öffentliches Repo: immer GitHub-hosted, kein Runner-Schalter.
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # Release-Job von container.yml legt Tag und GitHub-Release an
+  packages: write
+
+jobs:
+  ci:
+    if: ${{ !startsWith(github.event.repository.name, 'template-') }}
+    uses: axelcypher/ci-workflows/.github/workflows/container.yml@v1
+    with:
+      runs-on: '"ubuntu-latest"'
+      deploy-repo: axelcypher/gitops-homelab
+      deploy-file: apps/docker/itinera/prod.env
+      deploy-kind: env
+      deploy-key: ITINERA_IMAGE_VERSION
+      release-on-main: true
+      check-command: npm ci && npm audit --omit=dev --audit-level=high && npm run check
+      node-version: '22'
+      smoke-command: bash scripts/smoke-test.sh
+    secrets: inherit

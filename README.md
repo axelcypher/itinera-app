@@ -239,10 +239,12 @@ mit `error`, `message` und `detail` (derselbe Text).
 
 Vorbereitet, aber **noch nicht aktiv** – nichts davon liegt bisher in `gitops-homelab`:
 
-- [.github/workflows/container-image.yml](.github/workflows/container-image.yml) – Format-Check, Lint, Typecheck, Tests und
-  `npm audit`, dann Image bauen, **im Container smoke-testen** (Health, SPA, Config, Nicht-Root), erst danach nach
-  `ghcr.io/axelcypher/itinera-app` pushen (Tags `sha-…`, `latest`, Semver) und – bei öffentlichem Repository – attestieren. Der Job, der den Tag im
-  GitOps-Repo hochsetzt, bleibt aus, bis `ITINERA_DEPLOY_REPOSITORY` gesetzt ist.
+- [.github/workflows/ci.yml](.github/workflows/ci.yml) – ruft den Standard-Workflow `container.yml` aus
+  [axelcypher/ci-workflows](https://github.com/axelcypher/ci-workflows) auf (GitHub-hosted): PRs gegen `dev`/`main`
+  prüfen (`npm audit`, Format-Check, Lint, Typecheck, Tests) und bauen ein Testimage mit
+  [Smoke-Test](scripts/smoke-test.sh) (Health, SPA, Config, Nicht-Root); ein Push auf `dev` veröffentlicht
+  `ghcr.io/axelcypher/itinera-app:dev`. Ein Merge nach `main` mit neuer `version` in `package.json` (oder ein Tag `v*`)
+  ist das Release: Image `vX.Y.Z`/`latest`, Tag und GitHub-Release, danach ein PR im GitOps-Repo, der nur das Image-Tag setzt.
 - [.github/dependabot.yml](.github/dependabot.yml) – hält gepinnte Actions, das per Digest gepinnte Basis-Image und npm aktuell.
   Das MCP-SDK (`@modelcontextprotocol/sdk`) bringt rund 80 Pakete ins Produktions-Image (u. a. express, hono, ajv, jose),
   die bei seinen Updates mitkommen.
