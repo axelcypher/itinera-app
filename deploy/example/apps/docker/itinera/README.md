@@ -1,5 +1,8 @@
 # Itinera / Docker
 
+Example deployment (Komodo, Traefik, Vault agent). Host names, accounts and repository names are
+placeholders such as `itinera.example.net`, `docker-host` and `<owner>/<gitops-repo>`; replace them with your own.
+
 Itinera is a personal trip planner in the style of Wanderlog: lists of places, one section per
 travel day with drag and drop, travel times and routes from Google, reservations with attachments,
 and a budget. One container serves the API and the web app; data is a SQLite file plus uploaded
@@ -12,7 +15,7 @@ files. Source: `axelcypher/itinera-app`.
 | `init` | Creates `${DATA_ROOT}/itinera/data` owned by `1000:4096` (mode `0750`), then exits | `busybox:${BUSYBOX_IMAGE_VERSION}` |
 | `itinera` | API, web app, Google Places/Routes proxy, daily SQLite snapshots | `ghcr.io/axelcypher/itinera-app:${ITINERA_IMAGE_VERSION}` |
 
-Traefik publishes the app as `${ITINERA_DOMAIN}` (`itinera.pendzialek.net`) on the `https` entrypoint, with a
+Traefik publishes the app as `${ITINERA_DOMAIN}` (`itinera.example.net`) on the `https` entrypoint, with a
 Let's Encrypt certificate from the `dns-cloudflare` resolver.
 The app trusts exactly one proxy hop (`TRUST_PROXY=1`), which also turns on `Secure` cookies and HSTS.
 
@@ -28,7 +31,7 @@ The app trusts exactly one proxy hop (`TRUST_PROXY=1`), which also turns on `Sec
 - Google Cloud project with **Places API (New)**, **Routes API** and **Maps JavaScript API** enabled,
   billing account with a budget alert (Places/Routes are pay-per-request; the app caches details 7 days,
   routes 30 days)
-- Komodo registry account `axelcypher` for `ghcr.io` (the package is private)
+- A Komodo registry account for `ghcr.io` (the package is private)
 
 ## Secrets
 
@@ -37,7 +40,7 @@ Vault path `kv/docker-secrets/itinera`:
 | Key | Required | Content |
 | --- | --- | --- |
 | `GOOGLE_MAPS_API_KEY` | yes | Server key, restricted to Places API (New) + Routes API |
-| `GOOGLE_MAPS_BROWSER_KEY` | for the map | Browser key, Maps JavaScript API only, HTTP referrer `https://itinera.pendzialek.net/*`. Without it the map stays off (the server key is never sent to browsers in production) |
+| `GOOGLE_MAPS_BROWSER_KEY` | for the map | Browser key, Maps JavaScript API only, HTTP referrer `https://itinera.example.net/*`. Without it the map stays off (the server key is never sent to browsers in production) |
 | `GOOGLE_MAPS_MAP_ID` | no | Map ID (vector map) for advanced markers; Google's demo ID otherwise |
 | `IMMICH_API_KEY` | for photos | Immich API key with `album.read`, `asset.read`, `asset.view`; needs `IMMICH_URL` in `prod.env` |
 | `SETUP_TOKEN` | recommended | Code asked for at registration, at least 12 characters, e.g. `openssl rand -hex 16` |
@@ -71,8 +74,8 @@ vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys 
 | `IMMICH_URL` | Immich base URL as the container reaches it; set together with `IMMICH_API_KEY` | none | optional |
 | `IMMICH_PUBLIC_URL` | Immich URL for the browser's "In Immich öffnen", if different | `IMMICH_URL` | optional |
 | `IMMICH_USERS` | E-mails of existing accounts that may use the library (not verified: never list one nobody has registered yet) | first account | optional |
-| `PUBLIC_URL` | Address the browser opens (`https://itinera.pendzialek.net`); the OIDC redirect URL is built from it | none | required with OIDC |
-| `OIDC_ISSUER` | Issuer of the Authentik application, exactly as in its discovery document: `https://auth.pendzialek.net/application/o/itinera/` | none (OIDC off) | optional |
+| `PUBLIC_URL` | Address the browser opens (`https://itinera.example.net`); the OIDC redirect URL is built from it | none | required with OIDC |
+| `OIDC_ISSUER` | Issuer of the Authentik application, exactly as in its discovery document: `https://auth.example.net/application/o/itinera/` | none (OIDC off) | optional |
 | `OIDC_CLIENT_ID` | Client ID of the Authentik provider; set together with `OIDC_ISSUER` (here: from Vault) | none | optional |
 | `OIDC_NAME` | Label of the sign-in button ("Mit … anmelden") | `Authentik` | optional |
 | `OIDC_REGISTRATION` | A first sign-in through Authentik creates an account; the Authentik application's bindings decide who | `ALLOW_REGISTRATION` | optional |
@@ -86,24 +89,24 @@ vaultagent renders them to `/etc/komodo/secrets/itinera/secrets`. Optional keys 
 Optional: an "Mit Authentik anmelden" button on the login page, above the password form. It needs an image
 with OIDC support (built from the commit that added it, or later).
 
-In Authentik (`https://auth.pendzialek.net`, admin interface):
+In Authentik (`https://auth.example.net`, admin interface):
 
 1. **Applications → Providers → Create → OAuth2/OpenID Provider**
    - Name `Itinera`, authorization flow `default-provider-authorization-implicit-consent` (or the explicit one)
    - Client type **Confidential**; note the generated **Client ID** and **Client Secret**
-   - Redirect URIs: `Strict`, `https://itinera.pendzialek.net/api/auth/oidc/callback`
+   - Redirect URIs: `Strict`, `https://itinera.example.net/api/auth/oidc/callback`
    - **Signing Key**: a certificate, e.g. `authentik Self-signed Certificate`. Required: without one Authentik signs
      ID tokens with the client secret (HS256), which the app refuses.
    - Advanced protocol settings: scopes `openid`, `email`, `profile` (the default mappings), subject mode
      `Based on the User's hashed ID` (the default; the app recognises people by it, so do not change it later)
 2. **Applications → Applications → Create**: name `Itinera`, slug **`itinera`**, provider `Itinera`,
-   launch URL `https://itinera.pendzialek.net/`. The slug makes the issuer
-   `https://auth.pendzialek.net/application/o/itinera/`; renaming it later changes the issuer, and linked accounts no
+   launch URL `https://itinera.example.net/`. The slug makes the issuer
+   `https://auth.example.net/application/o/itinera/`; renaming it later changes the issuer, and linked accounts no
    longer match.
    **Bind a group or policy to the application** so only the intended Authentik users can use it at all
    (`OIDC_ALLOWED_GROUPS` repeats such a check in the app).
-3. Check: `curl -fsS https://auth.pendzialek.net/application/o/itinera/.well-known/openid-configuration` shows
-   `"issuer": "https://auth.pendzialek.net/application/o/itinera/"` and `id_token_signing_alg_values_supported`
+3. Check: `curl -fsS https://auth.example.net/application/o/itinera/.well-known/openid-configuration` shows
+   `"issuer": "https://auth.example.net/application/o/itinera/"` and `id_token_signing_alg_values_supported`
    `["RS256"]`.
 
 Then in this stack, in one change:
@@ -162,23 +165,23 @@ db.transaction(() => {
 
 ## Deployment (activation, in this order)
 
-The stack runs on `vm-docker-01` and is tagged `auto-deploy`: a push to `gitops-homelab` that changes its
+The stack runs on `docker-host` and is tagged `auto-deploy`: a push to the GitOps repository that changes its
 files deploys it (procedure `deploy-changed-stacks`).
 
 1. **Vault first**: create `kv/docker-secrets/itinera` with at least `GOOGLE_MAPS_API_KEY` (and
    `IMMICH_API_KEY`, since `IMMICH_URL` is set). vaultagent renders the templates of every stack on
-   `vm-docker-01`; a template whose Vault path does not exist fails each cycle and turns `vault-agent` unhealthy.
+   `docker-host`; a template whose Vault path does not exist fails each cycle and turns `vault-agent` unhealthy.
 2. **Image**: `ghcr.io/axelcypher/itinera-app:sha-<commit>` in `ITINERA_IMAGE_VERSION` in `prod.env`, from the
    app repository's workflow, or built and pushed by hand after the same smoke test.
 3. **Seed** (optional, before the first deploy): move existing data over, see
    [Moving existing data](#moving-existing-data). The account comes along, so there is nothing to register.
-4. **Copy** `apps/docker/itinera/` and `komodo/apps/itinera.toml` into `gitops-homelab`, commit and push:
+4. **Copy** `apps/docker/itinera/` and `komodo/apps/itinera.toml` into the GitOps repository, commit and push:
    that deploys it. Without a seed, register right away (with the setup token).
-5. **Check**: `curl -fsS https://itinera.pendzialek.net/api/health` answers `{"status":"ok"}`; the
+5. **Check**: `curl -fsS https://itinera.example.net/api/health` answers `{"status":"ok"}`; the
    container has a healthcheck on the same endpoint; Komodo ignores the exited `init` service.
 6. **New images by CI** (optional): in the app repository, variable
-   `ITINERA_DEPLOY_REPOSITORY=axelcypher/gitops-homelab` and secret `ITINERA_DEPLOY_TOKEN` (fine-grained
-   PAT, *Contents: read and write* on `gitops-homelab` only). The workflow then bumps
+   `ITINERA_DEPLOY_REPOSITORY=<owner>/<gitops-repo>` and secret `ITINERA_DEPLOY_TOKEN` (fine-grained
+   PAT, *Contents: read and write* on the GitOps repository only). The workflow then bumps
    `ITINERA_IMAGE_VERSION` in `prod.env` after every build of `main`.
 
 ## Moving existing data
@@ -188,7 +191,7 @@ saved places, share and calendar links, the Google cache), taken while that inst
 `VACUUM INTO` through the app's own better-sqlite3, without its sign-in sessions. It holds password
 hashes, so it never goes into Git or an image; in the app repository it lives in the ignored `data/seed/`.
 
-1. Copy it to the host, e.g. `scp data/seed/itinera.db vm-docker-01:/tmp/itinera-seed.db`.
+1. Copy it to the host, e.g. `scp data/seed/itinera.db docker-host:/tmp/itinera-seed.db`.
 2. Before the stack is deployed (or with it stopped), put it in place with the app's ownership:
    ```bash
    install -d -o 1000 -g 4096 -m 0750 /data/persistent/itinera/data
@@ -197,7 +200,7 @@ hashes, so it never goes into Git or an image; in the app repository it lives in
    ```
 3. Deploy. Migrations newer than the seed run on start-up; sign in with the old account.
 4. Photos need the same Immich (`IMMICH_URL` plus `IMMICH_API_KEY`): assignments point at its asset ids.
-   Share links keep working under the new host name (`https://itinera.pendzialek.net/share/…`); calendar
+   Share links keep working under the new host name (`https://itinera.example.net/share/…`); calendar
    subscriptions have to be re-added with the new address.
 5. Attachments are files in `uploads/`; copy that directory next to the database (same ownership) if
    the old instance has any.
@@ -258,8 +261,8 @@ updated through Dependabot in the app repository; `BUSYBOX_IMAGE_VERSION` throug
   "Google hat den Kartenschlüssel abgelehnt".
 - `TRUST_PROXY=1` trusts the nearest hop. Every container on the shared `proxy` network could
   reach the app directly and forge `X-Forwarded-For` (fresh login rate-limit buckets); acceptable
-  in the homelab. To pin it, set `TRUST_PROXY` to Traefik's address or the `proxy` subnet.
+  in this setup. To pin it, set `TRUST_PROXY` to Traefik's address or the `proxy` subnet.
 - The stack uses the host's DNS (no fixed resolvers), so `IMMICH_URL` resolves like on the host,
-  e.g. to the LAN address of `immich.pendzialek.net`.
+  e.g. to the LAN address of `immich.example.net`.
 - Google photo names expire; the app refreshes them on demand and stores the new name, so a few
   photo lookups after a long break are expected.

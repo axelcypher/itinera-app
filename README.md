@@ -35,7 +35,7 @@ Tage per Drag & Drop planen, Fahrzeiten und Routen auf der Karte sehen, Reservie
 apps/server     Fastify-API, SQLite (better-sqlite3), Google Places/Routes-Proxy, liefert die Web-App aus
 apps/web        React 18 + Vite + Tailwind, TanStack Query, dnd-kit, @vis.gl/react-google-maps
 packages/shared Typen, zod-Schemas (Validierung für beide Seiten), Routenoptimierung, Datums-Helfer
-deploy/homelab  Vorlagen für gitops-homelab (Komodo-Stack, Compose mit Traefik, Vault-Template)
+deploy/example  Beispiel-Deployment (Komodo-Stack, Compose mit Traefik, Vault-Template)
 ```
 
 - **Ein Container**, eine SQLite-Datei und ein Upload-Ordner unter `/data`.
@@ -72,7 +72,7 @@ In der [Google Cloud Console](https://console.cloud.google.com/google/maps-apis)
 
 1. **Places API (New)** und **Routes API** → Server-Schlüssel (`GOOGLE_MAPS_API_KEY`), auf diese beiden APIs beschränken.
 2. **Maps JavaScript API** → Browser-Schlüssel (`GOOGLE_MAPS_BROWSER_KEY`), per HTTP-Referrer beschränken
-   (`http://localhost:8420/*` für Docker, `http://localhost:5173/*` für `npm run dev`, `https://itinera.pendzialek.net/*`).
+   (`http://localhost:8420/*` für Docker, `http://localhost:5173/*` für `npm run dev`, `https://itinera.example.net/*`).
 3. Optional eine **Map ID** (Map Management, Typ JavaScript/Vektor) → `GOOGLE_MAPS_MAP_ID`. Ohne sie wird `DEMO_MAP_ID` genutzt.
 4. Ein **Budget mit Alarm** im Abrechnungskonto anlegen und bei Bedarf Tageskontingente für die APIs begrenzen.
 
@@ -188,7 +188,7 @@ Authentik.
 
 Jemandem den Zugang zu entziehen, heißt in Authentik nur: keine neue Anmeldung über Authentik mehr. Offene Sitzungen
 laufen weiter – eine genutzte Sitzung verlängert sich immer wieder und läuft nie ab, nur eine bis zu `SESSION_DAYS`
-ungenutzte –, Zugriffstokens (`itn_…`) bleiben gültig, und ein Passwort des Kontos funktioniert weiter. Siehe dazu das [Deploy-README](deploy/homelab/apps/docker/itinera/README.md#sign-in-through-authentik).
+ungenutzte –, Zugriffstokens (`itn_…`) bleiben gültig, und ein Passwort des Kontos funktioniert weiter. Siehe dazu das [Deploy-README](deploy/example/apps/docker/itinera/README.md#sign-in-through-authentik).
 
 ### Claude per MCP anbinden
 
@@ -197,7 +197,7 @@ ungenutzte –, Zugriffstokens (`itn_…`) bleiben gültig, und ein Passwort des
 2. Den angezeigten Befehl im Terminal ausführen, z. B.:
 
    ```bash
-   claude mcp add --transport http --scope user itinera https://itinera.pendzialek.net/mcp --header "Authorization: Bearer itn_…"
+   claude mcp add --transport http --scope user itinera https://itinera.example.net/mcp --header "Authorization: Bearer itn_…"
    ```
 
    `--scope user` macht den Server in jedem Ordner verfügbar (ohne gilt er nur im aktuellen). Der Befehl landet samt Token
@@ -246,6 +246,6 @@ Vorbereitet, aber **noch nicht aktiv** – nichts davon liegt bisher in `gitops-
 - [.github/dependabot.yml](.github/dependabot.yml) – hält gepinnte Actions, das per Digest gepinnte Basis-Image und npm aktuell.
   Das MCP-SDK (`@modelcontextprotocol/sdk`) bringt rund 80 Pakete ins Produktions-Image (u. a. express, hono, ajv, jose),
   die bei seinen Updates mitkommen.
-- [deploy/homelab](deploy/homelab) – Vorlagen im Layout von `gitops-homelab` (Bind-Mount unter `DATA_ROOT` für das
-  restic-Backup, Init-Chown wie bei closeby, Vault-Template, Komodo-Stack auf `vm-docker-01` mit `auto-deploy`). Die Reihenfolge der
-  Aktivierung (Vault zuerst!) steht in [deploy/homelab/apps/docker/itinera/README.md](deploy/homelab/apps/docker/itinera/README.md).
+- [deploy/example](deploy/example) – Beispielvorlagen für ein GitOps-Repository (Bind-Mount unter `DATA_ROOT` für das
+  restic-Backup, Vault-Template, Komodo-Stack mit `auto-deploy`). Die Reihenfolge der
+  Aktivierung (Vault zuerst!) steht in [deploy/example/apps/docker/itinera/README.md](deploy/example/apps/docker/itinera/README.md).

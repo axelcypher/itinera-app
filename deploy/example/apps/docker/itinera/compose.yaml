@@ -22,7 +22,7 @@ x-traefik-defaults: &traefik-defaults
   traefik.enable: true
   traefik.docker.network: proxy
 x-label-defaults: &label-defaults
-  axlc.managed.by: komodo
+  managed.by: komodo
 
 ## network definition
 networks:
