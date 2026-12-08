@@ -17,6 +17,8 @@ RUN npm run build
 ### Production dependencies of the server only ###
 FROM node:22-bookworm-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da AS prod-deps
 # better-sqlite3 normally downloads a prebuilt binary; the toolchain is the fallback when none fits.
+# Build stage only, base image pinned by digest; pinned Debian package versions would break on every security update.
+# hadolint ignore=DL3008
 RUN apt-get update \
   && apt-get install -y --no-install-recommends python3 make g++ \
   && rm -rf /var/lib/apt/lists/*
