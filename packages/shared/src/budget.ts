@@ -12,7 +12,8 @@ export const MAX_SPLIT_PEOPLE = 99;
  */
 export function ownShare(amount: number, split: CostSplit | null): number {
   if (!split) return amount;
-  if ('people' in split) return Math.round((amount * 100) / split.people) / 100;
+  // Whole cents first: 2.01 * 100 is 200.99999999999997, and half of that would round down.
+  if ('people' in split) return Math.round(Math.round(amount * 100) / split.people) / 100;
   return Math.round(Math.min(split.share, amount) * 100) / 100;
 }
 

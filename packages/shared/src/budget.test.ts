@@ -13,6 +13,15 @@ describe('shared costs', () => {
     expect(ownShare(20, { share: 25 })).toBe(20);
   });
 
+  it('rounds every amount split in two the same way, half a cent up', () => {
+    expect(ownShare(2.01, { people: 2 })).toBe(1.01);
+    const wrong = [];
+    for (let cents = 1; cents <= 10_000; cents++) {
+      if (ownShare(cents / 100, { people: 2 }) !== Math.ceil(cents / 2) / 100) wrong.push(cents);
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it('names what does not fit', () => {
     expect(splitProblem(90, null)).toBeNull();
     expect(splitProblem(null, null)).toBeNull();
